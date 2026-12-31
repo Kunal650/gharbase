@@ -86,6 +86,79 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+
+// Audit28 platform L2: wildcard-DNS names embedding a
+// private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
+// loopback/router resolver hosts refuse at config time,
+// like webhooks; a public embedded IP stays legal.
+func embeddedPrivateHost(host string) bool {
+	dns := strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, name := range []string{"traefik.me", "local.gd",
+		"routerlogin.net", "tplinkwifi.net"} {
+		if dns == name || strings.HasSuffix(dns, "."+name) {
+			return true
+		}
+	}
+	for _, suffix := range []string{".sslip.io", ".nip.io"} {
+		if !strings.HasSuffix(dns, suffix) {
+			continue
+		}
+		labels := strings.Split(
+			dns[:len(dns)-len(suffix)], ".")
+		var candidate []string
+		if len(labels) >= 4 {
+			candidate = labels[len(labels)-4:]
+		}
+		digits := func(parts []string) bool {
+			if len(parts) != 4 {
+				return false
+			}
+			for _, part := range parts {
+				if part == "" {
+					return false
+				}
+				for _, r := range part {
+					if r < '0' || r > '9' {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		if !digits(candidate) {
+			parts := strings.Split(labels[len(labels)-1], "-")
+			if len(parts) >= 4 {
+				candidate = parts[len(parts)-4:]
+			} else {
+				candidate = nil
+			}
+		}
+		if !digits(candidate) {
+			return false
+		}
+		octets := make([]int, 4)
+		for i, part := range candidate {
+			n, err := strconv.Atoi(part)
+			if err != nil || n > 255 {
+				return false
+			}
+			octets[i] = n
+		}
+		a, b, c := octets[0], octets[1], octets[2]
+		return a == 0 || a == 10 || a == 127 || a >= 240 ||
+			(a == 100 && b >= 64 && b <= 127) ||
+			(a == 169 && b == 254) ||
+			(a == 172 && b >= 16 && b <= 31) ||
+			(a == 192 && (b == 168 ||
+				(b == 0 && (c == 0 || c == 2)) ||
+				(b == 88 && c == 99))) ||
+			(a == 198 && (b == 18 || b == 19 ||
+				(b == 51 && c == 100))) ||
+			(a == 203 && b == 0 && c == 113)
+	}
+	return false
+}
+
 // validateBaseURL strictly validates and normalizes the origin.
 // The raw URL is never put in an error (userinfo must not leak).
 func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
@@ -227,7 +300,9 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 			altRoot := false
 			for _, suffix := range []string{
 				"gnu", "zkey", "bazar", "coin",
-				"emc", "lib", "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet"} {
+				"emc", "lib", "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet",
+				// Audit28 L2 next roots/services.
+				"mesh", "ygg", "chaos", "earn", "pod", "node", "namespace", "cluster", "svc", "k8s", "kubernetes", "mesos", "nomad", "vault", "etcd", "zookeeper", "rabbitmq", "kafka", "redis", "postgres", "mysql", "mongo", "elasticsearch"} {
 				if last == suffix {
 					altRoot = true
 				}
@@ -236,11 +311,26 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 				return bad()
 			}
 		}
+		if net.ParseIP(dns) == nil && embeddedPrivateHost(dns) {
+			return bad()
+		}
 		for _, label := range labels {
 			// Audit24 platform L6: underscore hosts refuse,
 			// like JS/Python (search-domain spellings can
 			// resolve somewhere other than typed).
-			if label == "" || len(label) > 63 ||
+			// Audit28 platform L2: LDH labels only --
+			// ASCII punctuation (x.a!b, x.+, x.1,000) is
+			// not a DNS name (typed IDN already refuses
+			// above; write the xn-- form).
+			ldh := label != ""
+			for _, r := range label {
+				if !(r >= 'a' && r <= 'z' ||
+					r >= 'A' && r <= 'Z' ||
+					r >= '0' && r <= '9' || r == '-') {
+					ldh = false
+				}
+			}
+			if label == "" || len(label) > 63 || !ldh ||
 				strings.Contains(label, "_") ||
 				strings.HasPrefix(label, "-") ||
 				strings.HasSuffix(label, "-") {

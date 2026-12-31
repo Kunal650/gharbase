@@ -58,6 +58,7 @@ import base64
 import binascii
 import hashlib
 import html
+import html.entities
 import json
 import os
 import re
@@ -67,6 +68,19 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import unquote as _unquote
+
+# Audit28 platform L6: html.unescape only changes text
+# when an entity-shaped candidate can resolve -- numeric
+# (&#115; / &#x73;), named-with-semicolon (&amp;), or a
+# semicolon-less HTML5 name (&amp, &not in &notit;).
+# Long query text (&a=b&a=b...) has none, so the
+# per-& unescape pass skips whole. Exact necessary
+# condition, differential-tested; no budget lowered.
+_BOARD_ENTITY_GATE_RE = re.compile(
+    r"&(?:#[0-9]|#[xX][0-9a-fA-F]"
+    r"|[A-Za-z][A-Za-z0-9]{1,31};"
+    r"|(?:Aacute|Agrave|Atilde|Ccedil|Eacute|Egrave|Iacute|Igrave|Ntilde|Oacute|Ograve|Oslash|Otilde|Uacute|Ugrave|Yacute|aacute|agrave|atilde|brvbar|ccedil|curren|divide|eacute|egrave|frac12|frac14|frac34|iacute|igrave|iquest|middot|ntilde|oacute|ograve|oslash|otilde|plusmn|uacute|ugrave|yacute|AElig|Acirc|Aring|Ecirc|Icirc|Ocirc|THORN|Ucirc|acirc|acute|aelig|aring|cedil|ecirc|icirc|iexcl|laquo|micro|ocirc|pound|raquo|szlig|thorn|times|ucirc|Auml|COPY|Euml|Iuml|Ouml|QUOT|Uuml|auml|cent|copy|euml|iuml|macr|nbsp|ordf|ordm|ouml|para|quot|sect|sup1|sup2|sup3|uuml|yuml|AMP|ETH|REG|amp|deg|eth|not|reg|shy|uml|yen|GT|LT|gt|lt))")
+
 
 TOTAL_TASKS = 10_000
 GENESIS_HASH = "0" * 64
@@ -560,7 +574,12 @@ def _board_normalize(text: str) -> str:
     # scan text is always UTF-8 encodable.
     out = text.encode("utf-8", errors="replace").decode("utf-8")
     for _ in range(3):  # double-encoded entities / percent escapes
-        decoded = _unquote(html.unescape(out))
+        decoded = out
+        if "&" in decoded and \
+                _BOARD_ENTITY_GATE_RE.search(decoded):
+            decoded = html.unescape(decoded)
+        if "%" in decoded:
+            decoded = _unquote(decoded)
         if decoded == out:
             break
         out = decoded
@@ -3937,6 +3956,22 @@ _MD_INVISIBLE = dict.fromkeys(
      *range(0xE0100, 0xE01F0)], None)
 
 
+# Audit28 platform L3: private-use (Co), unassigned/
+# noncharacter (Cn) and enclosing-mark (Me) chars strip
+# by Unicode category, not enumeration -- PUA icon-font
+# glyphs, noncharacters invalid for XML/UTF-8 interchange
+# and enclosing-mark altered glyphs cannot ride into
+# generated public Markdown. Legit text is untouched:
+# Hindi matra/virama/nukta/candrabindu are Mc/Mn, letters
+# Lo, digits Nd -- none is Co/Cn/Me. ASCII fast path.
+def _strip_md_spoof_categories(text: str) -> str:
+    if text.isascii():
+        return text
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in ("Co", "Cn", "Me"))
+
+
 def _md_escape(text) -> str:
     """Byte-identical copy of tools/chain.py md_escape (audit M10 +
     audit2 M9/M13): no link/image syntax, no raw HTML or entities, no
@@ -3951,7 +3986,8 @@ def _md_escape(text) -> str:
         text = str(text) if abs(text) < 10 ** 15 else "—"
     elif not isinstance(text, str):
         text = "—"
-    out = text.translate(_MD_INVISIBLE)
+    out = _strip_md_spoof_categories(
+        text.translate(_MD_INVISIBLE))
     out = out.encode("utf-8", errors="replace").decode("utf-8")
     out = out.replace("&", "&amp;")
     out = out.replace("\\", "\\\\")

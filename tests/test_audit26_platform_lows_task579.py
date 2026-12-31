@@ -371,8 +371,14 @@ class L5ReportFreshnessTest(unittest.TestCase):
                 bad = copy.deepcopy(report)
                 mutate(bad)
                 self.assertIsNone(validate_report(bad))
+            # Audit28 L5 supersedes: age without size (and
+            # scheduled_count 0) is a planted one-sided
+            # shape now; age+size+count together validate.
             ok = copy.deepcopy(report)
             ok["backup"]["last_backup_age_hours"] = 24.0
+            self.assertIsNone(validate_report(ok))
+            ok["backup"].update(last_backup_size_bytes=500,
+                                scheduled_count=1)
             self.assertIsNotNone(validate_report(ok))
 
     def test_poisoned_status_normalises_and_round_trips(self):

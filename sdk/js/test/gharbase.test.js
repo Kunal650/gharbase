@@ -1049,6 +1049,20 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://0x7f.0.0.1", "http://0177.0.0.1",
     "http://2130706433", "http://127.1",
     "https://0x7f000001", "https://0b1111111",
+    // Audit28 L2: next suffixes, sslip/nip, resolver
+    // hosts, LDH punctuation, unicode-digit final.
+    "https://x.mesh", "https://x.ygg", "https://x.chaos",
+    "https://x.earn", "https://x.pod", "https://x.node",
+    "https://x.namespace", "https://x.cluster", "https://x.svc.cluster",
+    "https://x.zookeeper", "https://x.rabbitmq", "https://x.kafka",
+    "https://x.redis", "https://x.postgres", "https://x.mysql",
+    "https://x.mongo", "https://x.elasticsearch", "https://127.0.0.1.sslip.io",
+    "https://169.254.169.254.sslip.io", "https://127-0-0-1.sslip.io", "https://127-0-0-1.nip.io",
+    "https://10-0-0-1.sslip.io", "https://192-168-1-1.sslip.io", "https://traefik.me",
+    "https://local.gd", "https://routerlogin.net", "https://tplinkwifi.net",
+    "https://x.a!b", "https://x.a$b", "https://x.a|b",
+    "https://x.+", "https://x.1,000", "https://x.١٢٣",
+    "https://x.१२३",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

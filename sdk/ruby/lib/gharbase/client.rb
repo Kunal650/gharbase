@@ -977,6 +977,51 @@ module GharBase
     # query, no fragment, path empty or "/" only. Plain http is
     # refused for non-loopback hosts. Errors never echo the raw
     # value, so userinfo can never leak into logs/inspect.
+    # Audit28 platform L2: wildcard-DNS names embedding
+    # a private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io)
+    # and loopback/router resolver hosts refuse at
+    # config time, like webhooks; a public embedded IP
+    # stays legal.
+    def embedded_private_host?(host)
+      dns = host.downcase.sub(/\.\z/, "")
+      %w[traefik.me local.gd routerlogin.net
+         tplinkwifi.net].each do |name|
+        return true if dns == name || dns.end_with?(".#{name}")
+      end
+      %w[.sslip.io .nip.io].each do |suffix|
+        next unless dns.end_with?(suffix)
+
+        labels = dns[0...-suffix.length].split(".")
+        return false if labels.empty?
+        digits = lambda do |parts|
+          !parts.nil? && parts.length == 4 &&
+            parts.all? { |part| part.match?(/\A[0-9]+\z/) }
+        end
+        candidate = labels.length >= 4 ? labels.last(4) : nil
+        unless digits.call(candidate)
+          parts = labels.last.split("-")
+          candidate = parts.length >= 4 ? parts.last(4) : nil
+        end
+        return false unless digits.call(candidate)
+
+        octets = candidate.map(&:to_i)
+        return false if octets.any? { |octet| octet > 255 }
+
+        a, b, c = octets
+        return a.zero? || a == 10 || a == 127 || a >= 240 ||
+               (a == 100 && (64..127).cover?(b)) ||
+               (a == 169 && b == 254) ||
+               (a == 172 && (16..31).cover?(b)) ||
+               (a == 192 && (b == 168 ||
+                 (b.zero? && [0, 2].include?(c)) ||
+                 (b == 88 && c == 99))) ||
+               (a == 198 && ([18, 19].include?(b) ||
+                 (b == 51 && c == 100))) ||
+               (a == 203 && b.zero? && c == 113)
+      end
+      false
+    end
+
     def parse_base_url(base_url)
       bad = lambda do |why|
         GharBase.validation_error(
@@ -1067,13 +1112,19 @@ module GharBase
         if !ipv4 && (last_label.match?(
                        /\A(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)\z/i) ||
                      %w[gnu zkey bazar coin emc lib ncp
-                        root tor freenet ipfs p2p web3 nft x dao blockchain bitcoin sol hns kred luxe bbs chan cyb epic fur geek gopher indy libre micro neo null o oss oz parody pirate ti uu ku te velo dns glue onion-service hidden-service i2p-service garlic meshnet yggdrasil cjdns hyperboria dn42 chaosnet uucp bitnet].include?(last_label))
+                        root tor freenet ipfs p2p web3 nft x dao blockchain bitcoin sol hns kred luxe bbs chan cyb epic fur geek gopher indy libre micro neo null o oss oz parody pirate ti uu ku te velo dns glue onion-service hidden-service i2p-service garlic meshnet yggdrasil cjdns hyperboria dn42 chaosnet uucp bitnet
+                        mesh ygg chaos earn pod node namespace cluster svc k8s kubernetes mesos nomad vault etcd zookeeper rabbitmq kafka redis postgres mysql mongo elasticsearch].include?(last_label))
+          raise bad.call("host sahi nahi hai")
+        end
+        if !ipv4 && embedded_private_host?(dns)
           raise bad.call("host sahi nahi hai")
         end
         if dns.length > 253 ||
            dns.split(".").any? { |label|
              # Audit24 L6: underscore hosts refuse (JS/Python parity).
              label.empty? || label.length > 63 ||
+               # Audit28 platform L2: LDH labels only.
+               !label.match?(/\A[A-Za-z0-9-]+\z/) ||
                label.include?("_") ||
                label.start_with?("-") || label.end_with?("-")
            }

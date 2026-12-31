@@ -4444,6 +4444,43 @@ def _make_handler(app: GharBaseApp):
                     else:  # /api/v1/setup/status, isolated (L3)
                         surface = "setup_status"
                     app.rate_check(surface, ip=self._client_ip())
+                # Fuzz round 43 (Task 604): query parameters on
+                # API routes that take none were silently ignored
+                # (?status=dead on jobs, ?enabled=true on
+                # webhooks, ?next= on login, ?bogus= on health/
+                # me/quota/backup/reports) -- the caller believed
+                # a filter/option ran that never did. Empty query
+                # segments (&&, trailing &) were dropped too.
+                # Only the routes that really read query
+                # parameters keep them; their own unknown-key
+                # checks still run downstream.
+                if parts[:2] == ["api", "v1"] and split.query:
+                    _rest_q = parts[2:]
+                    _query_route = (
+                        (method == "GET" and (
+                            _rest_q == ["events"]
+                            or _rest_q == ["api-keys"]
+                            or _rest_q == ["audit"]
+                            or _rest_q == ["files"]
+                            or (len(_rest_q) == 3
+                                and _rest_q[0] == "tables"
+                                and _rest_q[2] == "rows")
+                            or (len(_rest_q) == 4
+                                and _rest_q[0] == "tables"
+                                and _rest_q[2]
+                                == "reference-options")))
+                        or (method == "POST"
+                            and _rest_q == ["files"])
+                        or (method == "DELETE"
+                            and len(_rest_q) == 4
+                            and _rest_q[0] == "tables"
+                            and _rest_q[2] == "rows"))
+                    if not _query_route or "" in \
+                            split.query.split("&"):
+                        raise _err(
+                            400, "validation",
+                            "Is route par query parameter "
+                            "nahi chalta.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

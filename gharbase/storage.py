@@ -9983,20 +9983,40 @@ class UploadJail:
     _TXT_FIRST_FORMULA_RE = re.compile(
         r"\A" + _txt_first_formula_pattern.__func__(
             _SCAN_LEAD_JUNK))
-    _TXT_FIRST_CANDIDATE_RE = re.compile(
-        r"(?m:^" + _txt_first_formula_pattern.__func__(
-            _JUNK_LINE) + r")")
+    # Audit28 data-L1: the same formula-shaped +/- grammar
+    # after a comma/semicolon/pipe cell boundary, not only
+    # the first cell -- a,+2+2 / a;-2-2 / a|+2+2 were stored
+    # while a,=2+2 and the tab/.csv twins refused, and a .txt
+    # imported as delimited data executes the second cell.
+    # Same grammar, same prose discriminator and terminator,
+    # so comma prose keeps storing exactly as first-cell
+    # prose does ("a, -5 degrees", "a, +91 98765 43210",
+    # "a, - item"): the terminator anchor, not the cell
+    # position, separates prose from an executable shape.
+    # Tab cells keep the full cell_is_formula predicate.
+    _TXT_CELL_FORMULA_RE = re.compile(
+        r"(?:\A|[,;|])"
+        + _txt_first_formula_pattern.__func__(
+            _SCAN_LEAD_JUNK))
+    _TXT_CELL_CANDIDATE_RE = re.compile(
+        r"(?:(?m:^)|[,;|])"
+        + _txt_first_formula_pattern.__func__(_JUNK_LINE))
+    # Back-compat aliases: the candidate/gate passes now
+    # cover first and ,;| cells in one pass.
+    _TXT_FIRST_CANDIDATE_RE = _TXT_CELL_CANDIDATE_RE
     # Necessary-condition gate, same plain-junk argument as
     # the candidate gates above: with only space/CR lead
-    # junk possible, a first-cell formula line starts (after
-    # an optional quote) with +/- and then a grammar head
-    # (operand + operator/percent, function/DDE/reference
-    # punctuation, cell reference, paren, quoted operand,
-    # unary sign, or an over-64-digit number). Dense bullet
-    # prose fails the gate, so the candidate pass is owed
-    # only when a formula head actually appears.
-    _TXT_FIRST_GATE_RE = re.compile(
-        r"(?m:^)[\"' \r]*[+-][ \r]*(?:"
+    # junk possible, a formula cell starts at line start or
+    # after ,;| (after an optional quote) with +/- and then
+    # a grammar head (operand + operator/percent,
+    # function/DDE/reference punctuation, cell reference,
+    # paren, quoted operand, unary sign, or an over-64-digit
+    # number). Dense bullet prose and signed-number comma
+    # prose ("a,-5 degrees", phone numbers) fail the gate,
+    # so the candidate pass is owed only when a formula
+    # head actually appears.
+    _TXT_CELL_GATE_RE = re.compile(
+        r"(?:(?m:^)|(?<=[,;|]))[\"' \r]*[+-][ \r]*(?:"
         r"(?=[A-Za-z_])(?:[A-Za-z_][A-Za-z0-9_.]*+"
         r"[ ]*(?:\(|\||!|[-+*/^&<>=])"
         r"|[A-Za-z]{1,3}\$?\d++)"
@@ -10005,6 +10025,43 @@ class UploadJail:
         r"|\$[A-Za-z]{1,3}\$?\d++"
         r"|\(|\"[^\"]*+\"[ ]*[-+*/^&<>=]"
         r"|'[^']*+'!|\[[^\]]*+\][A-Za-z0-9_.]*+!|[+-])")
+    _TXT_FIRST_GATE_RE = _TXT_CELL_GATE_RE
+    # Audit28 data-L2: arithmetic near-miss bulk proof.
+    # Dense "-1+1+1...+1 degrees" lines are stored (prose
+    # terminator), but the gate passes (number + operator)
+    # and the candidate grammar re-parsed every chain only
+    # to fail the terminator (~2.9x the bullet control).
+    # A cell segment at line start or after ,;| whose
+    # signed run of arithmetic/name characters (no ,;\t|
+    # quote/@ inside, = only inside the run where no =/@/|
+    # candidate can anchor) ends in an operand character,
+    # then lead junk and a letter, then a tail with no
+    # ,;\t| quote/@/=, cannot be a formula cell: the
+    # grammar cannot cross the junk+letter juxtaposition
+    # (no operator before the letter), so every grammar
+    # prefix ends before that separator with a
+    # non-terminator after its junk run, and no delimiter
+    # or tab inside the segment starts another cell.
+    # Replacing the segment with x therefore preserves the
+    # +/- grammar verdict of the whole run/line (x neither
+    # starts a cell nor joins one; a candidate after the
+    # segment's stopping delimiter/quote/= is preserved,
+    # and =/@/| and tab candidates are still judged on the
+    # original text by the callers). The run is one
+    # character class, so the strip is a C-speed scan
+    # instead of a grammar parse per operand. The hint
+    # (junk + letter, a necessary ingredient) keeps dense
+    # true-formula text, which has no prose separator,
+    # from paying the strip attempt at all.
+    _TXT_NEAR_MISS_HINT_RE = re.compile(
+        _JUNK_LINE + r"+[^\W\d_]")
+    _TXT_NEAR_MISS_RE = re.compile(
+        r"(?:(?m:^)|(?<=[,;|]))[\"']?" + _JUNK_LINE
+        + r"*+[\"']?[+-]["
+        + _JUNK_LINE[1:-1]
+        + r"A-Za-z0-9_.%()!$:#\-+*/^&<>= \[\]]*"
+        + r"[\d.%)A-Za-z_]" + _JUNK_LINE
+        + r"+[^\W\d_][^,;\t|\"'=@\n]*")
     # Safe-span transform (clean proof only): a quoted span
     # at line start, or after a delimiter with no other
     # delimiter inside, whose first segment is not a
@@ -10081,6 +10138,26 @@ class UploadJail:
         return in_quote ^ (total % 2 == 1)
 
     @staticmethod
+    def _strip_txt_near_miss(text: str,
+                             preserve_length: bool = False):
+        """Replace provably-clean arithmetic near-miss cell
+        segments with x (Audit28 data-L2; proof at
+        _TXT_NEAR_MISS_RE). Only the +/- grammar verdict is
+        preserved: callers judge =/@/| and tab candidates on
+        the original text. ``preserve_length`` keeps every
+        offset (candidate positions map back to the
+        original run); it is owed only on the mixed
+        near-miss-plus-candidate fallback path."""
+        if not UploadJail._TXT_NEAR_MISS_HINT_RE.search(text):
+            return text
+        if preserve_length:
+            return UploadJail._TXT_NEAR_MISS_RE.sub(
+                lambda match: "x" * (match.end()
+                                     - match.start()),
+                text)
+        return UploadJail._TXT_NEAR_MISS_RE.sub("x", text)
+
+    @staticmethod
     def _bulk_candidate_positions(complete: str,
                                   formula_kind: str) -> list:
         """End positions of raw formula candidates in a run
@@ -10118,16 +10195,23 @@ class UploadJail:
                     UploadJail._TAB_CANDIDATE_RE
                     .finditer(complete)]
                 positions.sort()
-            # Audit26 data-L1: first-cell +/- formula shape
-            # is a candidate even with no tab on the line.
+            # Audit26 data-L1 + Audit28 data-L1: first-cell
+            # and ,;| cell +/- formula shapes are candidates
+            # even with no tab on the line. Audit28 data-L2:
+            # near-miss segments are stripped (length
+            # preserved) before the grammar pass, so dense
+            # arithmetic prose mixed with a real candidate
+            # does not re-pay the grammar per chain.
             if ("+" in complete or "-" in complete) \
                     and (not plain_junk
-                         or UploadJail._TXT_FIRST_GATE_RE
+                         or UploadJail._TXT_CELL_GATE_RE
                          .search(complete)):
+                stripped = UploadJail._strip_txt_near_miss(
+                    complete, preserve_length=True)
                 positions += [
                     match.end() - 1 for match in
-                    UploadJail._TXT_FIRST_CANDIDATE_RE
-                    .finditer(complete)]
+                    UploadJail._TXT_CELL_CANDIDATE_RE
+                    .finditer(stripped)]
                 positions.sort()
         return positions
 
@@ -10160,13 +10244,18 @@ class UploadJail:
                 UploadJail._TAB_CANDIDATE_RE.search(
                     complete) is not None:
             return True
-        # Audit26 data-L1: first-cell +/- formula shape.
+        # Audit26 data-L1 + Audit28 data-L1/L2: first-cell
+        # and ,;| cell +/- formula shapes, with arithmetic
+        # near-miss segments stripped before the grammar
+        # pass (dense "-1+1...+1 degrees" lines, first-cell
+        # or after a delimiter, prove clean in one C scan).
         return ("+" in complete or "-" in complete) \
             and (not plain_junk
-                 or UploadJail._TXT_FIRST_GATE_RE
+                 or UploadJail._TXT_CELL_GATE_RE
                  .search(complete)) and \
-            UploadJail._TXT_FIRST_CANDIDATE_RE.search(
-                complete) is not None
+            UploadJail._TXT_CELL_CANDIDATE_RE.search(
+                UploadJail._strip_txt_near_miss(
+                    complete)) is not None
 
     @staticmethod
     def _bulk_transform_clean(complete: str,
@@ -10399,14 +10488,18 @@ class UploadJail:
         without refusing ordinary prose: ``=``/``@``/``|`` cells
         under any delimiter, plus the full predicate (incl.
         non-numeric ``+``/``-``) for tab-delimited (TSV paste)
-        cells. Audit26 data-L1: a formula-shaped ``+``/``-``
-        first cell (+2+2, DDE) is refused too, judged by shape
-        rather than the full predicate so a bullet list
-        ("- item"), "-5 degrees" or a phone number in notes
-        stays allowed -- deliberately narrower than .csv,
-        which refuses those prose shapes outright. Single
-        bounded pass (Audit25 data-M2: chunked bulk verdict,
-        not a call per short line)."""
+        cells. Audit26 data-L1 + Audit28 data-L1: a
+        formula-shaped ``+``/``-`` cell (+2+2, DDE) is refused
+        too, in the first cell and after a comma/semicolon/
+        pipe, judged by shape rather than the full predicate
+        so a bullet list ("- item"), "-5 degrees" or a phone
+        number in notes stays allowed in every cell position
+        -- deliberately narrower than .csv, which refuses
+        those prose shapes outright. Single bounded pass
+        (Audit25 data-M2: chunked bulk verdict, not a call
+        per short line; Audit28 data-L2: arithmetic
+        near-miss prose proves clean in bulk, not by grammar
+        parse per line)."""
         try:
             return UploadJail._stream_lines_verdict(
                 open_text, "txt", cr_lines=cr_lines) is not None
@@ -10447,15 +10540,27 @@ class UploadJail:
             raw_tab_formula = any(
                 cell.strip() and cell_is_formula(cell)
                 for cell in line.rstrip("\r\n").split("\t"))
-        # Audit26 data-L1: formula-shaped +/- first cell,
-        # tab or no tab. Same raw-line argument: suppression
-        # can only block this match (a suppressed span or an
-        # entering quoted cell becomes a leading x, which the
-        # anchored pattern cannot match), never create one.
-        raw_first_formula = ("+" in line or "-" in line) \
-            and UploadJail._TXT_FIRST_FORMULA_RE.match(line)
+        # Audit26 data-L1 + Audit28 data-L1: formula-shaped
+        # +/- cell, first or after ,;|, tab or no tab. Same
+        # raw-line argument: suppression can only block this
+        # match (a suppressed span or an entering quoted
+        # cell becomes an x, which neither heads a cell as
+        # +/- nor joins one), never create one. Audit28
+        # data-L2: a long arithmetic near-miss line (the
+        # final-partial-line twin of the dense bulk shape)
+        # strips its provably-clean segment before the
+        # grammar search instead of parsing the whole chain
+        # to fail the terminator; short lines keep the
+        # direct search, whose cost is already trivial.
+        raw_cell_formula = False
         if not raw_formula and not raw_tab_formula \
-                and not raw_first_formula:
+                and ("+" in line or "-" in line):
+            raw_cell_formula = bool(
+                UploadJail._TXT_CELL_FORMULA_RE.search(
+                    UploadJail._strip_txt_near_miss(line)
+                    if len(line) > 1024 else line))
+        if not raw_formula and not raw_tab_formula \
+                and not raw_cell_formula:
             return False, UploadJail._quote_transition(
                 line, in_quote)
         effective = line
@@ -10476,12 +10581,16 @@ class UploadJail:
                 # formulas, skip the predicate call for them.
                 if cell.strip() and cell_is_formula(cell):
                     return True, in_quote
-        # Audit26 data-L1: first-cell shape on the effective
-        # line (a suppressed/entering span heads it with x,
-        # so quoted prose and multi-line quoted cells stay
-        # clean exactly as the raw gate promised).
+        # Audit26 data-L1 + Audit28 data-L1/L2: cell shape
+        # on the effective line (a suppressed/entering span
+        # becomes x, so quoted prose and multi-line quoted
+        # cells stay clean exactly as the raw gate promised;
+        # a long near-miss segment strips before the search,
+        # as in the raw gate above).
         if ("+" in effective or "-" in effective) and \
-                UploadJail._TXT_FIRST_FORMULA_RE.match(effective):
+                UploadJail._TXT_CELL_FORMULA_RE.search(
+                    UploadJail._strip_txt_near_miss(effective)
+                    if len(effective) > 1024 else effective):
             return True, in_quote
         return False, in_quote
 

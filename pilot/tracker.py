@@ -179,7 +179,7 @@ def add_event(path, kind: str, ok: bool) -> dict:
     if kind in ("restore-demo", "export-demo", "feedback") \
             and date.today() > date.fromisoformat(
                 data["started_on"]) + timedelta(
-                    days=MAX_DAYS + 6):
+                    days=MAX_DAYS + 7):
         raise TrackerError(
             "Pilot window khatm ho chuka hai — ye event "
             "ab safalta me nahi gina jayega.")
@@ -221,7 +221,19 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # span/future checks above; add_day/add_event refuse
     # such dates at write time.
     started = date.fromisoformat(data["started_on"])
-    in_window = all(d >= started for d in day_dates) \
+    # Audit28 platform L4: the window is anchored to
+    # started_on, not only to the first recorded day --
+    # 14 used days months/years after the recorded start
+    # (started Jan, days Jun; started 2020, days 2026)
+    # read "safal". Every pilot day must fall within
+    # started_on .. started_on+30d (init day plus the
+    # 30-day pilot), however tight the first-to-last
+    # span is. Positive events keep the Audit27 grace:
+    # within 7 din after the last day and never past
+    # started_on+37d (see event_deadline below).
+    window_end = started + timedelta(days=MAX_DAYS)
+    in_window = all(started <= d <= window_end
+                    for d in day_dates) \
         and all(date.fromisoformat(e["date"]) >= started
                 for e in events)
     # Future/pre-start positive events do not count as
@@ -232,10 +244,12 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # weeks after the last pilot day read "safal". The
     # window closes 7 din (grace) after the last recorded
     # day; feedback within that week still counts.
-    event_deadline = today
+    event_deadline = min(
+        today, started + timedelta(days=MAX_DAYS + 7))
     if day_dates:
         event_deadline = min(
-            today, day_dates[-1] + timedelta(days=7))
+            event_deadline,
+            day_dates[-1] + timedelta(days=7))
     done_events = [e for e in events
                    if started
                    <= date.fromisoformat(e["date"])

@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import unicodedata
 
 GENESIS_HASH = "0" * 64
 
@@ -286,6 +287,22 @@ _INVISIBLE = dict.fromkeys(
      *range(0xE0100, 0xE01F0)], None)
 
 
+# Audit28 platform L3: private-use (Co), unassigned/
+# noncharacter (Cn) and enclosing-mark (Me) chars strip
+# by Unicode category, not enumeration -- PUA icon-font
+# glyphs, noncharacters invalid for XML/UTF-8 interchange
+# and enclosing-mark altered glyphs cannot ride into
+# generated public Markdown. Legit text is untouched:
+# Hindi matra/virama/nukta/candrabindu are Mc/Mn, letters
+# Lo, digits Nd -- none is Co/Cn/Me. ASCII fast path.
+def _strip_md_spoof_categories(text: str) -> str:
+    if text.isascii():
+        return text
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in ("Co", "Cn", "Me"))
+
+
 def md_escape(text) -> str:
     """Escape untrusted entry text for generated public Markdown
     (audit M10 + audit2 M9/M13): no link/image syntax, no raw HTML or
@@ -294,7 +311,8 @@ def md_escape(text) -> str:
     Backslash first so escapes cannot be pre-escaped away; & becomes
     &amp; so an entity like &#115; renders literally, never decoded."""
     text = _md_text(text)
-    out = text.translate(_INVISIBLE)
+    out = _strip_md_spoof_categories(
+        text.translate(_INVISIBLE))
     # Fuzz round 7: lone surrogates cannot encode as UTF-8; replace
     # them so generated Markdown always writes cleanly.
     out = out.encode("utf-8", errors="replace").decode("utf-8")
@@ -326,7 +344,8 @@ def md_code_escape(text) -> str:
     """Escape untrusted text placed inside a `code span` (audit2 M13):
     backslash escapes do NOT work inside code spans, so backticks and
     invisible controls are removed and newlines flattened instead."""
-    out = _md_text(text).translate(_INVISIBLE)
+    out = _strip_md_spoof_categories(
+        _md_text(text).translate(_INVISIBLE))
     out = out.encode("utf-8", errors="replace").decode("utf-8")
     # Audit24 L4: "$" escaped here too, so a code-escaped
     # value can never carry live math delimiters either.

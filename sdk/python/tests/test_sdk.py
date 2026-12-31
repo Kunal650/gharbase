@@ -897,6 +897,21 @@ class SdkTestCase(unittest.TestCase):
             "https://x.+123", "https://x.0x",
             "https://x.00x7f", "https://0177.0.0.1",
             "https://0b1111111", "https://1e3",
+            # Audit28 L2: next suffixes, sslip/nip
+            # embedded-private, resolver hosts, LDH
+            # punctuation, unicode-digit final label.
+            "https://x.mesh", "https://x.ygg", "https://x.chaos",
+            "https://x.earn", "https://x.pod", "https://x.node",
+            "https://x.namespace", "https://x.cluster", "https://x.svc.cluster",
+            "https://x.zookeeper", "https://x.rabbitmq", "https://x.kafka",
+            "https://x.redis", "https://x.postgres", "https://x.mysql",
+            "https://x.mongo", "https://x.elasticsearch", "https://127.0.0.1.sslip.io",
+            "https://169.254.169.254.sslip.io", "https://127-0-0-1.sslip.io", "https://127-0-0-1.nip.io",
+            "https://10-0-0-1.sslip.io", "https://192-168-1-1.sslip.io", "https://traefik.me",
+            "https://local.gd", "https://routerlogin.net", "https://tplinkwifi.net",
+            "https://x.a!b", "https://x.a$b", "https://x.a|b",
+            "https://x.+", "https://x.1,000", "https://x.١٢٣",
+            "https://x.१२३",
         ]
         for bad in bad_urls:
             with self.assertRaises(ValidationError) as ctx:

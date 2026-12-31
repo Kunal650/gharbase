@@ -119,8 +119,16 @@ class TestReports(TmpCase):
                 "not-a-dict", None):
             report = self._build(status)
             self.assertIn("text_hi", report)
+        # Audit28 L5 supersedes: age without size degrades
+        # to unknown together (both-or-neither), so the
+        # built report round-trips validate_report.
         report = self._build(
             {"last_backup": {"created_at": "2026-12-27T00:00:00"}})
+        self.assertIsNone(report["backup"]["last_backup_age_hours"])
+        report = self._build(
+            {"scheduled_count": 1,
+             "last_backup": {"created_at": "2026-12-27T00:00:00",
+                             "size_bytes": 500}})
         self.assertIsNotNone(report["backup"]["last_backup_age_hours"])
 
     def test_l5_negative_limit_and_retention(self):

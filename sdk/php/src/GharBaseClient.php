@@ -238,6 +238,65 @@ class GharBaseClient
      *
      * @return array{0:string,1:string,2:string} [baseUrl, scheme, host]
      */
+
+    /**
+     * Audit28 platform L2: wildcard-DNS names embedding
+     * a private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io)
+     * and loopback/router resolver hosts refuse at
+     * config time, like webhooks; a public embedded IP
+     * stays legal.
+     */
+    private static function embeddedPrivateHost(string $host): bool
+    {
+        $dns = strtolower(rtrim($host, '.'));
+        foreach (['traefik.me', 'local.gd',
+                  'routerlogin.net', 'tplinkwifi.net'] as $name) {
+            if ($dns === $name
+                || str_ends_with($dns, '.' . $name)) {
+                return true;
+            }
+        }
+        foreach (['.sslip.io', '.nip.io'] as $suffix) {
+            if (!str_ends_with($dns, $suffix)) {
+                continue;
+            }
+            $labels = explode(
+                '.', substr($dns, 0, -strlen($suffix)));
+            $candidate = count($labels) >= 4
+                ? array_slice($labels, -4) : null;
+            $digits = static fn ($parts) => $parts !== null
+                && count($parts) === 4
+                && array_reduce($parts,
+                    fn ($ok, $part) => $ok && $part !== ''
+                        && ctype_digit($part), true);
+            if (!$digits($candidate)) {
+                $parts = explode('-', $labels[count($labels) - 1]);
+                $candidate = count($parts) >= 4
+                    ? array_slice($parts, -4) : null;
+            }
+            if (!$digits($candidate)) {
+                return false;
+            }
+            $octets = array_map('intval', $candidate);
+            if (max($octets) > 255) {
+                return false;
+            }
+            [$a, $b, $c] = $octets;
+            return $a === 0 || $a === 10 || $a === 127
+                || $a >= 240
+                || ($a === 100 && $b >= 64 && $b <= 127)
+                || ($a === 169 && $b === 254)
+                || ($a === 172 && $b >= 16 && $b <= 31)
+                || ($a === 192 && ($b === 168
+                    || ($b === 0 && ($c === 0 || $c === 2))
+                    || ($b === 88 && $c === 99)))
+                || ($a === 198 && ($b === 18 || $b === 19
+                    || ($b === 51 && $c === 100)))
+                || ($a === 203 && $b === 0 && $c === 113);
+        }
+        return false;
+    }
+
     private static function validateBaseUrl(string $raw): array
     {
         $bad = static function (): ValidationError {
@@ -353,14 +412,21 @@ class GharBaseClient
                     || in_array($lastLabel,
                         ['gnu', 'zkey', 'bazar', 'coin',
                          'emc', 'lib', 'ncp', 'root',
-                         'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet'],
+                         'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet',
+                         // Audit28 L2 next roots/services.
+                         'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch'],
                         true))) {
+                throw $bad();
+            }
+            if (!$isIpv4 && self::embeddedPrivateHost($dns)) {
                 throw $bad();
             }
             foreach ($labels as $label) {
                 // Audit24 platform L6: underscore hosts refuse,
                 // like JS/Python.
+                // Audit28 platform L2: LDH labels only.
                 if ($label === '' || strlen($label) > 63
+                    || preg_match('/^[A-Za-z0-9-]+$/', $label) !== 1
                     || strpos($label, '_') !== false
                     || $label[0] === '-'
                     || substr($label, -1) === '-'

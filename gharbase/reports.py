@@ -31,6 +31,7 @@ import json
 import os
 import re
 import sqlite3
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import getaddresses, parseaddr
@@ -53,6 +54,26 @@ PERIOD_HOURS = {"daily": 24, "weekly": 24 * 7}
 # backup age past ~100 years is planted, not a backup.
 _MAX_FUTURE_SKEW = timedelta(days=1)
 _MAX_NEXT_RUN_HORIZON = timedelta(days=8)
+# Audit28 platform L5: next_run horizon is per schedule
+# cadence (daily <= generated+25h, weekly <= +7d+1h;
+# exactly +/-8d was the old tolerance edge), the period
+# span is the cadence period +/-1h (daily 48h / weekly
+# 8d refuse), timestamps carry the T separator
+# build_report writes (space-separated refuses), and
+# recent_failures is capped at 5 by the producer
+# (app.backup_schedule_status slices failures[:5]), so
+# failures=99 beside scheduled_count=1 is planted.
+# scheduled_count is retained scheduled-backup FILES,
+# not schedules: enabled+next_run+count 0 is a fresh
+# schedule and stays valid; count>0 must agree with a
+# present last backup (age+size both, size>0), and
+# count 0 with age/size present is planted.
+_MAX_RECENT_FAILURES = 5
+_NEXT_RUN_HORIZONS = {"daily": timedelta(hours=25),
+                      "weekly": timedelta(days=7, hours=1)}
+_ISO_T_RE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
 # Audit27 platform L5: period/freshness edges beside the
 # Audit26 bounds -- a generated_at at the Unix epoch (or
 # any pre-2020 stamp), a tz offset outside the real
@@ -158,7 +179,16 @@ def _table_aggregates(conn, period_start_iso: str) -> tuple[list[dict], int]:
             'SELECT "name" FROM "gb_tables" ORDER BY "name"')]
     except sqlite3.Error:
         return [], 0
+    _seen_names28 = set()
     for name in names[:MAX_TABLES_IN_REPORT]:
+        # Audit28 platform L5: a duplicate registry row
+        # must not render the same table twice (validate
+        # refuses duplicate table names); count it skipped.
+        if isinstance(name, str) and name in _seen_names28:
+            skipped += 1
+            continue
+        if isinstance(name, str):
+            _seen_names28.add(name)
         if not isinstance(name, str) or not IDENTIFIER_RE.match(name) \
                 or name.startswith("gb_") or name.startswith("sqlite_"):
             skipped += 1
@@ -332,7 +362,8 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     scheduled_count = _scheduled if isinstance(_scheduled, int) \
         and not isinstance(_scheduled, bool) and _scheduled >= 0 else 0
     _failures = backup_status.get("recent_failures")
-    recent_failures = len(_failures) if isinstance(
+    recent_failures = min(len(_failures),
+                          _MAX_RECENT_FAILURES) if isinstance(
         _failures, (list, tuple)) else 0
     # Audit26 L5: copy next_run only when it is a real
     # timestamp inside the schedule horizon of `now`;
@@ -340,16 +371,18 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
     # (None), matching validate_report's bound.
     _next_run = backup_status.get("next_run")
     if not (backup_status.get("enabled")
+            and backup_status.get("cadence") in CADENCES
             and isinstance(_next_run, str)
             and len(_next_run) <= 64
-            and "\n" not in _next_run):
+            and _ISO_T_RE.match(_next_run)):
         _next_run = None
     else:
         try:
             _next_dt = datetime.fromisoformat(_next_run)
             if _next_dt.tzinfo is None or not (
                     now - _NEXT_RUN_PAST_SLACK <= _next_dt
-                    <= now + _MAX_NEXT_RUN_HORIZON) or not (
+                    <= now + _NEXT_RUN_HORIZONS[
+                        backup_status["cadence"]]) or not (
                     _MIN_TZ_OFFSET <= _next_dt.utcoffset()
                     <= _MAX_TZ_OFFSET):
                 _next_run = None
@@ -357,7 +390,20 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             _next_run = None
     _size = last_backup.get("size_bytes")
     last_backup_size = _size if isinstance(_size, int) \
-        and not isinstance(_size, bool) and _size >= 0 else None
+        and not isinstance(_size, bool) and _size > 0 else None
+    # Audit28 platform L5: age/size/scheduled_count agree
+    # or degrade to unknown together (validate_report
+    # refuses the planted one-sided shapes; a poisoned
+    # status must still round-trip). A 0-byte "backup"
+    # is not a backup.
+    if last_backup_age_hours is None \
+            or last_backup_size is None:
+        last_backup_age_hours = None
+        last_backup_size = None
+        scheduled_count = 0
+    elif scheduled_count == 0:
+        last_backup_age_hours = None
+        last_backup_size = None
     report = {
         "kind": "summary",
         "cadence": cadence,
@@ -450,10 +496,18 @@ def _safe_report_text(value, cap: int = 128) -> str:
     if isinstance(cap, bool) or not isinstance(cap, int):
         cap = 128
     cap = max(0, min(cap, 512))
+    # Audit28 platform L3/L5: format (Cf), private-use
+    # (Co), unassigned/noncharacter (Cn) and enclosing
+    # (Me) chars strip by category too -- a direct
+    # render_report_hi call retained U+0600/U+13431/
+    # U+E0002 in a table name/timestamp. Identifiers and
+    # timestamps only, never Hindi prose.
     text = "".join(ch for ch in value[:4096]
                    if ord(ch) >= 0x20 and not 0x7F <= ord(ch) <= 0x9F
                    and not 0xD800 <= ord(ch) <= 0xDFFF
-                   and ord(ch) not in _REPORT_INVISIBLE)
+                   and ord(ch) not in _REPORT_INVISIBLE
+                   and unicodedata.category(ch) not in
+                   ("Cf", "Co", "Cn", "Me"))
     return text[:cap]
 
 
@@ -863,6 +917,7 @@ def validate_report(data) -> dict | None:
                 or len(raw_tables) > MAX_TABLES_IN_REPORT:
             return None
         tables = []
+        _seen_table_names = set()
         for entry in raw_tables:
             if not isinstance(entry, dict):
                 return None
@@ -873,6 +928,13 @@ def validate_report(data) -> dict | None:
                     or name.startswith(("gb_", "sqlite_")) \
                     or any(c is None for c in counts):
                 return None
+            # Audit28 platform L5: duplicate table entries
+            # (totals adjusted to agree) rendered the same
+            # table twice; a real registry has one row
+            # per table.
+            if name in _seen_table_names:
+                return None
+            _seen_table_names.add(name)
             tables.append({"name": name, "total_rows": counts[0],
                            "new_rows": counts[1],
                            "updated_rows": counts[2]})
@@ -915,7 +977,10 @@ def validate_report(data) -> dict | None:
         # cadence must be a known value, and totals must agree with
         # the parts -- a planted report cannot invent counts.
         def _iso(value):
-            if not isinstance(value, str):
+            # Audit28 platform L5: space-separated stamps
+            # are not the T form build_report writes.
+            if not isinstance(value, str) \
+                    or not _ISO_T_RE.match(value):
                 return None
             try:
                 parsed = datetime.fromisoformat(value)
@@ -947,22 +1012,42 @@ def validate_report(data) -> dict | None:
         _span = generated_dt - period_dt
         _period = timedelta(hours=PERIOD_HOURS[data["cadence"]])
         if not _period - timedelta(hours=1) <= _span \
-                <= _period + timedelta(days=1):
+                <= _period + timedelta(hours=1):
+            return None
+        schedule_cadence = raw_backup.get("schedule_cadence")
+        if schedule_cadence is not None \
+                and schedule_cadence not in CADENCES:
             return None
         next_run = raw_backup.get("next_run")
         if next_run is not None:
+            # Audit28 platform L5: a next_run without its
+            # schedule cadence, or beyond that cadence's
+            # horizon (daily +25h / weekly +7d+1h, not a
+            # blanket 8d), is planted.
+            if schedule_cadence not in CADENCES:
+                return None
             next_dt = _iso(next_run)
             if next_dt is None or not (
                     generated_dt - _NEXT_RUN_PAST_SLACK
                     <= next_dt
-                    <= generated_dt + _MAX_NEXT_RUN_HORIZON) \
+                    <= generated_dt + _NEXT_RUN_HORIZONS[
+                        schedule_cadence]) \
                     or not (_MIN_TZ_OFFSET
                             <= next_dt.utcoffset()
                             <= _MAX_TZ_OFFSET):
                 return None
-        schedule_cadence = raw_backup.get("schedule_cadence")
-        if schedule_cadence is not None \
-                and schedule_cadence not in CADENCES:
+        # Audit28 platform L5 schedule cross-checks (see
+        # _MAX_RECENT_FAILURES note): failures cap, and
+        # age/size/scheduled_count agreement. Enabled +
+        # next_run + scheduled_count 0 with no last
+        # backup stays valid (fresh schedule).
+        if failures > _MAX_RECENT_FAILURES:
+            return None
+        if (age is None) != (size is None):
+            return None
+        if size is not None and size <= 0:
+            return None
+        if (scheduled > 0) != (age is not None):
             return None
         # Audit27 platform L5: schedule fields must agree
         # -- a disabled schedule carrying a next_run or

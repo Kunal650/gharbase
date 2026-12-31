@@ -1460,7 +1460,12 @@ var state = {
    (report-run poll, backup schedule-run timer,
    probeStartFirstRow) capture the epoch the same way; a stale
    completion flashes/reloads/resets nothing and a stale chain
-   stops before its next request. */
+   stops before its next request. Audit28 auth L1: clipboard-copy
+   completions (report, API key, MFA secret/recovery via
+   copyFromInput, webhook secret) and the reference-picker
+   debounce capture the epoch at click/input; a stale clipboard
+   completion is dropped whole (no flash, no manual() focus/
+   error/details) and a stale debounce issues no fetch. */
 var perUserGeneration = 0;
 function perUserEpoch() { return perUserGeneration; }
 function perUserStale(epoch) { return epoch !== perUserGeneration; }
@@ -3675,8 +3680,10 @@ function buildReferencePicker(table, col) {
   select.setAttribute("aria-describedby", status.id);
   var timer = null;
   search.addEventListener("input", function () {
+    var epoch = perUserEpoch(); /* Audit28 auth L1 */
     if (timer) window.clearTimeout(timer);
     timer = window.setTimeout(function () {
+      if (perUserStale(epoch)) return; /* Audit28 auth L1: no fetch */
       loadReferenceOptions(table, col, select, search, status);
     }, 250);
   });
@@ -4606,6 +4613,7 @@ el("report-cadence").addEventListener("change", syncReportWeekday);
   });
 });
 el("report-copy-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit28 auth L1 */
   var viewing = state.reportViewing;
   if (!viewing || !viewing.report.text_hi) return;
   function manual() {
@@ -4614,7 +4622,13 @@ el("report-copy-btn").addEventListener("click", function () {
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(viewing.report.text_hi)
-      .then(function () { flash("report_copied"); }).catch(manual);
+      .then(function () {
+        if (perUserStale(epoch)) return; /* Audit28 auth L1 */
+        flash("report_copied");
+      }).catch(function () {
+        if (perUserStale(epoch)) return; /* no manual() */
+        manual();
+      });
   } else manual();
 });
 el("report-refresh-btn").addEventListener("click", function () {
@@ -4946,11 +4960,18 @@ function revealRawKey(data) {
   }
 }
 el("key-copy-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit28 auth L1 */
   var input = el("key-raw");
   function manual() { input.focus(); input.select(); showError(t("key_copy_manual")); }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(input.value)
-      .then(function () { flash("key_copied"); }).catch(manual);
+      .then(function () {
+        if (perUserStale(epoch)) return; /* Audit28 auth L1 */
+        flash("key_copied");
+      }).catch(function () {
+        if (perUserStale(epoch)) return; /* no manual() */
+        manual();
+      });
   } else manual();
 });
 el("key-hide-btn").addEventListener("click", function () {
@@ -5648,11 +5669,18 @@ function askSecret(label) {
   });
 }
 function copyFromInput(id) {
+  var epoch = perUserEpoch(); /* Audit28 auth L1 */
   var input = el(id);
   function manual() { input.focus(); input.select(); showError(t("mfa_copy_manual")); }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(input.value)
-      .then(function () { flash("mfa_copied"); }).catch(manual);
+      .then(function () {
+        if (perUserStale(epoch)) return; /* Audit28 auth L1 */
+        flash("mfa_copied");
+      }).catch(function () {
+        if (perUserStale(epoch)) return; /* no manual() */
+        manual();
+      });
   } else manual();
 }
 function renderMfaStatus() {
@@ -5898,6 +5926,7 @@ function revealWebhookSecret(data) {
   }
 }
 el("webhook-secret-copy-btn").addEventListener("click", function () {
+  var epoch = perUserEpoch(); /* Audit28 auth L1 */
   var input = el("webhook-secret-raw");
   function manual() {
     input.focus(); input.select();
@@ -5905,7 +5934,13 @@ el("webhook-secret-copy-btn").addEventListener("click", function () {
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(input.value)
-      .then(function () { flash("webhook_secret_copied"); }).catch(manual);
+      .then(function () {
+        if (perUserStale(epoch)) return; /* Audit28 auth L1 */
+        flash("webhook_secret_copied");
+      }).catch(function () {
+        if (perUserStale(epoch)) return; /* no manual() */
+        manual();
+      });
   } else manual();
 });
 el("webhook-secret-hide-btn").addEventListener("click", function () {

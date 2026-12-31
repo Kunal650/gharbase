@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **402 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **404 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -619,7 +619,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 602 | QA engineer | Clean-clone v96 (UNCOUNTED) | wave100/task602-clean-clone/ | DONE-UNCOUNTED (v95, failure isolated green) | 2026-12-31 |
 | 603 | Security engineer | Audit28 Lows fix | wave100/task603-lows/ | PASS (Audit28 Lows 9/9) | 2026-12-31 |
 | 604 | QA engineer | Fuzzing round 43 (reachable only) | wave100/task604-fuzz43/ | PASS (fuzz43 reachable, 1 fixed) | 2026-12-31 |
-| 605 | Merge engineer | Merge v97 (UNCOUNTED) | wave101/task605-merge-v97/ | RUNNING | 2026-12-31 |
-| 606 | QA engineer | Clean-clone v97 (UNCOUNTED) | wave101/task606-clean-clone/ | RUNNING | 2026-12-31 |
-| 607 | Security engineer | Security audit 29 | wave101/task607-audit29/ | RUNNING | 2026-12-31 |
-| 608 | Product engineer | User milestone: activity overview | wave101/task608-activity/ | RUNNING | 2026-12-31 |
+| 605 | Merge engineer | Merge v97 (UNCOUNTED) | wave101/task605-merge-v97/ | DONE-UNCOUNTED (canonical v97 board 402) | 2026-12-31 |
+| 606 | QA engineer | Clean-clone v97 (UNCOUNTED) | wave101/task606-clean-clone/ | DONE-UNCOUNTED (v96, slow-case reproduced) | 2026-12-31 |
+| 607 | Security engineer | Security audit 29 | wave101/task607-audit29/ | PASS (Audit29 0C/0H/3M/8L) | 2026-12-31 |
+| 608 | Product engineer | User milestone: activity overview | wave101/task608-activity/ | PASS (activity overview) | 2026-12-31 |
+| 609 | Merge engineer | Merge v98 (UNCOUNTED) | wave102/task609-merge-v98/ | RUNNING | 2026-12-31 |
+| 610 | QA engineer | Clean-clone v98 (UNCOUNTED) | wave102/task610-clean-clone/ | RUNNING | 2026-12-31 |
+| 611 | Security engineer | Audit29 Mediums fix | wave102/task611-fix/ | RUNNING | 2026-12-31 |
+| 612 | Product engineer | User milestone: health overview | wave102/task612-health/ | RUNNING | 2026-12-31 |

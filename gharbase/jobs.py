@@ -88,6 +88,7 @@ from __future__ import annotations
 import base64
 import binascii
 import html
+import html.entities
 import json
 import math
 import logging
@@ -100,6 +101,19 @@ import unicodedata
 from dataclasses import dataclass
 from urllib.parse import unquote as _unquote
 from typing import Any, Callable, Optional
+
+# Audit28 platform L6: html.unescape only changes text
+# when an entity-shaped candidate can resolve -- numeric
+# (&#115; / &#x73;), named-with-semicolon (&amp;), or a
+# semicolon-less HTML5 name (&amp, &not in &notit;).
+# Long query text (&a=b&a=b...) has none, so the
+# per-& unescape pass skips whole. Exact necessary
+# condition, differential-tested; no budget lowered.
+_ENTITY_GATE_RE = re.compile(
+    r"&(?:#[0-9]|#[xX][0-9a-fA-F]"
+    r"|[A-Za-z][A-Za-z0-9]{1,31};"
+    r"|(?:Aacute|Agrave|Atilde|Ccedil|Eacute|Egrave|Iacute|Igrave|Ntilde|Oacute|Ograve|Oslash|Otilde|Uacute|Ugrave|Yacute|aacute|agrave|atilde|brvbar|ccedil|curren|divide|eacute|egrave|frac12|frac14|frac34|iacute|igrave|iquest|middot|ntilde|oacute|ograve|oslash|otilde|plusmn|uacute|ugrave|yacute|AElig|Acirc|Aring|Ecirc|Icirc|Ocirc|THORN|Ucirc|acirc|acute|aelig|aring|cedil|ecirc|icirc|iexcl|laquo|micro|ocirc|pound|raquo|szlig|thorn|times|ucirc|Auml|COPY|Euml|Iuml|Ouml|QUOT|Uuml|auml|cent|copy|euml|iuml|macr|nbsp|ordf|ordm|ouml|para|quot|sect|sup1|sup2|sup3|uuml|yuml|AMP|ETH|REG|amp|deg|eth|not|reg|shy|uml|yen|GT|LT|gt|lt))")
+
 
 try:
     from .identity import chmod_sqlite_files, prepare_private_sqlite
@@ -1355,7 +1369,11 @@ def _is_credential_payload_key(key: str) -> bool:
     # scrub variant already did.
     decoded = key
     for _ in range(3):
-        nxt = _unquote(html.unescape(decoded))
+        nxt = decoded
+        if "&" in nxt and _ENTITY_GATE_RE.search(nxt):
+            nxt = html.unescape(nxt)
+        if "%" in nxt:
+            nxt = _unquote(nxt)
         if nxt == decoded:
             break
         decoded = nxt
@@ -2758,28 +2776,49 @@ _RESULT_PATTERN_TRIGGERS = (
     (("authorization",),),
     (("cookie",),),
     (("://",),),                               # URI userinfo
-    # Audit27 platform M1 patterns inserted above:
-    (),                                        # name+sep27
+    # Audit27 platform M1 patterns inserted above.
+    # Audit28 platform L6: exact necessary-condition
+    # triggers for the always-run Audit27 patterns
+    # (5, 7, 8-25); combining-script / control-word /
+    # long-query text skips them whole. Differential-
+    # tested against the ungated patterns.
+    # 5 name+sep27: every value arm carries a digit or
+    # a quoted value.
+    ((re.compile(r"[0-9'\"]"),),),
     (("--",),),                                # CLI27
-    (),                                        # provider27
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
-    (),
+    # 7 provider27: a literal prefix (folded), or a
+    # case-sensitive structural prefix (regex on text).
+    (("jina_", "phx_", "tfp_", "pul-", "ddp_", "fm1_",
+      "pat", "atctt", "key-", "organizations/", "xai-",
+      "gsk_", "sbp_", "npm_", "aiza", "sg.", "sntrys_",
+      "hf_", "dckr_pat_", "hv", "k_live_", "k_test_",
+      "rzp_", "re_", "pplx-", "lin_api_", "lsv2_",
+      "ntn_", "figd_", "secret_", "xapp-", "discord",
+      "pypi-", "pa-", "rnd_", "pcsk_", "exa_",
+      re.compile(r"do[opr]_v1_|BSA|prod:|SK|NRAK-")),),
+    (("<meta", "<input"),),                    # 8 meta/input name
+    (("<meta", "<input"),),                    # 9 meta/input value
+    (("/password/", "/passwd/", "/token/", "/secret/",
+      "/api-key/", "/api_key/", "/apikey/", "/auth/",
+      "/otp/", "/pin/", "/cvv/", "/reset/",
+      "/magic-link/", "/magic_link/", "/magiclink/",
+      "/session/", "/credential/"),),         # 10 URL path
+    (("content-disposition",),),               # 11 multipart
+    ((":",),),                                 # 12 pgpass
+    (("requirepass",),),                       # 13
+    (("db.auth",),),                           # 14
+    (("identified",),),                        # 15 IDENTIFIED BY
+    (("configure",),),                         # 16 aws configure
+    (("securestring",),),                      # 17 ConvertTo-SecureString
+    (("ansible_vault",),),                     # 18
+    (("age-encryption",),),                    # 19
+    (("enc[",),),                              # 20 ENC[
+    (("<![cdata[",),),                         # 21 XML CDATA
+    (("](",),),                                # 22 markdown link
+    (("password", "passwd", "secret", "token", "api",
+      "auth", "otp", "pin"),),                 # 23 hex assignment
+    (("xn--",),),                              # 24 xn-- assignment
+    (("aws_secret", "aws_session"),),          # 25 aws space form
     (_YAML_NAMES,
      (re.compile(r"[:\uff1a]\s*(?:[|>]|!!str)"),)),  # 5
     (("--",),),                                # CLI flags
@@ -2897,6 +2936,69 @@ def _scrub_fold(text: str) -> str:
     return text.translate(_TRIGGER_FOLD).lower()
 
 
+# Audit28 platform L6: cheap necessary conditions before
+# the expensive name/separator gate regexes above. The
+# name-separator gate needs a separator character and a
+# credential stem; the value gate needs a digit, the
+# [REDACTED] placeholder, a quote (quoted-token arm), or
+# separator/word-separator plus a stem (adjacency arm).
+# Control-word / combining-script text (no separator, no
+# digit/quote) and long-query text (separators but no
+# stem) skip the gate search whole. Exact: every gate
+# match satisfies these, differential-tested.
+_GATE_STEMS = (
+    "password", "passwd", "pass", "pwd", "secret", "token",
+    "api", "access", "auth", "client", "private", "cookie",
+    "session", "csrf", "xsrf", "jwt", "mnemonic", "seed",
+    "recovery", "backup", "dsn", "database", "connection", "magic",
+    "key", "code", "aws", "encryption", "master", "license",
+    "licence", "signing", "otp", "totp", "credential", "service",
+    "pin", "vpa", "virtual", "payment", "address", "account",
+    "acct", "aadhar", "aadhaar", "gst", "mobile", "phone",
+    "contact", "whatsapp", "email", "mail", "coordinates", "lat",
+    "serial", "nonce", "bank", "wallet", "balance", "security",
+    "maiden", "pet", "first", "psk", "xprv", "chain",
+    "entropy", "iccid", "msisdn", "national", "cif", "loan",
+    "policy", "vehicle", "chassis", "epf", "uan", "esic",
+    "micr", "dl", "ration", "sim", "bluetooth", "tax",
+    "value", "mpin", "cvv", "upi", "passport", "voter",
+    "epic", "date", "birth", "latitude", "longitude", "mac",
+    "ssn", "routing", "decryption", "consumer", "merchant", "salt",
+    "answer", "sid", "hint", "question", "words", "bytes",
+    "header", "file", "path", "pem", "json", "number",
+    "name", "school", "q")
+_WORD_SEPARATOR_RE = re.compile(
+    r"\s(?:is|was|equals|equal\s+to|set\s+to)\s")
+
+
+def _gate_stem_present(folded, bigrams) -> bool:
+    for stem in _GATE_STEMS:
+        if bigrams is not None and len(stem) >= 2 \
+                and stem[:2] not in bigrams:
+            continue
+        if stem in folded:
+            return True
+    return False
+
+
+def _gate_may_match(trigger, folded, text, bigrams) -> bool:
+    if trigger is _NAME_SEPARATOR_GATE_RE:
+        if not any(c in text for c in ":=\uff1a\uff1d"):
+            return False
+        return _gate_stem_present(folded, bigrams)
+    if trigger is _VALUE_GATE_RE:
+        if "[REDACTED]" in text or \
+                any("0" <= c <= "9" for c in text):
+            return True
+        if "'" in text or '"' in text:
+            return True
+        if not _gate_stem_present(folded, bigrams):
+            return False
+        return any(c in text for c in ":=\uff1a\uff1d") \
+            or _WORD_SEPARATOR_RE.search(folded) is not None
+    return True
+
+
 def _pattern_triggered(groups, folded: str,
                        text: str, bigrams=None) -> bool:
     for group in groups:
@@ -2910,7 +3012,15 @@ def _pattern_triggered(groups, folded: str,
                     continue
                 if trigger in folded:
                     break
-            elif trigger.search(text):
+            elif trigger is _VALUE_GATE_RE and (
+                    "[REDACTED]" in text or any(
+                        "0" <= c <= "9" for c in text)):
+                # Digit / placeholder arms match the value
+                # gate by themselves; no search needed.
+                break
+            elif _gate_may_match(trigger, folded, text,
+                                 bigrams) \
+                    and trigger.search(text):
                 break
         else:
             return False
@@ -3394,7 +3504,11 @@ def _variant_scrub(text: str, scrub) -> str:
         return text
     decoded = text
     for _ in range(3):
-        nxt = _unquote(html.unescape(decoded))
+        nxt = decoded
+        if "&" in nxt and _ENTITY_GATE_RE.search(nxt):
+            nxt = html.unescape(nxt)
+        if "%" in nxt:
+            nxt = _unquote(nxt)
         if nxt == decoded:
             break
         decoded = nxt

@@ -592,6 +592,108 @@ DEFAULT_SECRET_EXCLUDES = (
     "direnv/allow", "direnv/allow/*",
     "*/direnv/allow", "*/direnv/allow/*",
     ".azure/clouds.config", "*/.azure/clouds.config",
+    # Audit28 platform L1: next secret files (cloud/AI-tool
+    # CLI configs, ACME/htpasswd stores, browser/mail
+    # session stores, PII documents, SQL dumps, plain
+    # credential databases, Cardano keys, phrase/PIN/
+    # authenticator exports, rc files). Basenames/shapes
+    # at any depth; path-shaped stores below; editor
+    # copies (.bak2 twins included) caught by the
+    # classifier parity check in _is_excluded. Weak
+    # neighbours stay: notes.txt, credentials.txt,
+    # other/settings.json, other/config.yaml,
+    # other/mcp.json, other/hosts.json,
+    # other/account.json, other/contacts.db,
+    # other/data.sqlite, other/root-state.json,
+    # other/vault.json, other/configuration.yml,
+    # other/db.sqlite3 and GharBase's own gharbase.db/
+    # audit.db/jobs.db (snapshot/auxiliary handling),
+    # so *.db is NOT blanket-excluded -- only the
+    # named plain credential databases below.
+    ".vultr-cli.yaml", "*/.vultr-cli.yaml", ".ovh.conf", "*/.ovh.conf", "ovh.conf", "*/ovh.conf",
+    "pulumi-state.json", "*/pulumi-state.json", ".vault_pass", "*/.vault_pass", "vault_pass.txt", "*/vault_pass.txt",
+    ".ansible-vault-pass", "*/.ansible-vault-pass", "knife.rb", "*/knife.rb", "insecure_private_key", "*/insecure_private_key",
+    "talosconfig", "*/talosconfig", ".claude.json", "*/.claude.json", ".aider.conf.yml", "*/.aider.conf.yml",
+    "acme.json", "*/acme.json", "traefik-acme.json", "*/traefik-acme.json", "letsencrypt.json", "*/letsencrypt.json",
+    "htpasswd", "*/htpasswd", ".htdigest", "*/.htdigest", "cookies.sqlite", "*/cookies.sqlite",
+    "webappsstore.sqlite", "*/webappsstore.sqlite", "abook.sqlite", "*/abook.sqlite", "global-messages-db.sqlite", "*/global-messages-db.sqlite",
+    ".zoomus.conf", "*/.zoomus.conf", "zoomus.conf", "*/zoomus.conf", ".kmail2rc", "*/.kmail2rc", "kmail2rc", "*/kmail2rc",
+    "enpass-vault.json", "*/enpass-vault.json", "realm-export.json", "*/realm-export.json", "keycloak-realm.json", "*/keycloak-realm.json",
+    "form16a.pdf", "*/form16a.pdf", "form26as.pdf", "*/form26as.pdf", "ais.pdf", "*/ais.pdf",
+    "tis.pdf", "*/tis.pdf", "capital-gains.pdf", "*/capital-gains.pdf", "demat-statement.pdf", "*/demat-statement.pdf",
+    "holding-statement.pdf", "*/holding-statement.pdf", "loan-statement.pdf", "*/loan-statement.pdf", "credit-card-statement.pdf", "*/credit-card-statement.pdf",
+    "credit-report.pdf", "*/credit-report.pdf", "cibil-report.pdf", "*/cibil-report.pdf", "experian-report.pdf", "*/experian-report.pdf",
+    "salary-slip.pdf", "*/salary-slip.pdf", "offer-letter.pdf", "*/offer-letter.pdf", "appointment-letter.pdf", "*/appointment-letter.pdf",
+    "relieving-letter.pdf", "*/relieving-letter.pdf", "experience-letter.pdf", "*/experience-letter.pdf", "marksheet.pdf", "*/marksheet.pdf",
+    "degree-certificate.pdf", "*/degree-certificate.pdf", "migration-certificate.pdf", "*/migration-certificate.pdf", "transfer-certificate.pdf", "*/transfer-certificate.pdf",
+    "birth-certificate.pdf", "*/birth-certificate.pdf", "marriage-certificate.pdf", "*/marriage-certificate.pdf", "caste-certificate.pdf", "*/caste-certificate.pdf",
+    "income-certificate.pdf", "*/income-certificate.pdf", "domicile-certificate.pdf", "*/domicile-certificate.pdf", "abha-card.pdf", "*/abha-card.pdf",
+    "health-insurance-card.pdf", "*/health-insurance-card.pdf", "ayushman-card.pdf", "*/ayushman-card.pdf", "e-shram-card.pdf", "*/e-shram-card.pdf",
+    "labour-card.pdf", "*/labour-card.pdf", "property-registry.pdf", "*/property-registry.pdf", "sale-deed.pdf", "*/sale-deed.pdf",
+    "rent-agreement.pdf", "*/rent-agreement.pdf", "land-record.pdf", "*/land-record.pdf", "khatauni.pdf", "*/khatauni.pdf",
+    "khasra.pdf", "*/khasra.pdf", "electricity-bill.pdf", "*/electricity-bill.pdf", "gas-bill.pdf", "*/gas-bill.pdf",
+    "water-bill.pdf", "*/water-bill.pdf", "broadband-bill.pdf", "*/broadband-bill.pdf", "thumb-impression.png", "*/thumb-impression.png",
+    "retina-scan.png", "*/retina-scan.png", "dump.sql", "*/dump.sql", "database.sql", "*/database.sql",
+    "db-dump.sql", "*/db-dump.sql", "mysqldump.sql", "*/mysqldump.sql", "pgdump.sql", "*/pgdump.sql",
+    "app.db", "*/app.db", "prod.db", "*/prod.db", "data.db", "*/data.db",
+    "main.db", "*/main.db", "users.db", "*/users.db", "auth.db", "*/auth.db",
+    "sessions.db", "*/sessions.db", "vault.db", "*/vault.db", "keystore.json", "*/keystore.json",
+    "mnemonic-phrase.txt", "*/mnemonic-phrase.txt", "recovery-phrase.txt", "*/recovery-phrase.txt", "passphrase.txt", "*/passphrase.txt",
+    "bluetooth-pin.txt", "*/bluetooth-pin.txt", "sim-pin.txt", "*/sim-pin.txt", "puk-code.txt", "*/puk-code.txt",
+    "2fa-codes.txt", "*/2fa-codes.txt", "authenticator-export.json", "*/authenticator-export.json", "aegis-vault.json", "*/aegis-vault.json",
+    "freeotp-tokens.xml", "*/freeotp-tokens.xml", "andotp-backup.json", "*/andotp-backup.json", "authy-backup.json", "*/authy-backup.json",
+    ".wgetrc", "*/.wgetrc", "wgetrc", "*/wgetrc", ".ftpconfig", "*/.ftpconfig",
+    "_netrc", "*/_netrc", ".hgrc", "*/.hgrc", "hgrc", "*/hgrc",
+    ".p4config", "*/.p4config", "env.txt", "*/env.txt", "credential.json", "*/credential.json",
+    "tokens.json", "*/tokens.json",
+    "*.tfplan", "*.skey", "*dump*.sql",
+    "*vault*pass*", "*pass*vault*", "*phrase*.txt",
+    "*-pin.txt", "*.history.md",
+    "*indexeddb.leveldb", "*indexeddb.leveldb/*",
+    "local extension settings",
+    "local extension settings/*",
+    "*/local extension settings",
+    "*/local extension settings/*",
+    "azure/accesstokens.json", "*/azure/accesstokens.json", "doctl/config.yaml", "*/doctl/config.yaml",
+    ".doctl/config.yaml", "*/.doctl/config.yaml", "linode-cli/config", "*/linode-cli/config",
+    ".linode-cli/config", "*/.linode-cli/config", "hcloud/cli.toml", "*/hcloud/cli.toml",
+    "scaleway/config.yaml", "*/scaleway/config.yaml", "scw/config.yaml", "*/scw/config.yaml",
+    ".scw/config.yaml", "*/.scw/config.yaml", "ovh/ovh.conf", "*/ovh/ovh.conf",
+    "chef/knife.rb", "*/chef/knife.rb", ".chef/knife.rb", "*/.chef/knife.rb",
+    "vagrant/config", "*/vagrant/config", "talos/config", "*/talos/config",
+    ".talos/config", "*/.talos/config", "argocd/config", "*/argocd/config",
+    ".argocd/config", "*/.argocd/config", "skaffold/config", "*/skaffold/config",
+    ".skaffold/config", "*/.skaffold/config", "claude/settings.json", "*/claude/settings.json",
+    ".claude/settings.json", "*/.claude/settings.json", "aider/chat.history.md", "*/aider/chat.history.md",
+    ".aider/chat.history.md", "*/.aider/chat.history.md", "cursor/mcp.json", "*/cursor/mcp.json",
+    ".cursor/mcp.json", "*/.cursor/mcp.json", "windsurf/mcp.json", "*/windsurf/mcp.json",
+    ".windsurf/mcp.json", "*/.windsurf/mcp.json", "github-copilot/hosts.json", "*/github-copilot/hosts.json",
+    "copilot/hosts.json", "*/copilot/hosts.json", ".copilot/hosts.json", "*/.copilot/hosts.json",
+    "restic/password", "*/restic/password", "borg/config", "*/borg/config",
+    ".borg/config", "*/.borg/config", "duplicacy/preferences", "*/duplicacy/preferences",
+    ".duplicacy/preferences", "*/.duplicacy/preferences", "kopia/repository.config", "*/kopia/repository.config",
+    ".kopia/repository.config", "*/.kopia/repository.config", "acme.sh/account.conf", "*/acme.sh/account.conf",
+    ".acme.sh/account.conf", "*/.acme.sh/account.conf", "discord/settings.json", "*/discord/settings.json",
+    "slack/storage/root-state.json", "*/slack/storage/root-state.json", "evolution/sources/account.source", "*/evolution/sources/account.source",
+    "evolution/addressbook/system/contacts.db", "*/evolution/addressbook/system/contacts.db", "enpass/vault.json", "*/enpass/vault.json",
+    "vaultwarden/db.sqlite3", "*/vaultwarden/db.sqlite3", "authelia/configuration.yml", "*/authelia/configuration.yml",
+    "aptos/config.yaml", "*/aptos/config.yaml", ".aptos/config.yaml", "*/.aptos/config.yaml",
+    "near-credentials/mainnet/account.json", "*/near-credentials/mainnet/account.json", "lftp/rc", "*/lftp/rc",
+    ".lftp/rc", "*/.lftp/rc", "tea/config.yml", "*/tea/config.yml",
+    "mercurial/hgrc", "*/mercurial/hgrc", "gcloud/legacy_credentials/admin/adc.json", "*/gcloud/legacy_credentials/admin/adc.json",
+    "kind/config", "*/kind/config", ".kind/config", "*/.kind/config",
+    "k3d/config.yaml", "*/k3d/config.yaml", ".k3d/config.yaml", "*/.k3d/config.yaml",
+    "yarn/rc", "*/yarn/rc", "mamba/config.yaml", "*/mamba/config.yaml",
+    ".mamba/config.yaml", "*/.mamba/config.yaml",
+    ".kube/cache/*", "*/.kube/cache/*",
+    "legacy_credentials/*/adc.json",
+    "*/legacy_credentials/*/adc.json",
+    ".near-credentials/*/account.json",
+    "*/.near-credentials/*/account.json",
+    "slack/*/root-state.json", "*/slack/*/root-state.json",
+    "evolution/*/contacts.db", "*/evolution/*/contacts.db",
+    "evolution/*/account.source",
+    "*/evolution/*/account.source",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -952,7 +1054,35 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "id-card.pdf", "aadhaar-card.pdf",
             "pan-card.pdf", "passport.pdf",
             "driving-licence.pdf", "driving-license.pdf",
-            "voter-card.pdf", "ration-card.pdf") \
+            "voter-card.pdf", "ration-card.pdf",
+            # Audit28 platform L1 basenames.
+            ".vultr-cli.yaml", ".ovh.conf", "ovh.conf", "pulumi-state.json",
+            ".vault_pass", "vault_pass.txt", ".ansible-vault-pass", "knife.rb",
+            "insecure_private_key", "talosconfig", ".claude.json", ".aider.conf.yml",
+            "acme.json", "traefik-acme.json", "letsencrypt.json", "htpasswd",
+            ".htdigest", "cookies.sqlite", "webappsstore.sqlite", "abook.sqlite",
+            "global-messages-db.sqlite", ".zoomus.conf", "zoomus.conf", ".kmail2rc", "kmail2rc",
+            "enpass-vault.json", "realm-export.json", "keycloak-realm.json", "form16a.pdf",
+            "form26as.pdf", "ais.pdf", "tis.pdf", "capital-gains.pdf",
+            "demat-statement.pdf", "holding-statement.pdf", "loan-statement.pdf", "credit-card-statement.pdf",
+            "credit-report.pdf", "cibil-report.pdf", "experian-report.pdf", "salary-slip.pdf",
+            "offer-letter.pdf", "appointment-letter.pdf", "relieving-letter.pdf", "experience-letter.pdf",
+            "marksheet.pdf", "degree-certificate.pdf", "migration-certificate.pdf", "transfer-certificate.pdf",
+            "birth-certificate.pdf", "marriage-certificate.pdf", "caste-certificate.pdf", "income-certificate.pdf",
+            "domicile-certificate.pdf", "abha-card.pdf", "health-insurance-card.pdf", "ayushman-card.pdf",
+            "e-shram-card.pdf", "labour-card.pdf", "property-registry.pdf", "sale-deed.pdf",
+            "rent-agreement.pdf", "land-record.pdf", "khatauni.pdf", "khasra.pdf",
+            "electricity-bill.pdf", "gas-bill.pdf", "water-bill.pdf", "broadband-bill.pdf",
+            "thumb-impression.png", "retina-scan.png", "dump.sql", "database.sql",
+            "db-dump.sql", "mysqldump.sql", "pgdump.sql", "app.db",
+            "prod.db", "data.db", "main.db", "users.db",
+            "auth.db", "sessions.db", "vault.db", "keystore.json",
+            "mnemonic-phrase.txt", "recovery-phrase.txt", "passphrase.txt", "bluetooth-pin.txt",
+            "sim-pin.txt", "puk-code.txt", "2fa-codes.txt", "authenticator-export.json",
+            "aegis-vault.json", "freeotp-tokens.xml", "andotp-backup.json", "authy-backup.json",
+            ".wgetrc", "wgetrc", ".ftpconfig", "_netrc",
+            ".hgrc", "hgrc", ".p4config", "env.txt",
+            "credential.json", "tokens.json",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -986,6 +1116,15 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or re.fullmatch(r"utc--.*--[0-9a-f]+", core) \
             or (core.startswith("bitwarden_export")
                 and core.endswith(".json")) \
+            or core.endswith((".tfplan", ".skey",
+                              ".history.md")) \
+            or ("dump" in core and core.endswith(".sql")) \
+            or ("vault" in core and "pass" in core) \
+            or (core.endswith(".txt") and any(
+                stem in core for stem in (
+                    "phrase", "-pin", "puk-code",
+                    "2fa-code", "otp-secret",
+                    "totp-secret"))) \
             or core.endswith((".nmconnection", ".remmina",
                               ".jwk", ".psk", ".pkcs8",
                               ".rdp", ".vscdb", ".kdb")) \
@@ -1142,6 +1281,77 @@ def is_secret_restore_path(restore_rel: str) -> bool:
         return True
     if any(c == "db.sqlite" for c in cores) and any(
             "signal" in pc for pc in part_cores[:-1]):
+        return True
+    # Audit28 platform L1 path-shaped stores: parent (or
+    # named ancestor) is part of the shape, folded, so
+    # capital-S Slack / .config/azure spellings classify
+    # like their lowercase twins; the same basename
+    # elsewhere is ordinary (weak neighbours ship).
+    if _under({"azure"}, {"accesstokens.json"}):
+        return True
+    for _parents28, _names28 in (
+            ({"doctl", ".doctl"}, {"config.yaml", "config.yml"}),
+            ({"linode-cli", ".linode-cli"}, {"config"}),
+            ({"hcloud"}, {"cli.toml"}),
+            ({"scaleway", "scw", ".scw"},
+             {"config.yaml", "config.yml"}),
+            ({"ovh"}, {"ovh.conf"}),
+            ({"chef", ".chef"}, {"knife.rb"}),
+            ({"vagrant", ".vagrant.d"},
+             {"config", "insecure_private_key"}),
+            ({"talos", ".talos"}, {"config"}),
+            ({"argocd", ".argocd"}, {"config"}),
+            ({"skaffold", ".skaffold"}, {"config"}),
+            ({"claude", ".claude"}, {"settings.json"}),
+            ({"aider", ".aider"}, {"chat.history.md"}),
+            ({"cursor", ".cursor"}, {"mcp.json"}),
+            ({"windsurf", ".windsurf"}, {"mcp.json"}),
+            ({"github-copilot", "copilot", ".copilot"},
+             {"hosts.json"}),
+            ({"restic"}, {"password"}),
+            ({"borg", ".borg"}, {"config"}),
+            ({"duplicacy", ".duplicacy"}, {"preferences"}),
+            ({"kopia", ".kopia"}, {"repository.config"}),
+            ({"acme.sh", ".acme.sh"}, {"account.conf"}),
+            ({"discord"}, {"settings.json"}),
+            ({"enpass"}, {"vault.json"}),
+            ({"vaultwarden"}, {"db.sqlite3"}),
+            ({"authelia"}, {"configuration.yml",
+                             "configuration.yaml"}),
+            ({"aptos", ".aptos"}, {"config.yaml"}),
+            ({"lftp", ".lftp"}, {"rc"}),
+            ({"tea"}, {"config.yml", "config.yaml"}),
+            ({"mercurial"}, {"hgrc"}),
+            ({"kind", ".kind"}, {"config"}),
+            ({"k3d", ".k3d"}, {"config.yaml"}),
+            ({"yarn"}, {"rc"}),
+            ({"mamba", ".mamba"}, {"config.yaml"})):
+        if _under(_parents28, _names28):
+            return True
+    def _ancestor28(names, basenames28) -> bool:
+        return any(c in basenames28 for c in cores) and any(
+            n in pc for pc in part_cores[:-1] for n in names)
+    if _ancestor28({"slack"}, {"root-state.json"}):
+        return True
+    if _ancestor28({"evolution"},
+                   {"contacts.db", "account.source"}):
+        return True
+    if _ancestor28({"legacy_credentials"}, {"adc.json"}):
+        return True
+    if _ancestor28({".near-credentials", "near-credentials"},
+                   {"account.json"}):
+        return True
+    if _ancestor28({".kube", "kube"}, {"server.json"}):
+        return True
+    if _ancestor28({".mozilla", "firefox", ".thunderbird",
+                    "thunderbird"},
+                   {"data.sqlite", "cookies.sqlite",
+                    "webappsstore.sqlite", "abook.sqlite",
+                    "global-messages-db.sqlite"}):
+        return True
+    if any(core.endswith(".indexeddb.leveldb")
+           or core == "local extension settings"
+           for pc in part_cores[:-1] for core in pc):
         return True
     # AWS SSO cache + direnv allow trees: any file under
     # the named parent chain is a live token/approval.

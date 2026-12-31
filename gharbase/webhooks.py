@@ -233,7 +233,20 @@ _BLOCKED_SUFFIXES = (".localhost", ".local", ".internal", ".intranet",
                      ".nomad", ".vault", ".etcd", ".zookeeper",
                      ".lvh.me", ".localtest.me", ".vcap.me",
                      ".fritz.box", ".speedport.ip",
-                     ".mshome.net")
+                     ".mshome.net",
+                     # Audit28 platform L2: next alternative-
+                     # root / cluster-service suffixes
+                     # (mesh/ygg/chaos/earn overlay roots;
+                     # pod/node/namespace/cluster and
+                     # rabbitmq/kafka/redis/postgres/mysql/
+                     # mongo/elasticsearch service naming;
+                     # svc/k8s/kubernetes/mesos/nomad/vault/
+                     # etcd/zookeeper already above).
+                     ".mesh", ".ygg", ".chaos", ".earn",
+                     ".pod", ".node", ".namespace",
+                     ".cluster", ".rabbitmq", ".kafka",
+                     ".redis", ".postgres", ".mysql",
+                     ".mongo", ".elasticsearch")
 _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "docker", "private", "arpa", "exit", "i2p",
                   "bit", "eth", "crypto", "wallet", "zil",
@@ -253,7 +266,18 @@ _BLOCKED_HOSTS = ("home.arpa", "alt", "localdomain", "consul",
                   "uucp", "bitnet", "svc", "k8s", "kubernetes", "mesos",
                   "nomad", "vault", "etcd", "zookeeper",
                   "lvh.me", "localtest.me", "vcap.me",
-                  "fritz.box", "speedport.ip", "mshome.net")
+                  "fritz.box", "speedport.ip", "mshome.net",
+                  # Audit28 platform L2 (see suffixes).
+                  "mesh", "ygg", "chaos", "earn", "pod",
+                  "node", "namespace", "cluster",
+                  "rabbitmq", "kafka", "redis",
+                  "postgres", "mysql", "mongo",
+                  "elasticsearch",
+                  # Wildcard/loopback-resolver and router
+                  # hosts (exact + subdomains judged in
+                  # validate_webhook_url).
+                  "traefik.me", "local.gd",
+                  "routerlogin.net", "tplinkwifi.net")
 # Audit27 platform L2: binary/octal/scientific/plus numeric
 # label spellings beside hex/decimal (x.0b111, x.0o177,
 # x.1e3, x.+123, x.0x, x.00x7f) -- resolvers may
@@ -679,8 +703,16 @@ def validate_webhook_url(url) -> ParsedUrl:
                 code="webhook_invalid_url")
         ascii_labels = []
         for label in labels:
+            # Audit28 platform L2: LDH label validation --
+            # ASCII punctuation in a label (x.a!b, x.a$b,
+            # x.a|b, x.+, x.1,000) is not a DNS name;
+            # IDN labels keep their non-ASCII letters and
+            # punycode to xn-- below.
             if not label or len(label) > 63 or label.startswith("-") \
-                    or label.endswith("-"):
+                    or label.endswith("-") \
+                    or any(ord(ch) < 0x80
+                           and not (ch.isalnum() or ch == "-")
+                           for ch in label):
                 raise WebhookError("Webhook host sahi nahi hai.",
                                    code="webhook_invalid_url")
             # Audit20 platform M2: Python's built-in "idna"
@@ -756,6 +788,19 @@ def validate_webhook_url(url) -> ParsedUrl:
                         "Webhook kisi private/local naam par "
                         "nahi jayega.",
                         code="webhook_blocked_address")
+        # Audit28 platform L2: loopback/router resolver
+        # hosts (traefik.me -> 127.0.0.1, local.gd,
+        # routerlogin.net, tplinkwifi.net) refuse at
+        # config time, exact host and subdomains.
+        if any(host == _resolver_host
+               or host.endswith("." + _resolver_host)
+               for _resolver_host in (
+                   "traefik.me", "local.gd",
+                   "routerlogin.net", "tplinkwifi.net")):
+            raise WebhookError(
+                "Webhook kisi private/local naam par "
+                "nahi jayega.",
+                code="webhook_blocked_address")
         # Audit4 L1 defence in depth: re-check on the IDNA-encoded
         # host, not only the raw spelling.
         if len(host) > 253 or host == "localhost" \

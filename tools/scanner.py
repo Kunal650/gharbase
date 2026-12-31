@@ -89,6 +89,7 @@ import binascii
 import codecs
 import hashlib
 import html
+import html.entities
 import itertools
 import math
 import os
@@ -99,6 +100,19 @@ import sys
 import unicodedata
 from dataclasses import dataclass
 from urllib.parse import unquote as _unquote
+
+# Audit28 platform L6: html.unescape only changes text
+# when an entity-shaped candidate can resolve -- numeric
+# (&#115; / &#x73;), named-with-semicolon (&amp;), or a
+# semicolon-less HTML5 name (&amp, &not in &notit;).
+# Long query text (&a=b&a=b...) has none, so the
+# per-& unescape pass skips whole. Exact necessary
+# condition, differential-tested; no budget lowered.
+_ENTITY_GATE_RE = re.compile(
+    r"&(?:#[0-9]|#[xX][0-9a-fA-F]"
+    r"|[A-Za-z][A-Za-z0-9]{1,31};"
+    r"|(?:Aacute|Agrave|Atilde|Ccedil|Eacute|Egrave|Iacute|Igrave|Ntilde|Oacute|Ograve|Oslash|Otilde|Uacute|Ugrave|Yacute|aacute|agrave|atilde|brvbar|ccedil|curren|divide|eacute|egrave|frac12|frac14|frac34|iacute|igrave|iquest|middot|ntilde|oacute|ograve|oslash|otilde|plusmn|uacute|ugrave|yacute|AElig|Acirc|Aring|Ecirc|Icirc|Ocirc|THORN|Ucirc|acirc|acute|aelig|aring|cedil|ecirc|icirc|iexcl|laquo|micro|ocirc|pound|raquo|szlig|thorn|times|ucirc|Auml|COPY|Euml|Iuml|Ouml|QUOT|Uuml|auml|cent|copy|euml|iuml|macr|nbsp|ordf|ordm|ouml|para|quot|sect|sup1|sup2|sup3|uuml|yuml|AMP|ETH|REG|amp|deg|eth|not|reg|shy|uml|yen|GT|LT|gt|lt))")
+
 
 # Emails on these exact domains are project test/demo fixtures and always
 # allowed. example.in is the fixture domain used across wave2 tests (audit
@@ -1322,6 +1336,54 @@ _PATTERN_GATES = {
 _DIGIT_RE = re.compile(r"[0-9]")
 
 
+# Audit28 platform L6: cheap necessary conditions before
+# the gate-35 regex (mirror of jobs): digit, quote,
+# reversed stem, or separator/word-separator plus a
+# credential stem. Exact, differential-tested.
+_GATE35_STEMS = (
+    "password", "passwd", "pass", "pwd", "secret", "token",
+    "api", "access", "auth", "client", "private", "cookie",
+    "session", "csrf", "xsrf", "jwt", "mnemonic", "seed",
+    "recovery", "backup", "dsn", "database", "connection", "magic",
+    "key", "code", "aws", "encryption", "master", "license",
+    "licence", "signing", "otp", "totp", "credential", "service",
+    "pin", "vpa", "virtual", "payment", "address", "account",
+    "acct", "aadhar", "aadhaar", "gst", "mobile", "phone",
+    "contact", "whatsapp", "email", "mail", "coordinates", "lat",
+    "serial", "nonce", "bank", "wallet", "balance", "security",
+    "maiden", "pet", "first", "psk", "xprv", "chain",
+    "entropy", "iccid", "msisdn", "national", "cif", "loan",
+    "policy", "vehicle", "chassis", "epf", "uan", "esic",
+    "micr", "dl", "ration", "sim", "bluetooth", "tax",
+    "value", "mpin", "cvv", "upi", "passport", "voter",
+    "epic", "date", "birth", "latitude", "longitude", "mac",
+    "ssn", "routing", "decryption", "consumer", "merchant", "salt",
+    "answer", "sid", "hint", "question", "words", "bytes",
+    "header", "file", "path", "pem", "json", "number",
+    "name", "school", "q")
+_WORD_SEPARATOR_RE = re.compile(
+    r"\s(?:is|was|equals|equal\s+to|set\s+to)\s")
+
+
+def _gate35_may_match(lowered, bigrams) -> bool:
+    if _DIGIT_RE.search(lowered) or "'" in lowered \
+            or '"' in lowered or "drowssap" in lowered \
+            or "terces" in lowered or "nekot" in lowered:
+        return True
+    stem = False
+    for word in _GATE35_STEMS:
+        if bigrams is not None and len(word) >= 2 \
+                and word[:2] not in bigrams:
+            continue
+        if word in lowered:
+            stem = True
+            break
+    if not stem:
+        return False
+    return any(c in lowered for c in ":=\uff1a\uff1d") \
+        or _WORD_SEPARATOR_RE.search(lowered) is not None
+
+
 def _pattern_may_match(index, lowered, bigrams=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
@@ -1329,8 +1391,12 @@ def _pattern_may_match(index, lowered, bigrams=None):
     if parts is None:
         return True
     gate = _PATTERN_GATES.get(index)
-    if gate is not None and not gate.search(lowered):
-        return False
+    if gate is not None:
+        if index == 35 and not _gate35_may_match(
+                lowered, bigrams):
+            return False
+        if not gate.search(lowered):
+            return False
     if bigrams is None:
         return any(p in lowered for p in parts)
     return any(p in lowered for p in parts
@@ -1688,7 +1754,12 @@ def _normalize(line: str) -> str:
     # skips, not a budget.
     if "&" in out or "%" in out:
         for _ in range(3):  # double-encoded entities / percent
-            decoded = _unquote(html.unescape(out))
+            decoded = out
+            if "&" in decoded and \
+                    _ENTITY_GATE_RE.search(decoded):
+                decoded = html.unescape(decoded)
+            if "%" in decoded:
+                decoded = _unquote(decoded)
             if decoded == out:
                 break
             out = decoded

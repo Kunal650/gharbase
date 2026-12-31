@@ -384,6 +384,49 @@ function isLoopbackHost(hostname) {
     && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
 }
 
+
+// Audit28 platform L2: wildcard-DNS names embedding a
+// private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
+// loopback/router resolver hosts refuse at config time,
+// like webhooks; a public embedded IP stays legal.
+function embeddedPrivateHost(host) {
+  const dns = host.toLowerCase().replace(/\.$/, "");
+  for (const name of ["traefik.me", "local.gd",
+                      "routerlogin.net", "tplinkwifi.net"]) {
+    if (dns === name || dns.endsWith("." + name)) return true;
+  }
+  for (const suffix of [".sslip.io", ".nip.io"]) {
+    if (!dns.endsWith(suffix)) continue;
+    const labels = dns.slice(0, -suffix.length).split(".");
+    let candidate = null;
+    if (labels.length >= 4
+        && labels.slice(-4).every((part) => /^\d+$/.test(part))) {
+      candidate = labels.slice(-4).map(Number);
+    } else {
+      const parts = labels[labels.length - 1].split("-");
+      if (parts.length >= 4
+          && parts.slice(-4).every((part) => /^\d+$/.test(part))) {
+        candidate = parts.slice(-4).map(Number);
+      }
+    }
+    if (!candidate || candidate.some((octet) => octet > 255)) {
+      return false;
+    }
+    const [a, b, c] = candidate;
+    return a === 0 || a === 10 || a === 127 || a >= 240
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 168
+          || (b === 0 && (c === 0 || c === 2))
+          || (b === 88 && c === 99)))
+      || (a === 198 && (b === 18 || b === 19
+          || (b === 51 && c === 100)))
+      || (a === 203 && b === 0 && c === 113);
+  }
+  return false;
+}
+
 /**
  * Validate baseUrl (Audit4 M3). "" = same origin (browser) stays
  * supported; anything else must be an http(s) ORIGIN: host present,
@@ -542,6 +585,26 @@ function parseBaseUrl(baseUrl) {
         && !(hostLabels[at] || "").startsWith("xn--"))) {
     throw bad(deviation);
   }
+  // Audit28 platform L2: LDH label validation and
+  // unicode-digit final labels (raw host judged, before
+  // UTS46 punycoding hides them): ASCII punctuation in
+  // a label (x.a!b, x.+, x.1,000) is not a DNS name and
+  // an all-Nd final label is a numeric TLD spelling;
+  // IDN labels with letters stay legal. IPv6 literals
+  // (bracketed raw host with colons) skip this.
+  if (!rawHost.includes(":")) {
+    if (rawLabels.some((label) =>
+          /[\x00-\x2c\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]/
+            .test(label))) {
+      throw bad("host sahi nahi hai");
+    }
+    const rawLast = rawLabels[rawLabels.length - 1] || "";
+    const isIpv4Literal = rawLabels.length === 4
+      && rawLabels.every((label) => /^\d+$/.test(label));
+    if (!isIpv4Literal && /^\p{Nd}+$/u.test(rawLast)) {
+      throw bad("host sahi nahi hai");
+    }
+  }
   if (!/^\/*$/.test(url.pathname)) {
     throw bad("path nahi chalega");
   }
@@ -600,7 +663,17 @@ function parseBaseUrl(baseUrl) {
       .toLowerCase();
     if (!isIpv4 && (numericLabel.test(lastLabel)
         || ["gnu", "zkey", "bazar", "coin", "emc", "lib",
-            "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet"].includes(lastLabel))) {
+            "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet",
+            // Audit28 L2 next roots/services.
+            "mesh", "ygg", "chaos", "earn", "pod", "node",
+            "namespace", "cluster", "svc", "k8s",
+            "kubernetes", "mesos", "nomad", "vault",
+            "etcd", "zookeeper", "rabbitmq", "kafka",
+            "redis", "postgres", "mysql", "mongo",
+            "elasticsearch"].includes(lastLabel))) {
+      throw bad("host sahi nahi hai");
+    }
+    if (!isIpv4 && embeddedPrivateHost(dns)) {
       throw bad("host sahi nahi hai");
     }
   }

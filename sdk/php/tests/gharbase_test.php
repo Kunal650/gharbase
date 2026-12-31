@@ -202,6 +202,19 @@ foreach ([
     'https://x.0b111', 'https://x.0o177', 'https://x.1e3',
     'https://x.+123', 'https://x.0x', 'https://x.00x7f',
     'https://0177.0.0.1',
+    // Audit28 L2: next suffixes, sslip/nip, resolver
+    // hosts, LDH punctuation.
+    'https://x.mesh', 'https://x.ygg', 'https://x.chaos',
+    'https://x.earn', 'https://x.pod', 'https://x.node',
+    'https://x.namespace', 'https://x.cluster', 'https://x.svc.cluster',
+    'https://x.zookeeper', 'https://x.rabbitmq', 'https://x.kafka',
+    'https://x.redis', 'https://x.postgres', 'https://x.mysql',
+    'https://x.mongo', 'https://x.elasticsearch', 'https://127.0.0.1.sslip.io',
+    'https://169.254.169.254.sslip.io', 'https://127-0-0-1.sslip.io', 'https://127-0-0-1.nip.io',
+    'https://10-0-0-1.sslip.io', 'https://192-168-1-1.sslip.io', 'https://traefik.me',
+    'https://local.gd', 'https://routerlogin.net', 'https://tplinkwifi.net',
+    'https://x.a!b', 'https://x.a$b', 'https://x.a|b',
+    'https://x.+', 'https://x.1,000',
     'https://example.com..',
     'https://example.com\\evil.example',
 ] as $i => $badUrl) {

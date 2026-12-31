@@ -37,7 +37,9 @@ round 37 Wave 82 Task 532;
 round 38 Wave 85 Task 544;
 round 39 Wave 88 Task 556;
 round 40 Wave 91 Task 568;
-round 41 Wave 94 Task 580)
+round 41 Wave 94 Task 580;
+round 42 Wave 97 Task 592;
+round 43 Wave 100 Task 604)
 — stdlib only.
 
 Targets the parsers an attacker controls, through the real code paths:
@@ -967,6 +969,12 @@ SEEDS: dict[str, list[bytes]] = {
     "export_unknown_query": [b"ok", b"limit", b"filter", b""],
     "file_delete_body": [b"ok", b"force", b"huge", b""],
     "blank_query_values": [b"ok", b"limit", b"force", b""],
+    "list_routes_unknown_query": [b"ok", b"status", b"limt", b""],
+    "detail_routes_unknown_query": [b"ok", b"bogus", b"role", b""],
+    "mutating_unknown_query": [b"ok", b"next", b"bogus", b""],
+    "public_unknown_query": [b"ok", b"bogus", b"huge", b""],
+    "schedule_detail_unknown_query": [b"ok", b"bogus", b"limt", b""],
+    "empty_query_segment": [b"ok", b"amp", b"trail", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10260,6 +10268,74 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "blank-query")
 
+    # Fuzz round 43 (Task 604): query parameters on API
+    # routes that take none were silently ignored
+    # (?status=dead jobs, ?enabled= webhooks, ?next= login),
+    # and empty query segments (&&) were dropped.
+    def list_routes_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/jobs?status=dead", None),
+            ("GET", "/api/v1/webhooks?enabled=true", None),
+            ("GET", "/api/v1/tables?limt=1", None),
+            ("GET", "/api/v1/backup?limt=1", None),
+            ("GET", "/api/v1/reports?limt=1", None),
+        ]
+        return self._check(cases, data, "list-routes-query")
+
+    def detail_routes_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/auth/me?bogus=1", None),
+            ("GET", "/api/v1/quota?bogus=1", None),
+            ("GET", "/api/v1/auth/users?role=admin", None),
+            ("GET", "/api/v1/auth/mfa/status?bogus=1", None),
+            ("GET", "/api/v1/tables/notes?bogus=1", None),
+            ("GET", f"/api/v1/tables/notes/rows/{self.row_id}"
+             "?bogus=1", None),
+        ]
+        return self._check(cases, data, "detail-routes-query")
+
+    def mutating_query(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows?bogus=1",
+             {"title": "y"}),
+            ("POST", "/api/v1/auth/login?next=/admin",
+             {"email": "fuzz@example.com", "password": PW}),
+            ("POST", "/api/v1/tables?bogus=1",
+             {"name": "t9", "columns": [
+                 {"name": "title", "type": "text"}]}),
+            ("POST", "/api/v1/backup?encrypt=true", {}),
+        ]
+        return self._check(cases, data, "mutating-query")
+
+    def public_query(self, data: bytes) -> str:
+        huge = "x" * 5000
+        cases = [
+            ("GET", "/api/v1/health?bogus=1", None),
+            ("GET", "/api/v1/setup/status?bogus=1", None),
+            ("GET", f"/api/v1/health?{huge}=1", None),
+        ]
+        return self._check(cases, data, "public-query")
+
+    def schedule_detail_query(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/backup/schedule?bogus=1", None),
+            ("GET", f"/api/v1/webhooks/{self.webhook_id}"
+             "?bogus=1", None),
+            ("GET", "/api/v1/jobs/1?bogus=1", None),
+            ("GET", "/api/v1/reports/2026-W01?bogus=1", None),
+        ]
+        return self._check(cases, data, "schedule-detail-query")
+
+    def empty_segment(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows?limit=10&&offset=0",
+             None),
+            ("GET", "/api/v1/tables/notes/rows?limit=10&", None),
+            ("GET", "/api/v1/files?&limit=10", None),
+            ("GET", "/api/v1/audit?limit=5&&", None),
+        ]
+        return self._check(cases, data, "empty-segment")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11121,7 +11197,13 @@ def _build_targets(names):
                     "files_query_unknown_params",
                     "export_unknown_query",
                     "file_delete_body",
-                    "blank_query_values")
+                    "blank_query_values",
+                    "list_routes_unknown_query",
+                    "detail_routes_unknown_query",
+                    "mutating_unknown_query",
+                    "public_unknown_query",
+                    "schedule_detail_unknown_query",
+                    "empty_query_segment")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11194,6 +11276,24 @@ def _build_targets(names):
         if "blank_query_values" in names:
             targets["blank_query_values"] = (
                 admin_target.blank_query, ())
+        if "list_routes_unknown_query" in names:
+            targets["list_routes_unknown_query"] = (
+                admin_target.list_routes_query, ())
+        if "detail_routes_unknown_query" in names:
+            targets["detail_routes_unknown_query"] = (
+                admin_target.detail_routes_query, ())
+        if "mutating_unknown_query" in names:
+            targets["mutating_unknown_query"] = (
+                admin_target.mutating_query, ())
+        if "public_unknown_query" in names:
+            targets["public_unknown_query"] = (
+                admin_target.public_query, ())
+        if "schedule_detail_unknown_query" in names:
+            targets["schedule_detail_unknown_query"] = (
+                admin_target.schedule_detail_query, ())
+        if "empty_query_segment" in names:
+            targets["empty_query_segment"] = (
+                admin_target.empty_segment, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

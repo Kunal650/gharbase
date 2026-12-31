@@ -122,6 +122,43 @@ def _is_loopback_host(hostname) -> bool:
         return False
 
 
+
+# Audit28 platform L2: wildcard-DNS names embedding a
+# private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
+# loopback/router resolver hosts refuse at config time,
+# like webhooks; a public embedded IP stays legal.
+_RESOLVER_HOSTS = ("traefik.me", "local.gd",
+                   "routerlogin.net", "tplinkwifi.net")
+
+
+def _embedded_private_host(host: str) -> bool:
+    dns = host.lower().removesuffix(".")
+    if any(dns == name or dns.endswith("." + name)
+           for name in _RESOLVER_HOSTS):
+        return True
+    for suffix in (".sslip.io", ".nip.io"):
+        if not dns.endswith(suffix):
+            continue
+        labels = dns[:-len(suffix)].split(".")
+        candidate = None
+        if len(labels) >= 4 and all(
+                part.isdigit() for part in labels[-4:]):
+            candidate = labels[-4:]
+        else:
+            parts = labels[-1].split("-")
+            if len(parts) >= 4 and all(
+                    part.isdigit() for part in parts[-4:]):
+                candidate = parts[-4:]
+        if candidate is None:
+            return False
+        try:
+            ip = ipaddress.ip_address(".".join(candidate))
+        except ValueError:
+            return False
+        return not ip.is_global
+    return False
+
+
 def _parse_base_url(base_url):
     """Validate base_url (Audit4 M3); return (origin, scheme, host).
 
@@ -244,6 +281,30 @@ def _parse_base_url(base_url):
                 raise bad("host ke is akshar ka punycode (xn--) "
                           "roop likho; ye spelling dusre domain "
                           "par ja sakti hai")
+    if ":" not in host:
+        # Audit28 platform L2: LDH label validation and
+        # unicode-digit final labels. ASCII punctuation
+        # in a label (x.a!b, x.+, x.1,000) is not a DNS
+        # name, and an all-Nd final label (x.\u0661\u0662\u0663,
+        # x.\u0967\u0968\u0969) is a numeric TLD spelling
+        # however it punycodes; IDN labels with letters
+        # (münchen.de, example.\u092d\u093e\u0930\u0924) stay legal.
+        _raw_labels28 = host.removesuffix(".").split(".")
+        if any(ord(ch) < 0x80
+               and not (ch.isalnum() or ch == "-")
+               for label in _raw_labels28 for ch in label):
+            raise bad("host sahi nahi hai")
+        _is_ip28 = False
+        try:
+            ipaddress.ip_address(host.removesuffix("."))
+            _is_ip28 = True
+        except ValueError:
+            pass
+        if not _is_ip28 and _raw_labels28 \
+                and _raw_labels28[-1] and all(
+                unicodedata.category(ch) == "Nd"
+                for ch in _raw_labels28[-1]):
+            raise bad("host sahi nahi hai")
     if not host.isascii():
         # Audit15 L5: IDN origin punycoded like the JS SDK
         # (münchen.de -> xn--mnchen-3ya.de) instead of keeping a
@@ -344,7 +405,18 @@ def _parse_base_url(base_url):
                 _numeric_label.match(last_label)
                 or last_label in ("gnu", "zkey", "bazar",
                                   "coin", "emc", "lib",
-                                  "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet")):
+                                  "ncp", "root", "tor", "freenet", "ipfs", "p2p", "web3", "nft", "x", "dao", "blockchain", "bitcoin", "sol", "hns", "kred", "luxe", "bbs", "chan", "cyb", "epic", "fur", "geek", "gopher", "indy", "libre", "micro", "neo", "null", "o", "oss", "oz", "parody", "pirate", "ti", "uu", "ku", "te", "velo", "dns", "glue", "onion-service", "hidden-service", "i2p-service", "garlic", "meshnet", "yggdrasil", "cjdns", "hyperboria", "dn42", "chaosnet", "uucp", "bitnet",
+                                  # Audit28 L2 next roots/services.
+                                  "mesh", "ygg", "chaos", "earn",
+                                  "pod", "node", "namespace",
+                                  "cluster", "svc", "k8s",
+                                  "kubernetes", "mesos", "nomad",
+                                  "vault", "etcd", "zookeeper",
+                                  "rabbitmq", "kafka", "redis",
+                                  "postgres", "mysql", "mongo",
+                                  "elasticsearch")):
+            raise bad("host sahi nahi hai")
+        if not is_ipv4 and _embedded_private_host(dns):
             raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(

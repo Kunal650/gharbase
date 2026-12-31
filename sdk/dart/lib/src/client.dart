@@ -65,6 +65,58 @@ bool _isLoopbackHost(String host) {
   return addr != null && addr.isLoopback;
 }
 
+
+/// Audit28 platform L2: wildcard-DNS names embedding a
+/// private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
+/// loopback/router resolver hosts refuse at config time,
+/// like webhooks; a public embedded IP stays legal.
+bool _embeddedPrivateHost(String host) {
+  var dns = host.toLowerCase();
+  if (dns.endsWith('.')) dns = dns.substring(0, dns.length - 1);
+  for (final name in const [
+    'traefik.me', 'local.gd', 'routerlogin.net',
+    'tplinkwifi.net'
+  ]) {
+    if (dns == name || dns.endsWith('.$name')) return true;
+  }
+  for (final suffix in const ['.sslip.io', '.nip.io']) {
+    if (!dns.endsWith(suffix)) continue;
+    final labels =
+        dns.substring(0, dns.length - suffix.length).split('.');
+    List<String>? candidate;
+    bool digits(List<String> parts) =>
+        parts.length == 4 &&
+        parts.every((part) =>
+            part.isNotEmpty &&
+            part.codeUnits.every((c) => c >= 0x30 && c <= 0x39));
+    if (labels.length >= 4) {
+      candidate = labels.sublist(labels.length - 4);
+    }
+    if (candidate == null || !digits(candidate)) {
+      final parts = labels.last.split('-');
+      candidate = parts.length >= 4
+          ? parts.sublist(parts.length - 4)
+          : null;
+    }
+    if (candidate == null || !digits(candidate)) return false;
+    final octets = candidate.map(int.parse).toList();
+    if (octets.any((octet) => octet > 255)) return false;
+    final a = octets[0], b = octets[1], c = octets[2];
+    return a == 0 || a == 10 || a == 127 || a >= 240 ||
+        (a == 100 && b >= 64 && b <= 127) ||
+        (a == 169 && b == 254) ||
+        (a == 172 && b >= 16 && b <= 31) ||
+        (a == 192 &&
+            (b == 168 ||
+                (b == 0 && (c == 0 || c == 2)) ||
+                (b == 88 && c == 99))) ||
+        (a == 198 &&
+            (b == 18 || b == 19 || (b == 51 && c == 100))) ||
+        (a == 203 && b == 0 && c == 113);
+  }
+  return false;
+}
+
 /// Base URL sakht validate + normalize karo. Raw URL error mein
 /// kabhi nahi jata (userinfo password leak na ho).
 String _validateBaseUrl(String raw) {
@@ -140,14 +192,22 @@ String _validateBaseUrl(String raw) {
         (RegExp(r'^(?:0x[0-9a-f]*|0b[01]*|0o[0-7]*|00x[0-9a-f]+|\+[0-9]+|[0-9]+(?:e[+-]?[0-9]*)?)$', caseSensitive: false)
                 .hasMatch(lastLabel) ||
             const {'gnu', 'zkey', 'bazar', 'coin', 'emc',
-              'lib', 'ncp', 'root', 'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet'}
+              'lib', 'ncp', 'root', 'tor', 'freenet', 'ipfs', 'p2p', 'web3', 'nft', 'x', 'dao', 'blockchain', 'bitcoin', 'sol', 'hns', 'kred', 'luxe', 'bbs', 'chan', 'cyb', 'epic', 'fur', 'geek', 'gopher', 'indy', 'libre', 'micro', 'neo', 'null', 'o', 'oss', 'oz', 'parody', 'pirate', 'ti', 'uu', 'ku', 'te', 'velo', 'dns', 'glue', 'onion-service', 'hidden-service', 'i2p-service', 'garlic', 'meshnet', 'yggdrasil', 'cjdns', 'hyperboria', 'dn42', 'chaosnet', 'uucp', 'bitnet',
+              // Audit28 L2 next roots/services.
+              'mesh', 'ygg', 'chaos', 'earn', 'pod', 'node', 'namespace', 'cluster', 'svc', 'k8s', 'kubernetes', 'mesos', 'nomad', 'vault', 'etcd', 'zookeeper', 'rabbitmq', 'kafka', 'redis', 'postgres', 'mysql', 'mongo', 'elasticsearch'}
                 .contains(lastLabel))) {
+      throw bad();
+    }
+    if (InternetAddress.tryParse(dns) == null &&
+        _embeddedPrivateHost(dns)) {
       throw bad();
     }
     if (dns.length > 253 ||
         labels.any((label) =>
             label.isEmpty ||
             label.length > 63 ||
+            // Audit28 platform L2: LDH labels only.
+            !RegExp(r'^[A-Za-z0-9-]+$').hasMatch(label) ||
             // Audit24 L6: underscore hosts refuse (JS/Python parity).
             label.contains('_') ||
             label.startsWith('-') ||

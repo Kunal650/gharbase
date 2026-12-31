@@ -22,6 +22,34 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 100 — Fuzzing round 43 (Task 604, 2026-12-31)
+
+### Fixed
+- Query parameters on API routes that take none were silently
+  ignored (`?status=dead` on jobs, `?enabled=true` on webhooks,
+  `?limt=` on tables/backup/reports, `?role=` on users,
+  `?bogus=` on me/quota/health, `?next=` on login) and empty
+  query segments (`&&`, trailing `&`) were dropped. All now
+  refuse typed 400; only routes that really read query
+  parameters (rows, reference-options, files, events,
+  api-keys, audit, row-delete force) keep them, with their
+  existing unknown-parameter checks. Six new fuzz targets
+  (registry 254 -> 260).
+
+## Wave 100 — Audit28 Lows fixed (Task 603, 2026-12-31)
+
+### Security
+- Audit28 Lows 9/9 fixed in branch: clipboard-copy and
+  reference-picker debounce epoch guards; txt/md comma/semicolon/
+  pipe-cell formula refusal with prose preserved and arithmetic
+  near-miss bulk strip; backup next secret-file excludes with
+  restore parity; webhook/SDK next suffix, embedded-private-IP
+  resolver-name and punctuation-label refusal; markdown
+  private-use/noncharacter/enclosing-mark strip in both twins;
+  pilot window anchored to start date; report duplicate/schedule
+  cross-checks; scanner/jobs scrub CPU prefilters with identical
+  verdicts. Audit28 now fully fixed canonical.
+
 ## Wave 99 — Search overview milestone (Task 600, 2026-12-31)
 
 ### Added

@@ -134,8 +134,11 @@ PROSE_FIRST_CELLS = [
     "- item, more",
     "+2+2 (note)",                 # space + prose tail
     '"a,-2+3"',                    # quoted span is data
-    '"a",+2+2',                    # second cell, not first
-    "a,+2+2",                      # comma cell: existing scope
+    # Audit28 data-L1 supersedes the two pins that stood
+    # here ('"a",+2+2' and "a,+2+2" stored as comma-cell
+    # scope): ,;| cells now judge the same grammar as the
+    # first cell and refuse. See
+    # tests/test_audit28_data_lows_task603.py.
 ]
 
 
