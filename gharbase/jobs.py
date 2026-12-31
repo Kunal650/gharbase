@@ -3810,6 +3810,137 @@ def _pattern46_may_match(folded, ctx) -> bool:
     return result
 
 
+# Audit31 L5: candidate-name gates for the big name/value
+# patterns 52/54 (same idea as pattern46): the pattern can
+# only match when a token in the text is a full credential
+# name from its own alternation (extracted from the pattern
+# source, so name additions in parallel work are covered
+# automatically). Dense name-near/XML/quoted text whose
+# names are near-misses (xpub, ecg_trace, kundli_chart)
+# skips the 1.1k/5.1k-char alternation scan. Non-ASCII
+# text bypasses (i18n names). Verdict-identical:
+# differential-tested gated vs ungated.
+_CANDIDATE_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
+_NAME_RES = {}
+
+
+def _name_alternation_re(index):
+    if index not in _NAME_RES:
+        source = _RESULT_STRING_PATTERNS[index][0].pattern
+        start = source.index("(?:", source.index(r"\b"))
+        if index == 48:
+            # Pattern 48: first group is the optional
+            # prefix, second is the name alternation.
+            start = source.index("(?:", start + 3)
+        depth = 0
+        pos = start
+        while pos < len(source):
+            if source[pos] == "\\":
+                pos += 2
+                continue
+            if source[pos] == "(":
+                depth += 1
+            elif source[pos] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            pos += 1
+        _NAME_RES[index] = re.compile(
+            "(?i)" + source[start:pos + 1] + r"\Z")
+    return _NAME_RES[index]
+
+
+def _candidate_name_may_match(index, folded, ctx) -> bool:
+    key = f"candidate{index}"
+    if key in ctx:
+        return ctx[key]
+    if not folded.isascii():
+        ctx[key] = True
+        return True
+    name_re = _name_alternation_re(index)
+    cache = ctx.setdefault("candidate_cache", {})
+    result = False
+    tokens = list(dict.fromkeys(
+        _CANDIDATE_TOKEN_RE.findall(folded)))
+    # Adjacent pairs cover spaced names (seed phrase).
+    candidates = list(tokens)
+    candidates.extend(
+        f"{a}_{b}" for a, b in zip(tokens, tokens[1:]))
+    for candidate in candidates:
+        verdict = cache.get((index, candidate))
+        if verdict is None:
+            verdict = False
+            segments = re.split(r"[_-]", candidate)
+            for lo in range(len(segments)):
+                for hi in range(len(segments), lo, -1):
+                    window = "_".join(segments[lo:hi])
+                    if name_re.match(window):
+                        verdict = True
+                        break
+                if verdict:
+                    break
+            cache[(index, candidate)] = verdict
+        if verdict:
+            result = True
+            break
+    ctx[key] = result
+    return result
+
+
+# Marker triggers for the candidate gates (checked in
+# _pattern_triggered before the generic regex branch).
+# Merge v106: markers must differ per gate -- identical
+# compiled patterns hash/compare equal, so _CANDIDATE_GATES
+# collapsed to a single entry (index 55) and patterns
+# 52/54/48 were gated on the wrong name alternation
+# (pan_no leaked through jobs scrub).
+_CANDIDATE52_GATE_RE = re.compile(r"(?!x)x52")
+_CANDIDATE54_GATE_RE = re.compile(r"(?!x)x54")
+_CANDIDATE48_GATE_RE = re.compile(r"(?!x)x48")
+_CANDIDATE55_GATE_RE = re.compile(r"(?!x)x55")
+_CANDIDATE_GATES = {_CANDIDATE52_GATE_RE: 52,
+                    _CANDIDATE54_GATE_RE: 54,
+                    _CANDIDATE48_GATE_RE: 48,
+                    _CANDIDATE55_GATE_RE: 55}
+
+# Audit31 L5: provider-prefix gate for pattern 7. Every
+# arm needs a provider prefix followed by a >=12-char
+# token run; the old trigger list matched bare substrings
+# (re_ inside faire_abc) on i18n-underscore dense text.
+_PROVIDER7_GATE_RE = re.compile(
+    r"(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
+    r"cfsk_|tr_prod_|tr_dev_|signkey-|fw_|apa91b|sntryu_|"
+    r"nrak-|dp\.(?:st|sa|pt)\.|tskey-|ops_eyj|wandb_v1_|"
+    r"kgat_|absk|cfat_|pdl_live_apikey_|polar_oat_|hcaik_|"
+    r"sdk-|api-|secret-|glc_eyj|ak-|as-|secret-token-live-|"
+    r"xaat-|st\.|sk_car_|sk_test_|rk_test_|sk_|glcbt-|"
+    r"glagent-|jina_|phx_|tfp_|pul-|ddp_|pat|atctt|key-|"
+    r"organizations/|xai-|gsk_|sbp_|npm_|aiza|sg\.|sntrys_|"
+    r"hf_|dckr_pat_|hv[sbr]\.|[sr]k_(?:live|test)_|rzp_|"
+    r"re_|pplx-|lin_api_|lsv2_|do[opr]_v1_|ntn_|figd_|"
+    r"secret_|xapp-|discord|pypi-|pa-|rnd_|pcsk_|exa_|bsa|"
+    r"prod:|sk)"
+    r"[a-z0-9_\-+/=.]{12,}")
+# Merge v106: colon included so the prod: provider arm
+# can occur inside a token (it never could before).
+_PROVIDER_TOKEN_RE = re.compile(
+    r"[a-z0-9][a-z0-9_\-+/=.:]{15,}")
+
+
+def _provider7_may_match(folded, ctx) -> bool:
+    # Search only inside distinct long tokens: scanning
+    # the prefix alternation at every text position was
+    # itself the dense-shape cost.
+    if "provider7" in ctx:
+        return ctx["provider7"]
+    result = any(
+        _PROVIDER7_GATE_RE.search(token)
+        for token in dict.fromkeys(
+            _PROVIDER_TOKEN_RE.findall(folded)))
+    ctx["provider7"] = result
+    return result
+
+
 def _audit30_gate_triggers():
     triggers = list(_RESULT_PATTERN_TRIGGERS)
     triggers[5] = ((_P5_VALUE_GATE_RE,), (_LETTER_GATE_RE,))
@@ -3822,8 +3953,18 @@ def _audit30_gate_triggers():
     triggers[47] = triggers[47] + (
         ("]",), (":", "=", "->", "\uff1a", "\uff1d"))
     triggers[48] = ((_NAME_IS_VALUE_GATE_RE,),)
-    for index in (52, 54, 58, 61):
+    for index in (58, 61):
         triggers[index] = ((_SEP_VALUE_GATE_RE,),)
+    # Audit31 L5 candidate-name gates.
+    triggers[52] = ((_CANDIDATE52_GATE_RE,),
+                    (_SEP_VALUE_GATE_RE,))
+    triggers[54] = ((_CANDIDATE54_GATE_RE,),
+                    (_SEP_VALUE_GATE_RE,))
+    triggers[7] = ((_PROVIDER7_GATE_RE,),)
+    triggers[48] = ((_CANDIDATE48_GATE_RE,),) \
+        + triggers[48]
+    triggers[55] = ((_CANDIDATE55_GATE_RE,),) \
+        + triggers[55]
     triggers[53] = (("key",), (_SEP_VALUE_GATE_RE,))
     triggers[57] = triggers[57] + ((_SEP_VALUE_GATE_RE,),)
     triggers[64] = ((_TOKEN16_GATE_RE,),)
@@ -3937,6 +4078,13 @@ def _pattern_triggered(groups, folded: str,
                     break
             elif trigger is _PATTERN46_GATE_RE:
                 if _pattern46_may_match(folded, ctx):
+                    break
+            elif trigger is _PROVIDER7_GATE_RE:
+                if _provider7_may_match(folded, ctx):
+                    break
+            elif trigger in _CANDIDATE_GATES:
+                if _candidate_name_may_match(
+                        _CANDIDATE_GATES[trigger], folded, ctx):
                     break
             elif trigger is _VALUE_GATE_RE and (
                     "[REDACTED]" in text
@@ -4325,6 +4473,12 @@ _INVISIBLE_TABLE = dict.fromkeys(
      *range(0x1BCA0, 0x1BCA4),
      *range(0x1D173, 0x1D17B), 0x13430], None)
 
+# Audit31 L5 distinct-char precheck key sets.
+_CONFUSABLE_KEYS = frozenset(
+    chr(code) for code in _CREDENTIAL_CONFUSABLES)
+_INVISIBLE_KEYS = frozenset(
+    chr(code) for code in _INVISIBLE_TABLE)
+
 
 # Audit26 platform M1: grouped encodings (split base64,
 # colon-hex), mirror of audit_log.
@@ -4336,11 +4490,15 @@ _COLON_HEX_RE = re.compile(
 
 def _grouped_encoded_scrub(text: str, scrub) -> str:
     checked = [0]
+    verdicts = {}  # Audit31 L5 memo, as in _variant_scrub.
 
     def decode(token: str, kind: str):
         checked[0] += 1
         if checked[0] > 64 or len(token) > 4096:
             return token
+        memo = verdicts.get((kind, token))
+        if memo is not None:
+            return memo
         try:
             if kind == "hex":
                 raw = bytes.fromhex(token.replace(":", ""))
@@ -4355,8 +4513,12 @@ def _grouped_encoded_scrub(text: str, scrub) -> str:
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return token
         if not plain.isprintable():
+            verdicts[(kind, token)] = token
             return token
-        return _RESULT_REDACTED if scrub(plain) != plain else token
+        verdict = _RESULT_REDACTED \
+            if scrub(plain) != plain else token
+        verdicts[(kind, token)] = verdict
+        return verdict
 
     # Audit27 platform L6: colon-hex cannot match
     # without a colon (combining-mark text paid the
@@ -4373,6 +4535,11 @@ def _variant_scrub(text: str, scrub) -> str:
     if grouped != text:
         return grouped
     checked = [0]
+    # Audit31 L5: dense repeated encoded tokens (base64-ish
+    # shape) re-decoded and re-scrubbed the same token for
+    # every occurrence and kind; memoize the verdict per
+    # (kind, token). Exact: decode+scrub is deterministic.
+    token_verdicts = {}
     # Audit26 platform L6: every encoded-token alphabet is
     # a subset of [A-Za-z0-9+/] and every token is 24+
     # chars, so one search gates all four token passes.
@@ -4386,6 +4553,9 @@ def _variant_scrub(text: str, scrub) -> str:
             checked[0] += 1
             if checked[0] > 256 or len(token) > 8192:
                 return token
+            memo = token_verdicts.get((kind, token))
+            if memo is not None:
+                return memo
             try:
                 if kind == "b64":
                     if len(token) % 4 == 1:
@@ -4408,9 +4578,12 @@ def _variant_scrub(text: str, scrub) -> str:
                     ValueError):
                 return token
             if not plain.isprintable():
+                token_verdicts[(kind, token)] = token
                 return token
-            return _RESULT_REDACTED \
+            verdict = _RESULT_REDACTED \
                 if scrub(plain) != plain else token
+            token_verdicts[(kind, token)] = verdict
+            return verdict
         text = token_re.sub(repl, text)
     # Audit26 platform L6: plain ASCII is a fixed point of
     # every fold step below (NFKC/NFD identity, invisible/
@@ -4421,13 +4594,33 @@ def _variant_scrub(text: str, scrub) -> str:
     # non-ASCII fold keeps the v90 (Audit26 Mediums) order:
     # confusables before NFKC and again after invisibles.
     if not text.isascii():
-        folded = unicodedata.normalize(
-            "NFKC", text.translate(_CREDENTIAL_CONFUSABLES))
-        folded = folded.translate(_INVISIBLE_TABLE)
-        folded = folded.translate(_CREDENTIAL_CONFUSABLES)
-        folded = "".join(
-            ch for ch in unicodedata.normalize("NFD", folded)
-            if unicodedata.category(ch) not in ("Mn", "Me"))
+        # Audit31 L5: key-emoji dense text paid full-text
+        # translate/NFKC/NFD passes even when no character
+        # could change. Distinct-char prechecks skip each
+        # identity step exactly (a step is identity on the
+        # whole text iff it is identity on every distinct
+        # character present).
+        distinct = set(text)
+        folded = text
+        if distinct & _CONFUSABLE_KEYS:
+            folded = folded.translate(
+                _CREDENTIAL_CONFUSABLES)
+        if any(unicodedata.normalize("NFKC", ch) != ch
+               for ch in distinct):
+            folded = unicodedata.normalize("NFKC", folded)
+        if set(folded) & _INVISIBLE_KEYS:
+            folded = folded.translate(_INVISIBLE_TABLE)
+        if set(folded) & _CONFUSABLE_KEYS:
+            folded = folded.translate(
+                _CREDENTIAL_CONFUSABLES)
+        if any(unicodedata.category(ch) in ("Mn", "Me")
+               or unicodedata.normalize("NFD", ch) != ch
+               for ch in set(folded)):
+            folded = "".join(
+                ch for ch in unicodedata.normalize(
+                    "NFD", folded)
+                if unicodedata.category(ch)
+                not in ("Mn", "Me"))
         if folded != text:
             scrubbed = scrub(folded)
             if scrubbed != folded:

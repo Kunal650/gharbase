@@ -22,6 +22,43 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 109 — Fuzz round 46 (Task 640, 2026-12-31)
+
+### Security
+
+- Preference / idempotency / range / alternate-credential
+  headers on API routes are now typed-refused instead of
+  silently ignored: `Prefer` (tx=rollback still landed the
+  row), `Idempotency-Key` on mutating routes (the same key
+  inserted twice), `Range` (full 200 returned), and
+  `X-Api-Key` / `Api-Key` / `X-Auth-Token` (only
+  `Authorization: Bearer` is honoured). Six new fuzz targets
+  (registry 272 → 278).
+
+## Wave 109 — Audit31 Lows fix (Task 639, 2026-12-31)
+
+### Security
+
+- Audit31 Lows 9/9 fixed canonical (Audit31 now fully fixed
+  canonical). Auth: settings-overview describe chain stops on
+  session death and clears/redirects instead of firing up to 50
+  doomed describes; `clearUsOv()` added to `clearPerUserState()`
+  so a direct admin-to-admin switch no longer carries the previous
+  admin's people-overview counts (identical-shape `clearSchOv()`
+  swept too, flagged). Data: OOXML duplicate attributes are judged
+  per occurrence — a dangerous first `href`/`src`/`values` hidden
+  behind a benign duplicate now refuses in both orders. Platform:
+  backup secret excludes extended (next candidates shipped
+  129/267 to 16/267, deliberate remainders only, restore parity
+  kept); webhook and all six SDKs refuse next service/DDNS/tunnel
+  suffixes and metadata hostnames at config time; pilot verdict
+  counts positive demo/feedback events only on/after the 7th used
+  day; report validation refuses implausible users-total/active
+  and backup-age/failure combinations; jobs scrub and scanner
+  candidate-name gates cut next-shape CPU constants with identical
+  verdicts; Hanifi Rohingya IDNA labels are typed-refused
+  consistently in Python, webhooks and the JS SDK.
+
 ## Wave 108 — Storage overview milestone (Task 636, 2026-12-31)
 
 ### Added

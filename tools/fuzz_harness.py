@@ -987,6 +987,12 @@ SEEDS: dict[str, list[bytes]] = {
     "rewrite_url_header": [b"ok", b"original", b"rewrite", b""],
     "conditional_write_header": [b"ok", b"match", b"unmod", b""],
     "conditional_delete_header": [b"ok", b"match", b"star", b""],
+    "prefer_tx_header": [b"ok", b"rollback", b"commit", b""],
+    "prefer_return_header": [b"ok", b"minimal", b"count", b""],
+    "idempotency_key_header": [b"ok", b"same", b"uuid", b""],
+    "range_header": [b"ok", b"bytes", b"suffix", b""],
+    "alt_api_key_header": [b"ok", b"xapi", b"auth", b""],
+    "prefer_delete_header": [b"ok", b"rollback", b"minimal", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10534,6 +10540,83 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "conditional-delete")
 
+    # Fuzz round 46 (Task 640): preference / idempotency /
+    # range / alternate-credential headers were silently
+    # ignored -- Prefer: tx=rollback still landed the row,
+    # the same Idempotency-Key inserted twice, Range got a
+    # full 200, junk X-Api-Key beside a session still wrote.
+    def prefer_tx(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Prefer": "tx=rollback"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"Prefer": "tx=rollback, handling=strict"}),
+        ]
+        return self._check(cases, data, "prefer-tx")
+
+    def prefer_return(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Prefer": "return=minimal"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"Prefer": "count=exact"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Prefer": "resolution=merge-duplicates"}),
+        ]
+        return self._check(cases, data, "prefer-return")
+
+    def idempotency_key(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Idempotency-Key": "same-" + "key-640"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"Idempotency-Key": "same-" + "key-640"}),
+        ]
+        return self._check(cases, data, "idempotency-key")
+
+    def range_header(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"Range": "bytes=0-10"}),
+            ("GET", "/api/v1/files", None, None,
+             "application/json", {"Range": "bytes=-100"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Range": "bytes=0-"}),
+        ]
+        return self._check(cases, data, "range-header")
+
+    def alt_api_key(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Api-Key": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"Api-Key": "junk"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Auth-Token": "junk"}),
+        ]
+        return self._check(cases, data, "alt-api-key")
+
+    def prefer_delete(self, data: bytes) -> str:
+        rid = self.row_id
+        cases = [
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"Prefer": "tx=rollback"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{rid}",
+             None, None, "application/json",
+             {"Idempotency-Key": "same-" + "key-640"}),
+        ]
+        return self._check(cases, data, "prefer-delete")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11413,7 +11496,13 @@ def _build_targets(names):
                     "method_override_header",
                     "rewrite_url_header",
                     "conditional_write_header",
-                    "conditional_delete_header")
+                    "conditional_delete_header",
+                    "prefer_tx_header",
+                    "prefer_return_header",
+                    "idempotency_key_header",
+                    "range_header",
+                    "alt_api_key_header",
+                    "prefer_delete_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11540,6 +11629,24 @@ def _build_targets(names):
         if "conditional_delete_header" in names:
             targets["conditional_delete_header"] = (
                 admin_target.conditional_delete, ())
+        if "prefer_tx_header" in names:
+            targets["prefer_tx_header"] = (
+                admin_target.prefer_tx, ())
+        if "prefer_return_header" in names:
+            targets["prefer_return_header"] = (
+                admin_target.prefer_return, ())
+        if "idempotency_key_header" in names:
+            targets["idempotency_key_header"] = (
+                admin_target.idempotency_key, ())
+        if "range_header" in names:
+            targets["range_header"] = (
+                admin_target.range_header, ())
+        if "alt_api_key_header" in names:
+            targets["alt_api_key_header"] = (
+                admin_target.alt_api_key, ())
+        if "prefer_delete_header" in names:
+            targets["prefer_delete_header"] = (
+                admin_target.prefer_delete, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

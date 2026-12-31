@@ -988,7 +988,24 @@ module GharBase
       (%w[traefik.me local.gd routerlogin.net
          tplinkwifi.net metadata.goog duckdns.org no-ip.org no-ip.com no-ip.biz no-ip.info dynu.net afraid.org mooo.com chickenkiller.com strangled.net ignorelist.com ngrok-free.app ngrok.io ngrok.app trycloudflare.com loca.lt localtunnel.me serveo.net pagekite.me bore.pub localhost.run zrok.io fuf.me ddns.net dyndns.org changeip.com] +
          # Audit30 L2: next DDNS/tunnel + metadata.* hosts.
-         %w[ddnsfree.com dynu.com dyn.com dyndns.com noip.com dnsdynamic.org zoneedit.com dnsmadeeasy.com cloudns.net he.net dynv6.net ipv64.net desec.io cfargotunnel.com tunnel.pyjam.as pyjam.as expose.dev sharedwithexpose.com instatunnel.my tunnelmole.net tunnelmole.com pinggy.link pinggy.io ssh-j.com localhost.direct localtest.me lvh.me vcap.me metadata.server metadata.host metadata.ad metadata.dc metadata.site metadata.google.com metadata.azure.internal metadata.local metadata.internal metadata.corp metadata.lan metadata.home metadata.private instance-data instance-data.ec2.internal compute-metadata computemetadata metadata.google.internal metadata.exchange]).each do |name|
+         %w[ddnsfree.com dynu.com dyn.com dyndns.com noip.com dnsdynamic.org zoneedit.com dnsmadeeasy.com cloudns.net he.net dynv6.net ipv64.net desec.io cfargotunnel.com tunnel.pyjam.as pyjam.as expose.dev sharedwithexpose.com instatunnel.my tunnelmole.net tunnelmole.com pinggy.link pinggy.io ssh-j.com localhost.direct localtest.me lvh.me vcap.me metadata.server metadata.host metadata.ad metadata.dc metadata.site metadata.google.com metadata.azure.internal metadata.local metadata.internal metadata.corp metadata.lan metadata.home metadata.private instance-data instance-data.ec2.internal compute-metadata computemetadata metadata.google.internal metadata.exchange] +
+         # Audit31 L2: next service suffixes, legacy DynDNS/DDNS/tunnel suffixes and metadata hostnames (gaming/brand final labels zoom/teams/webex/whereby/gather/spatial/vrchat/roblox/minecraft/steam/battle/blizzard/riot/valorant and SDK LAN .localdomain/home.arpa stay deliberate legal).
+         %w[
+         cloudflareaccess.com ngrok-free.dev telebit.io telebit.cloud ts.net netbird.io zerotier.com husarnet.com
+         outray.dev no-ip.net dyndns-home.com dyndns-office.com dyndns-remote.com dyndns-server.com dyndns-web.com
+         dyndns-wiki.com dyndns-blog.com dyndns-at-home.com dyndns-at-work.com dyndns-pics.com dyndns-ip.com
+         dyndns.info dyndns.tv dyndns.ws dyndns.name dyndns.mobi dyndns.cc dyndns.pro dyndns.biz dyndns.us
+         homeip.net homelinux.com homelinux.net homelinux.org dnsalias.com dnsalias.net dnsalias.org dnsdojo.com
+         dontexist.com dontexist.net doomdns.com getmyip.com gotdns.com hobby-site.com homeftp.net homeunix.com
+         is-a-geek.com is-a-chef.com is-an-engineer.com is-a-linux-user.org kicks-ass.net mine.nu selfip.com
+         selfip.net servebbs.com serveftp.net servegame.org servehttp.com serveirc.com servemp3.com servep2p.com
+         servepics.com servequake.com serveusers.com simple-url.com thruhere.net freeddns.org ddns.me dynu.org
+         changeip.net changeip.org dnsdynamic.net zoneedit.net cloudns.org metadata.azure.com imds.azure.com
+         instance-metadata instance-metadata.internal cloud-metadata cloud-metadata.internal openstack-metadata
+         metadata-service metadata-service.internal instance-data-compute metadata-compute
+         compute-metadata.internal metadata.ec2.internal metadata.aws.internal metadata.gcp.internal
+         metadata.openstack.internal metadata.alibaba.internal metadata.oracle.internal metadata.oci.internal
+         metadata.compute.internal imds.local imds.internal imds.corp imds.lan metadata2.google.internal]).each do |name|
         return true if dns == name || dns.end_with?(".#{name}")
       end
       %w[.sslip.io .nip.io .xip.io].each do |suffix|
@@ -1160,7 +1177,16 @@ module GharBase
                         # .vet/.sc/.aws/.sites/.etc/.ad/.three/
                         # .o2/.tim/.act/.den/.dc/.exchange/
                         # .mail/.fly/.render/.pages legal).
-                        %w[anon darknet deepweb gnunet handshake ens unstoppable ada xlm op lens farcaster warpcast lemmy kbin misskey pleroma akkoma pixelfed peertube writefreely bookwyrm funkwhale owncast jitsi nextcloud owncloud seafile syncthing resilio opensearch solr sphinx manticore typesense meilisearch algolia pinecone weaviate qdrant milvus chroma lancedb cockroach cockroachdb yugabyte tidb vitess planetscale neon supabase firebase firestore dynamodb cosmosdb spanner bigtable timescale questdb druid pinot kudu hbase accumulo janusgraph tigergraph memgraph falkordb surrealdb edgedb gel prisma drizzle hasura postgraphile graphql grpc thrift avro protobuf zeromq zmq mqtt amqp stomp xmpp sip webrtc rtsp rtmp fritz fritzbox speedport easybox connectbox homehub superhub virginmedia talktalk plusnet freebox livebox bbox sfr movistar windtre fastweb hathway excitel tikona gtpl spectra airtelxstream jiogigafiber bsnlftth mtnl railwire alliance wishnet meghbela siti fastway intra office workgroup domain forest sharepoint owa vpn remote gateway router modem firewall proxy cache smtp imap pop3 ftp sftp ssh telnet rdp vnc citrix vmware esxi vsphere hyperv proxmox xenserver openstack swarm marathon rancher openshift terraform ansible puppet chef salt jenkins gitlab github bitbucket jira confluence bamboo teamcity circleci travis azure gcp googlecloud amazonaws cloudfront azurewebsites herokuapp netlify vercel firebaseapp appspot cloudfunctions workers r2 deta railway koyeb cyclic glitch repl replit codepen jsfiddle stackblitz codesandbox gitpod turso upstash elastic hls]).include?(last_label))
+                        %w[anon darknet deepweb gnunet handshake ens unstoppable ada xlm op lens farcaster warpcast lemmy kbin misskey pleroma akkoma pixelfed peertube writefreely bookwyrm funkwhale owncast jitsi nextcloud owncloud seafile syncthing resilio opensearch solr sphinx manticore typesense meilisearch algolia pinecone weaviate qdrant milvus chroma lancedb cockroach cockroachdb yugabyte tidb vitess planetscale neon supabase firebase firestore dynamodb cosmosdb spanner bigtable timescale questdb druid pinot kudu hbase accumulo janusgraph tigergraph memgraph falkordb surrealdb edgedb gel prisma drizzle hasura postgraphile graphql grpc thrift avro protobuf zeromq zmq mqtt amqp stomp xmpp sip webrtc rtsp rtmp fritz fritzbox speedport easybox connectbox homehub superhub virginmedia talktalk plusnet freebox livebox bbox sfr movistar windtre fastweb hathway excitel tikona gtpl spectra airtelxstream jiogigafiber bsnlftth mtnl railwire alliance wishnet meghbela siti fastway intra office workgroup domain forest sharepoint owa vpn remote gateway router modem firewall proxy cache smtp imap pop3 ftp sftp ssh telnet rdp vnc citrix vmware esxi vsphere hyperv proxmox xenserver openstack swarm marathon rancher openshift terraform ansible puppet chef salt jenkins gitlab github bitbucket jira confluence bamboo teamcity circleci travis azure gcp googlecloud amazonaws cloudfront azurewebsites herokuapp netlify vercel firebaseapp appspot cloudfunctions workers r2 deta railway koyeb cyclic glitch repl replit codepen jsfiddle stackblitz codesandbox gitpod turso upstash elastic hls] +
+                        # Audit31 L2 service suffixes.
+                        %w[
+                        wpad isatap broadcasthost teredo 6to4 nat64 dns64 dhcp bootp pxe tftp nfs smb cifs afp
+                        webdav caldav carddav ldap ldaps kerberos radius tacacs snmp syslog ntp mdns llmnr netbios
+                        wins samba cups ipp airprint chromecast airplay dlna upnp ssdp zigbee zwave matter homekit
+                        alexa smartthings hubitat homeassistant hass openhab domoticz pihole adguard unbound
+                        powerdns adhoc dht bittorrent hypercore element signal telegram whatsapp threema briar
+                        session simplex tox jami bigbluebutton fidonet gemini spartan nex finger whois daytime
+                        chargen echo discard quote systat netstat systat2 time2]).include?(last_label))
           raise bad.call("host sahi nahi hai")
         end
         if !ipv4 && embedded_private_host?(dns)

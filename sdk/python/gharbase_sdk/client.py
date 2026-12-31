@@ -152,7 +152,30 @@ _RESOLVER_HOSTS = ("traefik.me", "local.gd",
                    "localhost.direct", "localtest.me", "lvh.me", "vcap.me", "metadata.server", "metadata.host",
                    "metadata.ad", "metadata.dc", "metadata.site", "metadata.google.com", "metadata.azure.internal", "metadata.local",
                    "metadata.internal", "metadata.corp", "metadata.lan", "metadata.home", "metadata.private", "instance-data",
-                   "instance-data.ec2.internal", "compute-metadata", "computemetadata", "metadata.google.internal", "metadata.exchange")
+                   "instance-data.ec2.internal", "compute-metadata", "computemetadata", "metadata.google.internal", "metadata.exchange",
+                   # Audit31 L2: next service suffixes, legacy DynDNS/DDNS/tunnel suffixes and metadata hostnames (gaming/brand final labels zoom/teams/webex/whereby/gather/spatial/vrchat/roblox/minecraft/steam/battle/blizzard/riot/valorant and SDK LAN .localdomain/home.arpa stay deliberate legal).
+                   "cloudflareaccess.com", "ngrok-free.dev", "telebit.io", "telebit.cloud", "ts.net",
+                   "netbird.io", "zerotier.com", "husarnet.com", "outray.dev", "no-ip.net",
+                   "dyndns-home.com", "dyndns-office.com", "dyndns-remote.com", "dyndns-server.com",
+                   "dyndns-web.com", "dyndns-wiki.com", "dyndns-blog.com", "dyndns-at-home.com",
+                   "dyndns-at-work.com", "dyndns-pics.com", "dyndns-ip.com", "dyndns.info", "dyndns.tv",
+                   "dyndns.ws", "dyndns.name", "dyndns.mobi", "dyndns.cc", "dyndns.pro", "dyndns.biz",
+                   "dyndns.us", "homeip.net", "homelinux.com", "homelinux.net", "homelinux.org",
+                   "dnsalias.com", "dnsalias.net", "dnsalias.org", "dnsdojo.com", "dontexist.com",
+                   "dontexist.net", "doomdns.com", "getmyip.com", "gotdns.com", "hobby-site.com",
+                   "homeftp.net", "homeunix.com", "is-a-geek.com", "is-a-chef.com", "is-an-engineer.com",
+                   "is-a-linux-user.org", "kicks-ass.net", "mine.nu", "selfip.com", "selfip.net",
+                   "servebbs.com", "serveftp.net", "servegame.org", "servehttp.com", "serveirc.com",
+                   "servemp3.com", "servep2p.com", "servepics.com", "servequake.com", "serveusers.com",
+                   "simple-url.com", "thruhere.net", "freeddns.org", "ddns.me", "dynu.org", "changeip.net",
+                   "changeip.org", "dnsdynamic.net", "zoneedit.net", "cloudns.org", "metadata.azure.com",
+                   "imds.azure.com", "instance-metadata", "instance-metadata.internal", "cloud-metadata",
+                   "cloud-metadata.internal", "openstack-metadata", "metadata-service",
+                   "metadata-service.internal", "instance-data-compute", "metadata-compute",
+                   "compute-metadata.internal", "metadata.ec2.internal", "metadata.aws.internal",
+                   "metadata.gcp.internal", "metadata.openstack.internal", "metadata.alibaba.internal",
+                   "metadata.oracle.internal", "metadata.oci.internal", "metadata.compute.internal",
+                   "imds.local", "imds.internal", "imds.corp", "imds.lan", "metadata2.google.internal",)
 
 _EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
 
@@ -337,6 +360,9 @@ def _parse_base_url(base_url):
                     or 0x10F00 <= ord(ch) <= 0x10F6F
                     or 0x10FB0 <= ord(ch) <= 0x10FFF
                     or 0x1E800 <= ord(ch) <= 0x1E8DF
+                    # Audit31 L6: Hanifi Rohingya JS (UTS46)
+                    # refuses typed; refuse here too.
+                    or 0x10D00 <= ord(ch) <= 0x10D8F
                     or 0xE0000 <= ord(ch) <= 0xE007F
                     or 0xFE00 <= ord(ch) <= 0xFE0F
                     or 0xE0100 <= ord(ch) <= 0xE01EF
@@ -558,7 +584,20 @@ def _parse_base_url(base_url):
                                   "netlify", "vercel", "firebaseapp", "appspot", "cloudfunctions", "workers",
                                   "r2", "deta", "railway", "koyeb", "cyclic", "glitch",
                                   "repl", "replit", "codepen", "jsfiddle", "stackblitz", "codesandbox",
-                                  "gitpod", "turso", "upstash", "elastic", "hls",)):
+                                  "gitpod", "turso", "upstash", "elastic", "hls",
+                                  # Audit31 L2 service suffixes.
+                                  "wpad", "isatap", "broadcasthost", "teredo", "6to4", "nat64", "dns64",
+                                  "dhcp", "bootp", "pxe", "tftp", "nfs", "smb", "cifs", "afp", "webdav",
+                                  "caldav", "carddav", "ldap", "ldaps", "kerberos", "radius", "tacacs",
+                                  "snmp", "syslog", "ntp", "mdns", "llmnr", "netbios", "wins", "samba",
+                                  "cups", "ipp", "airprint", "chromecast", "airplay", "dlna", "upnp", "ssdp",
+                                  "zigbee", "zwave", "matter", "homekit", "alexa", "smartthings", "hubitat",
+                                  "homeassistant", "hass", "openhab", "domoticz", "pihole", "adguard",
+                                  "unbound", "powerdns", "adhoc", "dht", "bittorrent", "hypercore",
+                                  "element", "signal", "telegram", "whatsapp", "threema", "briar", "session",
+                                  "simplex", "tox", "jami", "bigbluebutton", "fidonet", "gemini", "spartan",
+                                  "nex", "finger", "whois", "daytime", "chargen", "echo", "discard", "quote",
+                                  "systat", "netstat", "systat2", "time2",)):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):
             raise bad("host sahi nahi hai")

@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **420 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **422 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -655,7 +655,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 638 | QA engineer | Clean-clone v105 (UNCOUNTED) | wave109/task638-clean-clone/ | DONE-UNCOUNTED (v104, board timeout reproduced) | 2026-12-31 |
 | 639 | Security engineer | Audit31 Lows fix | wave109/task639-lows/ | PASS (Audit31 Lows 9/9) | 2026-12-31 |
 | 640 | QA engineer | Fuzzing round 46 (reachable only) | wave109/task640-fuzz46/ | PASS (fuzz46 reachable, 1 fixed) | 2026-12-31 |
-| 641 | Merge engineer | Merge v106 (UNCOUNTED) | wave110/task641-merge-v106/ | RUNNING | 2026-12-31 |
-| 642 | QA engineer | Clean-clone v106 (UNCOUNTED) | wave110/task642-clean-clone/ | RUNNING | 2026-12-31 |
-| 643 | Security engineer | Security audit 32 | wave110/task643-audit32/ | RUNNING | 2026-12-31 |
-| 644 | Product engineer | User milestone: jobs overview 2 | wave110/task644-jobs2/ | RUNNING | 2026-12-31 |
+| 641 | Merge engineer | Merge v106 (UNCOUNTED) | wave110/task641-merge-v106/ | DONE-UNCOUNTED (canonical v106 board 420) | 2026-12-31 |
+| 642 | QA engineer | Clean-clone v106 (UNCOUNTED) | wave110/task642-clean-clone/ | DONE-UNCOUNTED (v105, failures isolated green) | 2026-12-31 |
+| 643 | Security engineer | Security audit 32 | wave110/task643-audit32/ | PASS (Audit32 0C/0H/5M/9L) | 2026-12-31 |
+| 644 | Product engineer | User milestone: jobs overview 2 | wave110/task644-jobs2/ | PASS (jobs health overview) | 2026-12-31 |
+| 645 | Merge engineer | Merge v107 (UNCOUNTED) | wave111/task645-merge-v107/ | RUNNING | 2026-12-31 |
+| 646 | QA engineer | Clean-clone v107 (UNCOUNTED) | wave111/task646-clean-clone/ | RUNNING | 2026-12-31 |
+| 647 | Security engineer | Audit32 Mediums fix | wave111/task647-fix/ | RUNNING | 2026-12-31 |
+| 648 | Product engineer | User milestone: backups overview 2 | wave111/task648-backups2/ | RUNNING | 2026-12-31 |

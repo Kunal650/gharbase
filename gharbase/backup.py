@@ -929,6 +929,125 @@ DEFAULT_SECRET_EXCLUDES = (
     "*/TeamViewer.ini",
     "AnyDesk.ini",
     "*/AnyDesk.ini",
+    # Audit31 platform L1: next secret files (password-
+    # manager/2FA/VPN/stream/wallet data.json + service
+    # .json paths, *.psafe3, hsm_secret, router.keys,
+    # xprv/xpub txt, named *-wallet.json, *.backup,
+    # snapshot/backup.db|sqlite, dump.sql.7z/.zip,
+    # health/legal document names, browser storage
+    # trees, cloud *-credentials.json, env config).
+    # Classifier parity in _is_excluded is the source;
+    # these mirror the basename/path shapes. Deliberate
+    # remainders ship: notes.txt, generic data exports
+    # (users/customers/orders/payments/invoices/payroll/
+    # salary/employees/patients/students.csv, users.json,
+    # contacts.vcf, calendar.ics) and data.tar.gz.
+    "*.psafe3", "*.mozlz4", "*.backup",
+    "*-wallet.json", "*/*-wallet.json",
+    "*_wallet.json", "*/*_wallet.json",
+    "*-wallet.db", "*/*-wallet.db",
+    "*-keypair.json", "*/*-keypair.json",
+    "*-credentials.json", "*/*-credentials.json",
+    "firebase-adminsdk.json", "*/firebase-adminsdk.json",
+    "twofas-backup.json", "*/twofas-backup.json",
+    "winauth.xml", "*/winauth.xml",
+    "freeotp-backup.json", "*/freeotp-backup.json",
+    "kwallet.salt", "*/kwallet.salt",
+    "seafile-data.json", "*/seafile-data.json",
+    "paper-wallet.pdf", "*/paper-wallet.pdf",
+    "xpub.txt", "*/xpub.txt", "xprv.txt", "*/xprv.txt",
+    "extended-key.txt", "*/extended-key.txt",
+    "derivation-path.txt", "*/derivation-path.txt",
+    "hsm_secret", "*/hsm_secret",
+    "router.keys", "*/router.keys",
+    "mongo.archive", "*/mongo.archive",
+    "snapshot.db", "*/snapshot.db",
+    "snapshot.sqlite", "*/snapshot.sqlite",
+    "backup.db", "*/backup.db",
+    "backup.sqlite", "*/backup.sqlite",
+    "dump.sql.7z", "*/dump.sql.7z",
+    "dump.sql.zip", "*/dump.sql.zip",
+    "full-backup.zip", "*/full-backup.zip",
+    "search.json.mozlz4", "*/search.json.mozlz4",
+    "quotamanager", "*/quotamanager",
+    "config.production.json", "*/config.production.json",
+    "config.staging.json", "*/config.staging.json",
+    "settings.production.json",
+    "*/settings.production.json",
+    "secrets.production.json",
+    "*/secrets.production.json",
+    "private-config.json", "*/private-config.json",
+    "internal-config.json", "*/internal-config.json",
+    "admin-config.json", "*/admin-config.json",
+    "master-config.json", "*/master-config.json",
+    "dna-report.pdf", "*/dna-report.pdf",
+    "genome-report.pdf", "*/genome-report.pdf",
+    "allergy-report.pdf", "*/allergy-report.pdf",
+    "diagnosis-report.pdf", "*/diagnosis-report.pdf",
+    "mental-health-report.pdf",
+    "*/mental-health-report.pdf",
+    "kundli.pdf", "*/kundli.pdf",
+    "horoscope.pdf", "*/horoscope.pdf",
+    "divorce-order.pdf", "*/divorce-order.pdf",
+    "court-case.pdf", "*/court-case.pdf",
+    "fir.pdf", "*/fir.pdf",
+    "chargesheet-copy.pdf", "*/chargesheet-copy.pdf",
+    "bail-bond.pdf", "*/bail-bond.pdf",
+    "summons-copy.pdf", "*/summons-copy.pdf",
+    "legal-heir.pdf", "*/legal-heir.pdf",
+    "probate-order.pdf", "*/probate-order.pdf",
+    "khata.pdf", "*/khata.pdf",
+    "mutation-record.pdf", "*/mutation-record.pdf",
+    "sale-agreement.pdf", "*/sale-agreement.pdf",
+    "rent-receipt.pdf", "*/rent-receipt.pdf",
+    "loan-sanction.pdf", "*/loan-sanction.pdf",
+    "bank-mandate.pdf", "*/bank-mandate.pdf",
+    "nach-mandate.pdf", "*/nach-mandate.pdf",
+    "emandate.pdf", "*/emandate.pdf",
+    "premium-receipt.pdf", "*/premium-receipt.pdf",
+    "drug-licence.pdf", "*/drug-licence.pdf",
+    "chassis-report.pdf", "*/chassis-report.pdf",
+    "1password8/data.json", "*/1password8/data.json",
+    "bitwardendesktop/data.json",
+    "*/bitwardendesktop/data.json",
+    "enpass/data.json", "*/enpass/data.json",
+    "keeper/data.json", "*/keeper/data.json",
+    "roboform/data.json", "*/roboform/data.json",
+    "stickypassword/data.json",
+    "*/stickypassword/data.json",
+    "authy/data.json", "*/authy/data.json",
+    "2fas/data.json", "*/2fas/data.json",
+    "nordvpn/data.json", "*/nordvpn/data.json",
+    "protonvpn/data.json", "*/protonvpn/data.json",
+    "mullvad/data.json", "*/mullvad/data.json",
+    "expressvpn/data.json", "*/expressvpn/data.json",
+    "surfshark/data.json", "*/surfshark/data.json",
+    "pia/data.json", "*/pia/data.json",
+    "zoom/data.json", "*/zoom/data.json",
+    "metamask/data.json", "*/metamask/data.json",
+    "phantom/data.json", "*/phantom/data.json",
+    "obs/service.json", "*/obs/service.json",
+    "streamlabs/service.json",
+    "*/streamlabs/service.json",
+    "xsplit/service.json", "*/xsplit/service.json",
+    "syncthing/config.xml", "*/syncthing/config.xml",
+    "ipfs/config", "*/ipfs/config",
+    "ipfs/datastore_spec", "*/ipfs/datastore_spec",
+    "sui/aliases.json", "*/sui/aliases.json",
+    "consul/token", "*/consul/token",
+    "nomad/token", "*/nomad/token",
+    "boundary/token", "*/boundary/token",
+    "doppler/token", "*/doppler/token",
+    "bitwarden/token", "*/bitwarden/token",
+    "lastpass/token", "*/lastpass/token",
+    "web_storage", "web_storage/*",
+    "*/web_storage", "*/web_storage/*",
+    "session_storage", "session_storage/*",
+    "*/session_storage", "*/session_storage/*",
+    "local_storage", "local_storage/*",
+    "*/local_storage", "*/local_storage/*",
+    "sync_storage", "sync_storage/*",
+    "*/sync_storage", "*/sync_storage/*",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -1395,7 +1514,31 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "gstr3b.pdf", "balance-sheet.pdf", "profit-loss.pdf",
             "audit-report.pdf", "home-loan.pdf", "car-loan.pdf",
             "education-loan.pdf", "gold-loan.pdf", "kcc.pdf",
-            "crop-loan.pdf",) \
+            "crop-loan.pdf",
+            # Audit31 platform L1 basenames (path-shaped
+            # stores below; generic exports/notes ship).
+            "twofas-backup.json", "winauth.xml",
+            "freeotp-backup.json", "kwallet.salt",
+            "seafile-data.json", "paper-wallet.pdf",
+            "xpub.txt", "xprv.txt", "extended-key.txt",
+            "derivation-path.txt", "hsm_secret",
+            "router.keys", "mongo.archive", "snapshot.db",
+            "snapshot.sqlite", "backup.db",
+            "backup.sqlite", "search.json.mozlz4",
+            "quotamanager", "firebase-adminsdk.json",
+            "dna-report.pdf", "genome-report.pdf",
+            "allergy-report.pdf", "diagnosis-report.pdf",
+            "mental-health-report.pdf", "kundli.pdf",
+            "horoscope.pdf", "divorce-order.pdf",
+            "court-case.pdf", "fir.pdf",
+            "chargesheet-copy.pdf", "bail-bond.pdf",
+            "summons-copy.pdf", "legal-heir.pdf",
+            "probate-order.pdf", "khata.pdf",
+            "mutation-record.pdf", "sale-agreement.pdf",
+            "rent-receipt.pdf", "loan-sanction.pdf",
+            "bank-mandate.pdf", "nach-mandate.pdf",
+            "emandate.pdf", "premium-receipt.pdf",
+            "drug-licence.pdf", "chassis-report.pdf",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -1421,8 +1564,21 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                         "private-key.der", "private_key.der") \
             or ".tfstate." in core \
             or re.fullmatch(r"wg[0-9a-z_-]*\.conf", core) \
-            or (core.startswith("firebase-adminsdk-")
+            or (core.startswith("firebase-adminsdk")
                 and core.endswith(".json")) \
+            or core.endswith(("-credentials.json",
+                              "_credentials.json",
+                              "-wallet.json",
+                              "_wallet.json",
+                              "-wallet.db",
+                              "-keypair.json")) \
+            or re.fullmatch(
+                r"(?:config|settings|secrets)"
+                r"\.(?:production|staging|prod|stage|live"
+                r"|internal|private)\.json", core) \
+            or re.fullmatch(
+                r"(?:private|internal|admin|master)"
+                r"[-_]config\.json", core) \
             or re.fullmatch(r"\.[a-z0-9_-]*history", core) \
             or core.endswith("_history") \
             or core.startswith("krb5cc_") \
@@ -1453,12 +1609,15 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                               ".duckdb", ".cfs", ".couch",
                               ".tsm", ".sql.gz", ".sql.bz2",
                               ".sql.xz", ".sql.zst",
-                              ".archive.gz", ".rdb.gz")) \
+                              ".archive.gz", ".rdb.gz",
+                              ".psafe3", ".mozlz4",
+                              ".backup")) \
             or core.startswith(("seedqr", "seed-qr")) \
             or re.fullmatch(r"ssh_host_[0-9a-z_-]+_key",
                             core) \
             or (core.endswith((".archive", ".dump", ".tar",
-                               ".tgz", ".tar.gz")) \
+                               ".tgz", ".tar.gz",
+                               ".zip", ".7z")) \
                 and any(stem in core for stem in (
                     "dump", "snapshot", "backup", "logs"))) \
             or re.fullmatch(r"\.(?:netrc|pgpass)[0-9]+", core) \
@@ -1467,7 +1626,9 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "seed", "mnemonic", "wallet", "private",
                     "priv", "pin", "otp", "code",
                     "magic-link", "nostr", "nsec",
-                    "macaroon", "recover"))) \
+                    "macaroon", "recover",
+                    "xpub", "xprv", "ypub", "zpub",
+                    "derivation"))) \
             or (core.endswith((".pdf", ".png", ".jpg",
                                ".jpeg")) \
                 and any(stem in core for stem in (
@@ -1499,7 +1660,17 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "face-photo", "passport-photo",
                     # Audit30 L1 document stems.
                     "password", "certificate", "deed",
-                    "kisan", "abha", "cowin", "udid")))
+                    "kisan", "abha", "cowin", "udid",
+                    "dna-", "genome-", "allergy",
+                    "diagnosis", "mental-health",
+                    "kundli", "horoscope", "divorce-",
+                    "court-", "fir-", "chargesheet",
+                    "bail-", "summons", "legal-heir",
+                    "probate", "khata", "mutation",
+                    "sale-agreement", "rent-receipt",
+                    "loan-sanction", "mandate",
+                    "premium-receipt", "drug-licen",
+                    "chassis")))
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -1835,6 +2006,32 @@ def is_secret_restore_path(restore_rel: str) -> bool:
         return True
     if any(c == "manifest.json" for c in cores) and any(
             "snapshots" in pc for pc in part_cores[:-1]):
+        return True
+    # Audit31 platform L1 path-shaped stores: password-
+    # manager/2FA/VPN/wallet data.json, stream
+    # service.json, cloud-CLI token files, syncthing/
+    # ipfs/sui configs, and browser storage trees
+    # (parent/ancestor is part of the shape, folded;
+    # other/data.json and other/service.json ship).
+    for _parents31, _names31 in (
+            ({"1password8", "bitwardendesktop", "enpass",
+              "keeper", "roboform", "stickypassword",
+              "authy", "2fas", "nordvpn", "protonvpn",
+              "mullvad", "expressvpn", "surfshark", "pia",
+              "zoom", "metamask", "phantom"},
+             {"data.json"}),
+            ({"obs", "streamlabs", "xsplit"},
+             {"service.json"}),
+            ({"consul", "nomad", "boundary", "doppler",
+              "bitwarden", "lastpass"}, {"token"}),
+            ({"syncthing"}, {"config.xml"}),
+            ({"ipfs"}, {"config", "datastore_spec"}),
+            ({"sui"}, {"aliases.json"})):
+        if _under(_parents31, _names31):
+            return True
+    if any(core in ("web_storage", "session_storage",
+                    "local_storage", "sync_storage")
+           for pc in part_cores[:-1] for core in pc):
         return True
     return any(
         "storage" in part_cores[i]

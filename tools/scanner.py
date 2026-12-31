@@ -85,6 +85,7 @@ from __future__ import annotations
 
 import base64
 import bisect
+from collections import Counter
 import binascii
 import codecs
 import hashlib
@@ -1560,13 +1561,160 @@ def _gate30_value_may_match(lowered) -> bool:
         or _GATE30_CLI_RE.search(lowered))
 
 
+# Audit31 L5: provider-prefix run gate for pattern 54.
+# Every provider arm needs its prefix plus a >=12-char
+# token run; the structured arm needs a marker or spaced
+# hex. The old gate fell back to the value gate, which
+# quoted-JSON/XML dense lines satisfy beside near-miss
+# names, paying the 8.3k-char regex per line.
+# Merge v106: colon included so the prod: provider arm
+# can occur inside a token (it never could before).
+_PROVIDER_TOKEN_RE = re.compile(
+    r"[a-z0-9][a-z0-9_\-+/=.:]{15,}")
+_PROVIDER54_GATE_RE = re.compile(
+    r"(?:sb_secret_|atatt3" r"xffgf0|nfp_|flyv1|fm1_|fo1_|ddo_|"
+    r"cfsk_|tr_prod_|tr_dev_|signkey-|fw_|apa91b|sntryu_|"
+    r"nrak-|dp\.(?:st|sa|pt)\.|tskey-|ops_eyj|wandb_v1_|"
+    r"kgat_|absk|cfat_|pdl_live_apikey_|polar_oat_|hcaik_|"
+    r"sdk-|api-|secret-|glc_eyj|ak-|as-|secret-token-live-|"
+    r"xaat-|st\.|sk_car_|sk_test_|rk_test_|sk_|glcbt-|"
+    r"glagent-|jina_|phx_|tfp_|pul-|ddp_|pat|atctt|key-|"
+    r"organizations/|xai-|gsk_|sbp_|npm_|aiza|sg\.|sntrys_|"
+    r"hf_|dckr_pat_|hv[sbr]\.|[sr]k_(?:live|test)_|rzp_|"
+    r"re_|pplx-|lin_api_|lsv2_|do[opr]_v1_|ntn_|figd_|"
+    r"secret_|xapp-|discord|pypi-|pa-|rnd_|pcsk_|exa_|bsa|"
+    r"prod:|sk)"
+    r"[a-z0-9_\-+/=.]{12,}")
+
+
+_COLON_DB_GATE_RE = re.compile(
+    r":\d{2,5}:[^\s:'\"]{1,64}:[^\s:'\"]{1,64}:")
+
+
 def _gate30_54_may_match(lowered) -> bool:
     if _GATE30_TOKEN16_RE.search(lowered):
         return True
     if any(marker in lowered
            for marker in _STRUCTURED30_MARKERS):
         return True
-    return _gate30_value_may_match(lowered)
+    if _GATE30_SPACED_HEX_RE.search(lowered):
+        return True
+    # Merge v106: pattern 54 also carries a host:port:db:
+    # user: connection-string arm with no provider prefix;
+    # the old value-gate fallback covered it, the token
+    # gate does not.
+    if _COLON_DB_GATE_RE.search(lowered):
+        return True
+    # Search only inside distinct long tokens (see jobs).
+    return any(
+        _PROVIDER54_GATE_RE.search(token)
+        for token in dict.fromkeys(
+            _PROVIDER_TOKEN_RE.findall(lowered)))
+
+
+# Audit31 L5: candidate-name gate for pattern 35, ANDed
+# with the value gate. The pattern can only match when a
+# token (or adjacent token pair, for spaced names) is a
+# full credential name from one of its own name
+# alternations, extracted from the pattern source at
+# runtime so parallel name additions are covered
+# automatically. Dense XML/quoted lines whose names are
+# near-misses (xpub, ecg_trace, kundli_chart) skip the
+# 51.8k-char regex. Structural/exotic forms bypass:
+# non-ASCII (i18n names), CLI flags, meta/input, path
+# markers, reversed/leet/spaced-letter names.
+_CANDIDATE35_TOKEN_RE = re.compile(
+    r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
+_CANDIDATE35_BYPASS = (
+    "<input", "<meta", "--", "/password/", "/secret/",
+    "/token/", "/api-key/", "/api_key/", "/apikey/",
+    "/auth/", "/otp/", "/pin/", "/cvv/", "/session/",
+    "/credential/", "drowssap", "terces", "nekot",
+    "p@ss", "content-disposition")
+_CANDIDATE35_SPACED_RE = re.compile(
+    r"\b[a-z](?:[ ./_-][a-z]){3,}\b")
+_NAME35_RES = None
+
+
+def _name35_res():
+    global _NAME35_RES
+    if _NAME35_RES is not None:
+        return _NAME35_RES
+    source = _PATTERNS[35][1].pattern
+    markers = ("password", "aadhaar", "mnemonic", "otp",
+               "credential", "secret", "token", "key",
+               "auth", "session", "pin", "cvv", "seed",
+               "backup", "words", "hai", "batao")
+    groups = []
+    seen_groups = set()
+    pos = 0
+    while True:
+        start = source.find("(?:", pos)
+        if start < 0:
+            break
+        depth = 0
+        end = start
+        while end < len(source):
+            if source[end] == "\\":
+                end += 2
+                continue
+            if source[end] == "(":
+                depth += 1
+            elif source[end] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            end += 1
+        group = source[start:end + 1]
+        pos = start + 3
+        if len(group) < 100 or "|" not in group:
+            continue
+        if "(?=" in group or "{8,}" in group \
+                or "[^" in group or r"\d{" in group:
+            continue
+        if not any(m in group for m in markers):
+            continue
+        if "fixture" in group or "placeholder" in group:
+            continue  # exclusion group, not names
+        if group in seen_groups:
+            continue
+        seen_groups.add(group)
+        try:
+            groups.append(re.compile(
+                "(?i)" + group + r"\Z"))
+        except re.error:
+            continue
+    _NAME35_RES = groups
+    return groups
+
+
+def _candidate35_may_match(lowered) -> bool:
+    if not lowered.isascii():
+        return True
+    if any(marker in lowered
+           for marker in _CANDIDATE35_BYPASS):
+        return True
+    if _CANDIDATE35_SPACED_RE.search(lowered):
+        return True
+    name_res = _name35_res()
+    if not name_res:
+        return True
+    tokens = list(dict.fromkeys(
+        _CANDIDATE35_TOKEN_RE.findall(lowered)))
+    candidates = list(tokens)
+    candidates.extend(
+        f"{a}_{b}" for a, b in zip(tokens, tokens[1:]))
+    for candidate in candidates:
+        segments = re.split(r"[_-]", candidate)
+        windows = {
+            "_".join(segments[lo:hi])
+            for lo in range(len(segments))
+            for hi in range(len(segments), lo, -1)}
+        for window in windows:
+            for name_re in name_res:
+                if name_re.match(window):
+                    return True
+    return False
 
 
 def _gate30_0_may_match(lowered) -> bool:
@@ -1608,7 +1756,8 @@ def _pattern_may_match(index, lowered, bigrams=None):
     # hash shape. Differential-tested gated vs ungated
     # (prefilters None disables these gates too).
     if index == 35:
-        return _gate30_value_may_match(lowered)
+        return _gate30_value_may_match(lowered) \
+            and _candidate35_may_match(lowered)
     if index == 54:
         return _gate30_54_may_match(lowered)
     if index == 0:
@@ -1649,9 +1798,9 @@ def _shannon_entropy(s: str) -> float:
         raise ValueError("entropy needs text")
     if not s:
         return 0.0
-    counts: dict[str, int] = {}
-    for ch in s:
-        counts[ch] = counts.get(ch, 0) + 1
+    # Audit31 L5: Counter counts in C; insertion order
+    # matches the old loop, so the float is identical.
+    counts = Counter(s)
     n = len(s)
     return -sum((c / n) * math.log2(c / n) for c in counts.values())
 

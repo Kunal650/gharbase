@@ -280,12 +280,27 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # event of the kind must be ok AND inside its own
     # deadline.
     last_day = day_dates[-1] if day_dates else None
+    # Audit31 platform L3: the combined assembly (10/14
+    # used, help on 3/10 used days, restore/export/
+    # feedback all dated day 1) read "safal" -- demos and
+    # feedback predating the unaided-use period they are
+    # meant to demonstrate. A positive event counts only
+    # once at least 7 used days have accumulated (dated
+    # on/after the 7th used day); the 627 help-majority
+    # and grace rules above are unchanged, and a genuine
+    # late demo/feedback still reads safal.
+    used_dates_sorted = sorted(used_dates)
+    event_floor = used_dates_sorted[6] \
+        if len(used_dates_sorted) >= 7 else None
 
     def _latest_ok(kind):
         same = [e for e in done_events if e["kind"] == kind]
         if not same:
             return False
         latest = max(e["date"] for e in same)
+        if event_floor is None \
+                or date.fromisoformat(latest) < event_floor:
+            return False
         if kind != "feedback" and (
                 last_day is None
                 or date.fromisoformat(latest) > last_day):

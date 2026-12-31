@@ -7695,8 +7695,45 @@ _DATAREF_EXTERNAL_RE = re.compile(
     re.IGNORECASE)
 
 
-def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
-    """One attribute-carried OOXML shape (Audit19 data-L1).
+def _ooxml_attr_occurrences(tag_text: str, pattern=None,
+                            local: bool = True) -> tuple:
+    """Every quoted attribute occurrence in one tag as
+    (name, entity-decoded value) pairs, in document order
+    (Audit31 data-L1). Duplicate attributes are not
+    well-formed XML, but a lenient/first-wins consumer
+    (HTML parsing of an extracted SVG part) honours the
+    first occurrence, and xlink:href/href collide on the
+    local name, so the walks judge every occurrence
+    instead of a last-wins dict that hid a dangerous
+    first value behind a benign second one. ``local``
+    folds names to their local part (the SVG/content
+    walks); the relationships parse keeps the full name.
+    Unquoted/valueless attributes stay uncaptured, exactly
+    as the old dict parse (and the bulk grammar) read
+    them, so non-duplicate verdicts are unchanged."""
+    if pattern is None:
+        pattern = _OOXML_ATTR_RE
+    if local:
+        return tuple(
+            (key.rsplit(":", 1)[-1].casefold(),
+             _xml_unescape_value(value))
+            for key, value in pattern.findall(tag_text))
+    return tuple(
+        (key.casefold(), _xml_unescape_value(value))
+        for key, value in pattern.findall(tag_text))
+
+
+def _ooxml_attr_values(attrs, name: str) -> list:
+    """All values carried by ``name`` in an occurrence
+    tuple, in order (Audit31 data-L1)."""
+    return [value for key, value in attrs if key == name]
+
+
+def _ooxml_attr_shape_has_active(name: str, attrs) -> bool:
+    """One attribute-carried OOXML shape (Audit19 data-L1),
+    judged over every attribute occurrence (Audit31
+    data-L1): any single occurrence a lenient consumer
+    could honour refuses, in either duplicate order.
 
     * VML shape href / worksheet hyperlink location (and any
       href on these elements): an active scheme runs on click,
@@ -7713,29 +7750,35 @@ def _ooxml_attr_shape_has_active(name: str, attrs: dict) -> bool:
       open unless w:val is an explicit off spelling
       (false/0/off/no); a missing val defaults on in OOXML,
       and an unrecognised val refuses fail-closed."""
-    if not isinstance(name, str) or not isinstance(attrs, dict):
+    if not isinstance(name, str) \
+            or not isinstance(attrs, (tuple, list)) \
+            or any(not isinstance(pair, (tuple, list))
+                   or len(pair) != 2
+                   or not isinstance(pair[0], str)
+                   or not isinstance(pair[1], str)
+                   for pair in attrs):
         return True  # fail closed, as the other scan judges
     for attr in ("href", "location"):
-        value = attrs.get(attr)
-        if isinstance(value, str) and value \
-                and _active_url_scheme(value):
+        if any(value and _active_url_scheme(value)
+               for value in _ooxml_attr_values(attrs, attr)):
             return True
     if name == "frame":
-        return bool(attrs.get("src", "").strip()) \
-            if isinstance(attrs.get("src", ""), str) else True
+        return any(value.strip() for value
+                   in _ooxml_attr_values(attrs, "src"))
     if name == "dataref":
-        ref = attrs.get("ref", "")
-        return not isinstance(ref, str) or bool(
-            _DATAREF_EXTERNAL_RE.search(ref.strip()))
+        return any(_DATAREF_EXTERNAL_RE.search(value.strip())
+                   for value in _ooxml_attr_values(attrs, "ref"))
     if name == "webpublishitem":
-        dest = attrs.get("destinationfile", "")
-        return not isinstance(dest, str) or bool(dest.strip())
+        return any(value.strip() for value
+                   in _ooxml_attr_values(attrs,
+                                         "destinationfile"))
     if name == "updatefields":
-        val = attrs.get("val")
-        if val is None:
+        vals = _ooxml_attr_values(attrs, "val")
+        if not vals:
             return True
-        return not isinstance(val, str) or val.strip() \
-            .casefold() not in ("false", "0", "off", "no")
+        return any(val.strip().casefold()
+                   not in ("false", "0", "off", "no")
+                   for val in vals)
     return False
 
 
@@ -7995,15 +8038,17 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
                 return True
             pos = i + 1
             continue
-        attrs = {}
-        for key, value in _OOXML_ATTR_RE.findall(
-                text[match.end():i]):
-            attrs[key.rsplit(":", 1)[-1].casefold()] = \
-                _xml_unescape_value(value)
+        # Audit31 data-L1: every occurrence judged, not a
+        # last-wins dict (duplicate href/src/values and
+        # xlink:href/href collisions hid the first value).
+        # The bulk grammar above already judges each
+        # occurrence (a dangerous duplicate value is never
+        # bulk-shaped), so bulk and walk verdicts agree.
+        attrs = _ooxml_attr_occurrences(text[match.end():i])
         pos = i + 1
         if local == "foreignobject":
             return True  # embedded HTML inside the SVG
-        for attr_name, attr_value in attrs.items():
+        for attr_name, attr_value in attrs:
             if _OOXML_HANDLER_NAME_RE.match(attr_name):
                 return True
             if attr_name in ("href", "src") \
@@ -8015,11 +8060,12 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
                             for segment in attr_value.split(";")):
                 return True
         if local in ("image", "use", "feimage"):
-            target = _strip_url_controls(
-                attrs.get("href", "")).strip().casefold()
-            if target.startswith(
-                    ("http://", "https://", "//", "file:")):
-                return True
+            for href in _ooxml_attr_values(attrs, "href"):
+                target = _strip_url_controls(
+                    href).strip().casefold()
+                if target.startswith(
+                        ("http://", "https://", "//", "file:")):
+                    return True
         if tag_key is not None and len(judged_tags) < 8192:
             judged_tags[tag_key] = False
 
@@ -8214,10 +8260,8 @@ def _ooxml_dense_content_bulk_verdict(text: str, lowered):
                 return None  # tag crosses the window: walk
             pos = i + 1
             if name == "hyperlink":
-                attrs = {key.rsplit(":", 1)[-1].casefold():
-                         _xml_unescape_value(value)
-                         for key, value in _OOXML_ATTR_RE.findall(
-                             window[match.end():i])}
+                attrs = _ooxml_attr_occurrences(
+                    window[match.end():i])
                 if _ooxml_attr_shape_has_active(name, attrs):
                     return True
                 continue
@@ -8329,10 +8373,7 @@ def _ooxml_xml_has_active(text: str) -> bool:
             tag_text = text[match.end():i]
             attrs = attrs_cache.get(tag_text)
             if attrs is None:
-                attrs = {key.rsplit(":", 1)[-1].casefold():
-                         _xml_unescape_value(value)
-                         for key, value in
-                         _OOXML_ATTR_RE.findall(tag_text)}
+                attrs = _ooxml_attr_occurrences(tag_text)
                 if len(attrs_cache) < 8192:
                     attrs_cache[tag_text] = attrs
         pos = i + 1
@@ -8346,11 +8387,23 @@ def _ooxml_xml_has_active(text: str) -> bool:
                 return True
             continue
         if name == "fldsimple":
-            if _field_instruction_has_active(attrs.get("instr", "")):
+            if any(_field_instruction_has_active(instr)
+                   for instr in _ooxml_attr_values(attrs,
+                                                   "instr")):
                 return True
             continue
         if name == "fldchar":
-            kind = attrs.get("fldchartype", "").casefold()
+            kinds = {value.casefold() for value
+                     in _ooxml_attr_values(attrs,
+                                           "fldchartype")}
+            if len(kinds) > 1:
+                # Audit31 data-L1: duplicate fldCharType
+                # values disagree, so the field state a
+                # lenient consumer builds is ambiguous;
+                # applying both transitions could hide an
+                # instruction, so refuse fail-closed.
+                return True
+            kind = kinds.pop() if kinds else ""
             if kind == "begin":
                 field_stack.append(["", False])
             elif kind == "separate" and field_stack:
@@ -8546,26 +8599,34 @@ def _ooxml_parse_content_types(text: str):
         i = _tag_end(text, match.end(), limit)
         if i >= limit:
             return None
-        attrs = {key.rsplit(":", 1)[-1].casefold():
-                 _xml_unescape_value(value).strip()
-                 for key, value in _OOXML_ATTR_RE.findall(
-                     text[match.end():i])}
+        # Audit31 data-L1, same pattern: duplicate
+        # ContentType/Extension/PartName occurrences all
+        # declare, so a benign second value cannot hide an
+        # active first declaration from the type resolution.
+        attrs = _ooxml_attr_occurrences(text[match.end():i])
         pos = i + 1
-        content_type = attrs.get("contenttype", "")
-        if not content_type:
+        content_types = list(dict.fromkeys(
+            value.strip() for value
+            in _ooxml_attr_values(attrs, "contenttype")
+            if value.strip()))
+        if not content_types:
             continue
         if match.group(1).casefold() == "default":
-            extension = attrs.get("extension", "") \
-                .lstrip(".").casefold()
-            if extension:
-                defaults.setdefault(extension, []) \
-                    .append(content_type)
+            for extension in dict.fromkeys(
+                    value.strip().lstrip(".").casefold()
+                    for value in _ooxml_attr_values(
+                        attrs, "extension")):
+                if extension:
+                    defaults.setdefault(extension, []) \
+                        .extend(content_types)
         else:
-            part_name = attrs.get("partname", "")
-            if part_name:
-                overrides.setdefault(
-                    _ooxml_part_key(part_name), []) \
-                    .append(content_type)
+            for part_name in dict.fromkeys(
+                    value.strip() for value
+                    in _ooxml_attr_values(attrs, "partname")):
+                if part_name:
+                    overrides.setdefault(
+                        _ooxml_part_key(part_name), []) \
+                        .extend(content_types)
 
 
 def _ooxml_declared_types(name: str, defaults, overrides):
@@ -8623,12 +8684,23 @@ def _ooxml_parse_rels(text: str):
     for tag in _ooxml_rel_tags(text):
         if tag is None:
             return None
-        attrs = {key.casefold(): _xml_unescape_value(value)
-                 .strip()
-                 for key, value in _REL_ATTR_RE.findall(tag)}
-        rels.append((attrs.get("type", ""),
-                     attrs.get("target", ""),
-                     attrs.get("targetmode", "")))
+        # Audit31 data-L1, same pattern: every Type/
+        # Target/TargetMode occurrence is a reading a
+        # lenient consumer could honour, so the tag
+        # contributes each combination (deduplicated);
+        # non-duplicate tags yield exactly the old tuple.
+        attrs = _ooxml_attr_occurrences(
+            tag, pattern=_REL_ATTR_RE, local=False)
+        columns = []
+        for attr in ("type", "target", "targetmode"):
+            values = list(dict.fromkeys(
+                value.strip() for value
+                in _ooxml_attr_values(attrs, attr)))
+            columns.append(values or [""])
+        for rel_type in columns[0]:
+            for target in columns[1]:
+                for target_mode in columns[2]:
+                    rels.append((rel_type, target, target_mode))
     return rels
 
 
@@ -8877,13 +8949,10 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
         i = _ooxml_tag_end_fast(text, match.end(), limit)
         closed = i < limit
         tag_text = text[match.end():i if closed else limit]
-        attrs = {}
+        attrs = ()
         if name in ("fldsimple", "fldchar") \
                 or name in _OOXML_ATTR_SHAPE_TAGS:
-            attrs = {key.rsplit(":", 1)[-1].casefold():
-                     _xml_unescape_value(value)
-                     for key, value in _OOXML_ATTR_RE.findall(
-                         tag_text)}
+            attrs = _ooxml_attr_occurrences(tag_text)
         self_closing = tag_text.rstrip().endswith("/")
         pos = i + 1 if closed else match.end()
         if name in _OOXML_ATTR_SHAPE_TAGS:
@@ -8893,12 +8962,18 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
                 return True
             continue
         if name == "fldsimple":
-            if _field_instruction_has_active(
-                    attrs.get("instr", "")):
+            if any(_field_instruction_has_active(instr)
+                   for instr in _ooxml_attr_values(attrs,
+                                                   "instr")):
                 return True
             continue
         if name == "fldchar":
-            kind = attrs.get("fldchartype", "").casefold()
+            kinds = {value.casefold() for value
+                     in _ooxml_attr_values(attrs,
+                                           "fldchartype")}
+            if len(kinds) > 1:
+                return True  # ambiguous state, as the XML walk
+            kind = kinds.pop() if kinds else ""
             if kind == "begin":
                 field_stack.append(["", False])
             elif kind == "separate" and field_stack:
@@ -8965,18 +9040,25 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
                     match.start() + _MAX_REL_TAG_BYTES)
         i = _tag_end(text, match.end(), limit)
         segment = text[match.start():i if i < limit else limit]
-        attrs = {key.casefold(): _xml_unescape_value(value)
-                 .strip()
-                 for key, value in _REL_ATTR_RE.findall(segment)}
-        rel_type = attrs.get("type", "")
-        if _ooxml_rel_type_active(rel_type):
+        # Audit31 data-L1: every occurrence judged, as
+        # _ooxml_parse_rels reads the XML tier.
+        attrs = _ooxml_attr_occurrences(
+            segment, pattern=_REL_ATTR_RE, local=False)
+        rel_types = [value.strip() for value
+                     in _ooxml_attr_values(attrs, "type")]
+        if any(_ooxml_rel_type_active(rel_type)
+               for rel_type in rel_types):
             return True
-        if _active_url_scheme(attrs.get("target", "")):
+        if any(_active_url_scheme(value.strip()) for value
+               in _ooxml_attr_values(attrs, "target")):
             return True  # Audit17 data-L3, as the XML rels scan
-        if attrs.get("targetmode", "").casefold() \
-                == "external" and not any(
+        if any(value.strip().casefold() == "external"
+               for value in _ooxml_attr_values(
+                   attrs, "targetmode")) \
+                and any(not any(
                     rel_type.casefold().endswith(ok)
-                    for ok in _OOXML_EXTERNAL_OK):
+                    for ok in _OOXML_EXTERNAL_OK)
+                    for rel_type in rel_types or [""]):
             return True
         pos = i + 1 if i < limit else match.end()
 

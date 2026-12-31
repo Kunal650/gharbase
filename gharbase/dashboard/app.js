@@ -5567,6 +5567,13 @@ function clearPerUserState() {
   clearActOv();
   clearHealthOv();
   clearSetOv();
+  /* Audit31 auth L2 (Task 639): clearUsOv was the sole overview
+     clear missing here, so an admin->admin switch retained the
+     previous admin's people counts (incl. own-key posture) and
+     a stale in-flight success rendered under the new admin.
+     clearSchOv (Task 632) had the identical omission. */
+  clearUsOv();
+  clearSchOv();
   clearStOv();
   ["tables-list", "rows-head", "rows-body", "files-list",
    "backup-list", "keys-list", "key-scopes-chosen", "jobs-body",
@@ -8629,8 +8636,10 @@ function loadSetOv() {
      was swallowed as "source failed -> unknown" here too. A
      current-sequence session-death 401 clears identity and
      redirects; any other failure still renders unknown,
-     stale completions still drop. The per-table describe
-     catch below stays a secondary-fetch swallow. */
+     stale completions still drop. Audit31 auth L1 remainder
+     (Task 639): the per-table describe catch below does the
+     same on session death and stops the chain, instead of
+     swallowing up to 50 doomed describes. */
   function fail(e) {
     if (seq === state.setOvSeq && isSessionDead(e)) {
       handleErr(e, true); return;
@@ -8715,9 +8724,10 @@ function loadSetOv() {
     d.ownerOnly = 0; d.hiddenCols = 0;
     done();
     var chain = Promise.resolve();
+    var chainDead = false;
     names.slice(0, 50).forEach(function (name) {
       chain = chain.then(function () {
-        if (seq !== state.setOvSeq) return null;
+        if (chainDead || seq !== state.setOvSeq) return null;
         return api("GET", "/api/v1/tables/" + encodeURIComponent(name))
           .then(function (desc0) {
             if (seq !== state.setOvSeq) return;
@@ -8733,7 +8743,13 @@ function loadSetOv() {
               });
             }
             done();
-          }).catch(function () { /* unchecked count says so */ });
+          }).catch(function (e) {
+            if (seq !== state.setOvSeq) return; /* stale: drop */
+            if (isSessionDead(e)) {
+              chainDead = true; handleErr(e, true); return;
+            }
+            /* unchecked count says so */
+          });
       });
     });
     return chain;

@@ -412,6 +412,11 @@ class GharBaseClientTest < Minitest::Test
      "https://x.pinggy.link", "https://x.cfargotunnel.com", "https://metadata.server",
      "https://metadata.google.com", "https://instance-data", "https://127.0.0.1.app.sslip.io",
      "https://127-0-0-1-app.sslip.io", "https://2130706433.app.sslip.io", "https://0x7f000001.app.sslip.io",
+     # Audit31 L2/L6: service/DDNS/metadata + Hanifi Rohingya.
+     "https://x.wpad", "https://x.kerberos", "https://x.homeassistant", "https://x.signal",
+     "https://x.fidonet", "https://x.systat2", "https://x.cloudflareaccess.com", "https://x.ts.net",
+     "https://x.dyndns-home.com", "https://x.servehttp.com", "https://metadata.azure.com",
+     "https://imds.azure.com", "https://instance-metadata", "https://\u{10d00}\u00fc.example.com",
      "https://example.com\\evil.example"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)

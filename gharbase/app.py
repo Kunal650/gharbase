@@ -4626,6 +4626,27 @@ def _make_handler(app: GharBaseApp):
                                     "Conditional header "
                                     f"{_name} is route par "
                                     "nahi chalta.")
+                    # Fuzz round 46 (Task 640): preference /
+                    # idempotency / range / alternate-credential
+                    # headers were silently ignored too --
+                    # Prefer: tx=rollback still landed the row,
+                    # the same Idempotency-Key inserted twice,
+                    # Range got a full 200, and a junk X-Api-Key
+                    # beside a valid session still wrote (only
+                    # Authorization: Bearer is honoured). Refuse
+                    # the shapes instead of ignoring them.
+                    for _name in ("Prefer", "Range",
+                                  "X-Api-Key", "Api-Key",
+                                  "X-Auth-Token"):
+                        if self.headers.get_all(_name):
+                            raise _err(
+                                400, "bad_request",
+                                f"{_name} header nahi chalta.")
+                    if mutating and self.headers.get_all(
+                            "Idempotency-Key"):
+                        raise _err(
+                            400, "bad_request",
+                            "Idempotency-Key header nahi chalta.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

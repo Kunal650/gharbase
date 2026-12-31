@@ -111,6 +111,23 @@ _MAX_SCHEDULED_COUNT = 100
 _MAX_BACKUP_SIZE_BYTES = 10 * 1024 ** 3
 _MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 8,
                                  "weekly": 24 * 15}
+# Audit31 platform L4: the combined inconsistency
+# (users total=1,000,000 beside active=1/admins=1/
+# new=1, backup age 7d under a daily schedule with
+# recent_failures maxed at 5) validated. Cross-checks:
+# a dukaan/school install's user total cannot exceed
+# 100x its active users (plus a small-install floor;
+# active is the is_active flag, not logins, so a
+# 99.9999%-deactivated roster is planted, while
+# new==active and 199 empty tables stay plausible),
+# and when recent failures are maxed the last backup
+# is at most one cadence period per recorded failure
+# plus one period old (daily + failures=5 -> <=6d;
+# age 8d with failures=0 stays valid per Audit30).
+# build_report normalises the same edges (producer
+# caps below) so its own report always round-trips.
+_MAX_USERS_PER_ACTIVE = 100
+_USERS_TOTAL_FLOOR = 100
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -289,10 +306,16 @@ def _user_aggregates(conn, period_start_epoch: float) -> dict:
     if row is None:
         return out
     total = _aggregate_int(row["total"])
+    # Audit31 L4: producer cap matching validate_report
+    # (total <= 100x active + floor); a poisoned roster
+    # reads bounded, never an unvalidatable report.
+    _active = min(_aggregate_int(row["active"]), total)
+    total = min(total, _active * _MAX_USERS_PER_ACTIVE
+                + _USERS_TOTAL_FLOOR)
     out = {"total": total,
            # SUM(is_active) over poisoned values (inf, 5, -3)
            # bounds to [0, total] instead of crashing/lying.
-           "active": min(_aggregate_int(row["active"]), total),
+           "active": min(_active, total),
            "admins": min(_aggregate_int(row["admins"]), total),
            # Audit29 L5: new cannot exceed active in a
            # validated report; cap at the producer.
@@ -483,7 +506,15 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
                 in _MAX_ENABLED_BACKUP_AGE_HOURS
                 and last_backup_age_hours
                 > _MAX_ENABLED_BACKUP_AGE_HOURS[
-                    backup_status["cadence"]])):
+                    backup_status["cadence"]])
+            # Audit31 L4: maxed recent failures tighten
+            # the age bound (see constants note).
+            or (backup_status.get("enabled")
+                and backup_status.get("cadence") in CADENCES
+                and recent_failures >= _MAX_RECENT_FAILURES
+                and last_backup_age_hours
+                > PERIOD_HOURS[backup_status["cadence"]]
+                * (recent_failures + 1))):
         last_backup_age_hours = None
     if last_backup_size is not None \
             and last_backup_size > _MAX_BACKUP_SIZE_BYTES:
@@ -1202,6 +1233,11 @@ def validate_report(data) -> dict | None:
             return None
         if users["new_in_period"] > users["active"]:
             return None
+        # Audit31 L4: users total vs active plausibility
+        # (1,000,000 total beside 1 active is planted).
+        if users["total"] > users["active"] \
+                * _MAX_USERS_PER_ACTIVE + _USERS_TOTAL_FLOOR:
+            return None
         if scheduled > _MAX_SCHEDULED_COUNT:
             return None
         if size is not None and size > _MAX_BACKUP_SIZE_BYTES:
@@ -1217,6 +1253,15 @@ def validate_report(data) -> dict | None:
                     in _MAX_ENABLED_BACKUP_AGE_HOURS \
                     and age > _MAX_ENABLED_BACKUP_AGE_HOURS[
                         schedule_cadence]:
+                return None
+            # Audit31 L4: maxed recent failures tighten
+            # the age bound (daily + failures=5 + age 7d
+            # is planted; failures=0 age 8d stays valid).
+            if schedule_enabled \
+                    and schedule_cadence in CADENCES \
+                    and failures >= _MAX_RECENT_FAILURES \
+                    and age > PERIOD_HOURS[schedule_cadence] \
+                    * (failures + 1):
                 return None
         report = {
             "kind": "summary",
