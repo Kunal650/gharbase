@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **410 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **412 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -635,7 +635,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 618 | QA engineer | Clean-clone v100 (UNCOUNTED) | wave104/task618-clean-clone/ | DONE-UNCOUNTED (v99, slow cases reproduced) | 2026-12-31 |
 | 619 | Security engineer | Security audit 30 | wave104/task619-audit30/ | PASS (Audit30 0C/0H/3M/7L) | 2026-12-31 |
 | 620 | Product engineer | User milestone: settings overview 2 | wave104/task620-settings2/ | PASS (settings overview) | 2026-12-31 |
-| 621 | Merge engineer | Merge v101 (UNCOUNTED) | wave105/task621-merge-v101/ | RUNNING | 2026-12-31 |
-| 622 | QA engineer | Clean-clone v101 (UNCOUNTED) | wave105/task622-clean-clone/ | RUNNING | 2026-12-31 |
-| 623 | Security engineer | Audit30 Mediums fix | wave105/task623-fix/ | RUNNING | 2026-12-31 |
-| 624 | Product engineer | User milestone: users overview 2 | wave105/task624-users2/ | RUNNING | 2026-12-31 |
+| 621 | Merge engineer | Merge v101 (UNCOUNTED) | wave105/task621-merge-v101/ | DONE-UNCOUNTED (canonical v101 board 410) | 2026-12-31 |
+| 622 | QA engineer | Clean-clone v101 (UNCOUNTED) | wave105/task622-clean-clone/ | DONE-UNCOUNTED (v100, timing isolated green) | 2026-12-31 |
+| 623 | Security engineer | Audit30 Mediums fix | wave105/task623-fix/ | PASS (Audit30 Mediums 3/3) | 2026-12-31 |
+| 624 | Product engineer | User milestone: users overview 2 | wave105/task624-users2/ | PASS (users overview) | 2026-12-31 |
+| 625 | Merge engineer | Merge v102 (UNCOUNTED) | wave106/task625-merge-v102/ | RUNNING | 2026-12-31 |
+| 626 | QA engineer | Clean-clone v102 (UNCOUNTED) | wave106/task626-clean-clone/ | RUNNING | 2026-12-31 |
+| 627 | Security engineer | Audit30 Lows fix | wave106/task627-lows/ | RUNNING | 2026-12-31 |
+| 628 | QA engineer | Fuzzing round 45 (reachable only) | wave106/task628-fuzz45/ | RUNNING | 2026-12-31 |

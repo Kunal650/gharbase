@@ -22,6 +22,40 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 104 — Security-settings overview (Task 620, 2026-12-31)
+
+### Added
+- Hindi "सुरक्षा-सेटिंग का हाल" (`#/settings-overview`,
+  admin-only, counts-only) over existing aggregates: admin
+  health detail (bind/trusted-proxy/setup), admin users list
+  (active/admin/member counts), table list + describe first 50
+  (public/member read, public write, owner-only, hidden
+  columns), webhooks list (on/total, all-tables/fields scope),
+  backup aggregate (schedule, encryption, plain/encrypted
+  counts) and report schedule. Payloads are reduced to counts
+  on load — names, emails, addresses and row data are never
+  stored or rendered. Plain-language warnings (setup pending,
+  public bind, one/no active admin, public-write tables,
+  schedules off, plain-only backups, all-tables webhooks,
+  partial table check); missing data says unknown, never
+  invented. Trilingual, textContent-only. Non-admins get an
+  honest note and no fetch; state/DOM clear on
+  logout/session-death/user-switch/non-admin, sequence guard
+  drops pre-logout responses. Zero backend changes.
+
+## Wave 104 — Audit30 recorded (Task 619, 2026-12-31)
+
+### Security
+- Audit30 (`docs/audits/AUDIT30.md`): 0 Critical / 0 High /
+  3 Medium / 7 Low, findings open. Mediums: PDF simple-dict
+  caps one past re-arm exact walk (33 sibling nested dicts/
+  strings, depth-7, paren-5, 129-digit objnum — cap widening
+  only moves the cliff, span-bounded proof owed); OOXML
+  ordinary href spellings (query-amp/https/paren/brackets/
+  space/unquoted/colon/entity) slow; next leak shapes across
+  audit/scanner/board/jobs with live jobs storing next payloads
+  verbatim. Fix in Wave 105 Task 623; Lows open.
+
 ## Wave 103 — Fuzzing round 44 (Task 616, 2026-12-31)
 
 ### Fixed
