@@ -22,6 +22,85 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 105 — People overview milestone (Task 624, 2026-12-31)
+
+### Added
+
+- Hindi people overview (`#/users-overview`, admin-only,
+  counts-only) over the existing admin users list + own API keys
+  + latest-50 audit events + latest report user totals:
+  account-age buckets (30/31-90/90+ days), inactive split by
+  role, API-key posture (live/revoked/never-expire/admin-scope/
+  never-used), recent login/user activity counts and plain-
+  language warnings. Distinct from Task 560 `#/users` totals.
+  Payloads are reduced to counts at load; names/emails/actors
+  are never stored or rendered; a failed source reads unknown
+  and a 401 session death is handed to the error handler, never
+  swallowed. Zero backend changes.
+
+## Wave 105 — Audit30 Data Mediums fix (Task 623, 2026-12-31)
+
+### Security
+
+- Audit30 Data M1/M2 fixed in branch: the PDF
+  simple-dict proof is span-bounded instead of
+  cap-bounded (grammar atom counts unbounded, numbers
+  to the int() conversion limit, and a one-pass
+  segment proof whose spans are the exact walk's
+  spans for arbitrary dict/paren nesting and malformed
+  /Next arrays), so 33 sibling nested dicts/strings,
+  depth-7 nesting, paren-5 strings and 129-digit
+  object numbers no longer re-arm the per-object walk
+  at ~30-45 s per zip4 store/extract. The OOXML bulk
+  link grammar is judgement-shaped instead of
+  charset-shaped (query-amp/entity-amp, https, paren,
+  bracket, space, unquoted and colon-in-path hrefs
+  are bulk where the decoded value provably cannot
+  fire the dangerous-scheme or image/use external
+  judgement; animate values judge segment by segment;
+  a benign inner name='value' shape after an inner
+  quote is bulk), so ordinary href spellings no
+  longer pay the per-tag walk, while handler
+  smuggling (title="x' onload = 'evil"), entity/tab-
+  split schemes and external image/use targets still
+  refuse exactly as the walks judge them.
+
+## Wave 105 — Audit30 Platform Medium M1 fix (Task 623, 2026-12-31)
+
+### Security
+
+- Audit30 Platform M1 fixed in branch: next leak shapes
+  across audit redaction, scanner, board and jobs are
+  refused/redacted — biometric/health/Indian-ID/lightning/
+  sensitive names (voiceprint, gait_pattern, pregnancy_test,
+  suicide_risk, donor_id, csc_id, descriptor, cosigner,
+  lnurl, bolt11, preimage, channel_id, gotra, patient_id,
+  exchange_api, kyc_document, history/menstrual names,
+  pronouns, deadname, children_names, eps/gratuity/pension,
+  branch_code, customer_id, joint_holder, household/census/
+  beneficiary/student ids, cgpa/sgpa, toll/parking tags and
+  the board/jobs tail), dash-variant/ZWSP/BOM/middle-dot/
+  repeated-symbol and bracketed/quoted-holder separators,
+  is-dash and ^~/` phrasings, XML element form, /claim/-
+  class URL paths, query/header/CLI next sets, next command
+  forms (psql, Redis ACL, mongo changeUserPassword,
+  chpasswd, net user, dscl, security add-generic-password,
+  keytool, vercel herestring, npm _authToken, consul,
+  etcdctl, terraform login, cmdkey, ipmitool), distinct
+  provider prefixes (SG./AKIA/ASIA/lsv2_/secret-token-/AC/
+  shpat_/shpss_/xkeysib-/ghp_/CFPAT-) and next i18n
+  password names. Probe re-measured on v100 then after the
+  fix: names 92 all-leak -> 6 deliberate workplace labels
+  (school/college/employer/job_title/designation/
+  department; reporting_manager audit/board/jobs only),
+  separators 16 -> 0, phrasings 4 -> 0, paths 48 -> 0,
+  query 10 -> 0, headers 5 -> 0, CLI 28 -> 0, commands
+  13 -> 0, i18n 152 -> 0, provider distinct all-leak ->
+  0 (29 invented/generic prefixes remain deliberate
+  exclusions); live jobs 12/12 payloads refused, result
+  redacted, scheduler 2/2 refused. One shared shape table,
+  mirrored across the four surfaces. No check weakened.
+
 ## Wave 104 — Security-settings overview (Task 620, 2026-12-31)
 
 ### Added

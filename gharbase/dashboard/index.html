@@ -54,6 +54,7 @@
   <a href="#/activity-overview" data-nav="activity-overview" data-i18n="nav_actov" hidden>गतिविधि का हाल</a>
   <a href="#/health-overview" data-nav="health-overview" data-i18n="nav_healthov" hidden>सेहत का हाल</a>
   <a href="#/settings-overview" data-nav="settings-overview" data-i18n="nav_setov" hidden>सुरक्षा-सेटिंग का हाल</a>
+  <a href="#/users-overview" data-nav="users-overview" data-i18n="nav_usov" hidden>लोगों का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1053,6 +1054,28 @@
         <a class="btn ghost" href="#/settings" data-i18n="setov_open_settings">सेटिंग्स का हाल खोलो</a>
         <a class="btn ghost" href="#/account" data-i18n="setov_open_account">सुरक्षा (Account) खोलो</a>
         <button type="button" id="setov-refresh-btn" class="btn ghost" data-i18n="setov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- People overview (Task 624, admin, counts-only): account-age
+       buckets, inactive split by role, own API-key posture, recent
+       login/user activity and latest report user totals, from the
+       existing admin users list + api-keys + audit + reports
+       aggregates. Names/emails/actors are never rendered. Distinct
+       from Task 560 #/users totals. Non-admins: honest note, no
+       fetch. -->
+  <section id="view-users-overview" class="view" aria-labelledby="usov-title" hidden>
+    <h2 id="usov-title" tabindex="-1" data-i18n="usov_title">लोगों का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="usov_note">एक नज़र में लोग और उनके account की हालत: कितने admin/member चालू या बंद हैं, account कितने पुराने हैं, तुम्हारी API keys, और हाल की login/user गतिविधि। सिर्फ़ गिनती दिखती है — किसी का नाम या email नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="usov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="usov-main" hidden>
+      <p class="note" id="usov-verdict" aria-live="polite"></p>
+      <ul id="usov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/users" data-i18n="usov_open_users">Users का हाल खोलो</a>
+        <a class="btn ghost" href="#/account" data-i18n="usov_open_account">सुरक्षा (Account) page खोलो</a>
+        <button type="button" id="usov-refresh-btn" class="btn ghost" data-i18n="usov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

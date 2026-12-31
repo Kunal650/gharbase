@@ -3161,6 +3161,41 @@ _PDF_SEP_RUN_RE = re.compile(_PDF_SEP_STAR)
 #   that shape (comments inside the array included).
 #   An array carrying a string, nested array or inline
 #   dict is not well-formed and takes the exact walk.
+# Audit30 data-M1: one past every Audit29 cap re-armed
+# the exact walk again (zip4 x 20,000 /Next objects,
+# 0.409 s control: 33 sibling nested dicts 45.010 s
+# store / 35.919 s extract, 33 strings 29.997 s, depth-7
+# nesting 6.617 s, paren-5 strings 5.007 s, 129-digit
+# object numbers 10.875 s), and the capped grammar was
+# itself ~8-13x control at the atom cap. Widening the
+# caps again would only move the cliff, so the proof
+# is span-bounded instead:
+# * The grammar's atom counts are unbounded (possessive
+#   first-byte-deterministic tokens: flat run, literal
+#   string, hex string, nested dict, stray > or )), so
+#   sibling counts of any size match in one C pass; the
+#   count proof's body-length guard (now owed whenever
+#   a special token or an overlong flat run could carry
+#   a body past the span cap) still keeps a simple dict
+#   inside the span cap. Grammar nesting depth (six
+#   dict levels, four paren levels) is now only a fast
+#   path, not a cliff: deeper bodies take the segment
+#   proof below.
+# * Numbers widen to the int() conversion limit
+#   everywhere the bulk patterns capture them; longer
+#   numbers take the exact walk exactly as before.
+# * The segment proof (_pdf_segment_proof) judges a
+#   prefix the grammar cannot match -- arbitrary dict
+#   nesting, paren nesting, hex strings, malformed
+#   /Next arrays -- in one token pass: headers at depth
+#   zero, balanced spans inside the span cap, every obj
+#   token accounted for. Its spans are the exact
+#   walk's spans, so the deferred batch it produces
+#   answers materialisation/targeted queries from the
+#   recorded segment positions with the exact span
+#   helpers. A prefix it cannot prove (fake header in
+#   a string/body, overlong span, truncated tail past
+#   the remainder bound) takes the original walk.
 _PDF_SIMPLE_SEP_TOKEN = (
     rb"(?:[ \t\n\r\f\v]{1,64}"
     rb"|%[^\r\n]{0,61}(?:\r\n|[\r\n]))")
@@ -3179,60 +3214,108 @@ _PDF_SIMPLE_SEP_PLUS = (
     rb"|%[^\r\n]{0,4093}(?:\r\n|[\r\n])){1,64}+")
 def _pdf_simple_string() -> bytes:
     """Literal string with balanced nested parens, four
-    levels deep (Audit29 data-M1): each level's atoms are
+    levels deep (Audit29 data-M1; Audit30 data-M1 made
+    the atom counts unbounded): each level's atoms are
     first-byte deterministic (escape, plain run, nested
-    string) and possessive, so matching stays linear."""
-    string = rb"\((?:\\.|[^()\\]{1,1024}+){0,4096}+\)"
+    string) and possessive, so matching stays linear.
+    Deeper paren nesting takes the segment proof."""
+    string = rb"\((?:\\[\s\S]|[^()\\]++)*+\)"
     for _level in range(3):
-        string = (rb"\((?:\\.|[^()\\]{1,1024}+|" + string
-                  + rb"){0,4096}+\)")
+        string = (rb"\((?:\\[\s\S]|[^()\\]++|" + string
+                  + rb")*+\)")
     return string
 
 
 _PDF_SIMPLE_STRING = _pdf_simple_string()
-_PDF_SIMPLE_HEXSTR = rb"<[0-9A-Fa-f \t\n\r\f\v]{0,16380}+>"
-_PDF_SIMPLE_FLAT_ATOM = rb"[^<>()]{1,1024}+"
+# Depth-1 string / flat nested dict fast atoms: the
+# dense sibling shapes match these in one run instead
+# of paying the deep grammar's alternation per sibling
+# (Audit30 data-M1; the deep patterns remain the
+# fallback alternative for nested shapes).
+_PDF_SIMPLE_STRING1 = rb"\((?:\\[\s\S]|[^()\\]++)*+\)"
+_PDF_SIMPLE_FLATDICT = rb"<<[^<>()]*+>>"
+_PDF_SIMPLE_HEXSTR = rb"<(?![<])[0-9A-Fa-f \t\n\r\f\v]*+>"
+_PDF_SIMPLE_FLAT_ATOM = rb"[^<>()]++"
+# Stray single > or ) inside a body is ordinary flat
+# text to the exact span walk; as tokens they keep the
+# body grammar exact without a flat run crossing them.
+_PDF_SIMPLE_STRAY = rb"(?:>(?!>)|\))"
 
 
 def _pdf_simple_dict() -> bytes:
-    """Nested dict, six levels deep (Audit29 data-M1):
-    each level's atoms are a flat run, a string, a hex
-    string or the next level down, first-byte
-    deterministic and possessive throughout."""
+    """Nested dict, six levels deep (Audit29 data-M1;
+    Audit30 data-M1 made the atom counts unbounded):
+    each level's atoms are a flat run, a flat nested
+    dict, a string, a hex string, a stray > or ), or
+    the next level down, first-byte deterministic and
+    possessive throughout. Deeper nesting takes the
+    segment proof."""
     atom = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
+            + rb"|" + _PDF_SIMPLE_FLATDICT
+            + rb"|" + _PDF_SIMPLE_STRING1
+            + rb"|" + _PDF_SIMPLE_HEXSTR
             + rb"|" + _PDF_SIMPLE_STRING
-            + rb"|" + _PDF_SIMPLE_HEXSTR + rb")")
-    dict_pattern = rb"<<" + atom + rb"{0,32}+>>"
+            + rb"|" + _PDF_SIMPLE_STRAY + rb")")
+    dict_pattern = rb"<<" + atom + rb"*+>>"
     for _level in range(5):
         atom = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
-                + rb"|" + _PDF_SIMPLE_STRING
+                + rb"|" + _PDF_SIMPLE_FLATDICT
+                + rb"|" + _PDF_SIMPLE_STRING1
                 + rb"|" + _PDF_SIMPLE_HEXSTR
-                + rb"|" + dict_pattern + rb")")
-        dict_pattern = rb"<<" + atom + rb"{0,32}+>>"
+                + rb"|" + dict_pattern
+                + rb"|" + _PDF_SIMPLE_STRING
+                + rb"|" + _PDF_SIMPLE_STRAY + rb")")
+        dict_pattern = rb"<<" + atom + rb"*+>>"
     return dict_pattern
 
 
-_PDF_SIMPLE_SPECIAL = (rb"(?:" + _PDF_SIMPLE_STRING
-                       + rb"|" + _PDF_SIMPLE_HEXSTR
-                       + rb"|" + _pdf_simple_dict() + rb")")
-_PDF_SIMPLE_ATOM0 = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
-                     + rb"|" + _PDF_SIMPLE_SPECIAL + rb")")
+_PDF_SIMPLE_ATOM = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
+                    + rb"|" + _PDF_SIMPLE_FLATDICT
+                    + rb"|" + _PDF_SIMPLE_STRING1
+                    + rb"|" + _PDF_SIMPLE_HEXSTR
+                    + rb"|" + _pdf_simple_dict()
+                    + rb"|" + _PDF_SIMPLE_STRING
+                    + rb"|" + _PDF_SIMPLE_STRAY + rb")")
+# Flat-only body first: the dense control shape matches
+# in one run without paying the token alternation; a
+# body with a special token falls to the token run,
+# which rescans only the flat prefix the first
+# alternative consumed.
 _PDF_SIMPLE_BODY = (
-    rb"(?:[^<>()]{0,16380}+"
-    rb"|[^<>()]{0,4096}+<<[^<>()]{0,4096}+>>"
-    rb"[^<>()]{0,4096}+"
-    rb"|[^<>()]{0,16380}+" + _PDF_SIMPLE_SPECIAL
-    + _PDF_SIMPLE_ATOM0 + rb"{0,63}+)")
+    rb"(?:[^<>()]*+|" + _PDF_SIMPLE_ATOM + rb"*+)")
+# Audit30 data-M1: bulk numbers up to the int()
+# conversion limit (4300 digits by default); a longer
+# number takes the exact walk, whose int() conversion
+# behaves exactly as before.
+_PDF_BULK_DIGITS = rb"\d{1,4300}+"
 _PDF_SIMPLE_HEAD = (
-    rb"(?:^|[^\d])(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
-    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
+    rb"(?:^|[^\d])(" + _PDF_BULK_DIGITS + rb")"
+    + _PDF_SIMPLE_SEP_PLUS
+    + rb"(" + _PDF_BULK_DIGITS + rb")"
+    + _PDF_SIMPLE_SEP_PLUS
     + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR + rb"<<")
 _PDF_SIMPLE_OBJ_RE = re.compile(
     _PDF_SIMPLE_HEAD + rb"(" + _PDF_SIMPLE_BODY + rb")>>")
+# Audit30 data-M1 segment proof (see
+# _pdf_segment_proof) merges two scans: object headers
+# and structural runs (<<, >>, (, ) runs collapse the
+# dense nesting shapes; single < opens a hex string,
+# single > / stray ) are flat text, escapes matter
+# inside a string). Flat text between tokens is
+# skipped by the searches themselves.
+_PDF_SEGMENT_HEADER_RE = re.compile(
+    rb"(?<![0-9])(" + _PDF_BULK_DIGITS + rb")"
+    + _PDF_SIMPLE_SEP_PLUS
+    + rb"(" + _PDF_BULK_DIGITS + rb")"
+    + _PDF_SIMPLE_SEP_PLUS
+    + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR
+    + rb"<<")
+_PDF_SEGMENT_STRUCT_RE = re.compile(
+    rb"(?:<<)++|(?:>>)++|\(++|\)++|<|>|\\[()\\]")
 
 
 def _pdf_next_ref_fragment(sep_plus: bytes) -> bytes:
-    return (rb"\d{1,128}" + sep_plus + rb"\d{1,128}"
+    return (_PDF_BULK_DIGITS + sep_plus + _PDF_BULK_DIGITS
             + sep_plus + rb"R(?![A-Za-z0-9])")
 
 
@@ -3318,7 +3401,7 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
     if want_next:
         pattern += (
             rb"(?=[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
-            + rb"(?:(\d{1,128})" + sep_plus + rb"(\d{1,128})"
+            + rb"(?:(" + _PDF_BULK_DIGITS + rb")" + sep_plus + rb"(" + _PDF_BULK_DIGITS + rb")"
             + sep_plus + rb"R(?![A-Za-z0-9])|"
             + _pdf_next_array_fragment(
                 sep_star, sep_plus, capture=True)
@@ -3337,8 +3420,8 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
 _PDF_OPENACTION_BULK_REF_RE = re.compile(
     rb"/OpenAction(?![A-Za-z0-9])"
     + _PDF_SIMPLE_SEP_TOKEN + rb"{0,16}+"
-    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
-    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
+    + rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_TOKEN + rb"{1,4}+"
     + rb"R(?![A-Za-z0-9])")
 _PDF_OPENACTION_BULK_DICT_RES = {
     (sep_is_sep, want_next, want_uri):
@@ -3902,6 +3985,190 @@ def _pdf_next_refs(span: bytes) -> set:
     return refs
 
 
+def _pdf_segment_proof(prefix: bytes):
+    """Span-bounded bulk proof for a prefix the simple
+    grammar cannot match (Audit30 data-M1): arbitrary
+    dict/paren nesting, hex strings and malformed /Next
+    arrays, judged in one token pass instead of the
+    per-object exact walk.
+
+    Returns (proved, segments, remainder_start) or
+    None. ``proved`` is the prefix slice the proof
+    covers, ``segments`` its (key, dict_start, span_end)
+    object dicts in order, and ``remainder_start`` the
+    offset in ``prefix`` where exact judging resumes
+    (a truncated tail object, a fake header inside a
+    string/body, an overlong span -- the proved region
+    ends at the last clean point before it, and the
+    remainder is bounded so the exact walk over it
+    stays cheap; a longer remainder fails the proof).
+
+    The token state machine mirrors _pdf_dict_span
+    exactly: literal strings nest with backslash
+    escapes, a single < opens a hex string to the next
+    >, << and >> nest dicts, comments are flat text.
+    A header token is only a segment start at depth
+    zero outside any string/hex string, so each
+    segment's span is the exact walk's span for that
+    object, spans are sequential and non-overlapping
+    (their lengths sum to at most the proved region,
+    so the span budget cannot fire), every span is
+    inside the span cap and every header gap inside
+    the gap cap (the separator tiers), and the obj
+    token count proves no further header hides in a
+    string, hex string or flat nested dict the token
+    scan consumed whole. Stray dicts/strings between
+    objects are tracked for balance but assign no
+    markers, exactly as the exact walk assigns none.
+    """
+    segments: list = []
+    depth = 0
+    nest = 0
+    in_hex = False
+    seg_key = None
+    seg_dict_start = 0
+    header_dict_at = -1
+    clean = 0
+    stopped = False
+    headers = _PDF_SEGMENT_HEADER_RE.finditer(prefix)
+    header = next(headers, None)
+    for match in _PDF_SEGMENT_STRUCT_RE.finditer(prefix):
+        start = match.start()
+        while header is not None and header.start() < start:
+            # A header is a segment start only at depth
+            # zero outside any string/hex string; one
+            # inside a body/string/hex string truncates
+            # the proof at the last clean point and the
+            # exact walk judges the remainder.
+            if nest or in_hex or depth:
+                stopped = True
+                break
+            seg_key = (int(header.group(1)),
+                       int(header.group(2)))
+            seg_dict_start = header.end() - 2
+            header_dict_at = seg_dict_start
+            depth = 1
+            header = next(headers, None)
+        if stopped:
+            break
+        token = match.group()
+        first = token[0]
+        if nest:
+            if first == 40:  # ( run
+                nest += len(token)
+            elif first == 41:  # ) run
+                nest -= len(token)
+                if nest <= 0:
+                    nest = 0
+                    if not depth:
+                        clean = match.end()
+            continue
+        if in_hex:
+            if first == 62:  # > ends the hex string
+                in_hex = False
+                pairs = (len(token) - 1) // 2
+                if depth and pairs >= depth:
+                    if seg_key is not None:
+                        span_end = start + 1 + 2 * depth
+                        if span_end - seg_dict_start \
+                                > _PDF_DICT_SPAN_CAP:
+                            stopped = True
+                            break
+                        segments.append(
+                            (seg_key, seg_dict_start,
+                             span_end))
+                        seg_key = None
+                    depth = 0
+                    clean = match.end()
+                elif depth:
+                    depth -= pairs
+                else:
+                    clean = match.end()
+            continue
+        if first == 40:  # ( run opens a string
+            nest = len(token)
+        elif first == 92:  # escape \(, \) or \\
+            if token[1] == 40:
+                # Outside a string the backslash is flat
+                # text and the paren opens a string.
+                nest = 1
+            elif not depth:
+                clean = match.end()
+        elif first == 60:  # < or << run
+            if len(token) == 1:
+                in_hex = True
+            else:
+                pairs = len(token) // 2
+                if start == header_dict_at:
+                    # The header already counted its
+                    # own dict opener.
+                    pairs -= 1
+                    header_dict_at = -1
+                depth += pairs
+        elif first == 62:  # > or >> run
+            pairs = len(token) // 2
+            if depth and pairs >= depth:
+                if seg_key is not None:
+                    span_end = start + 2 * depth
+                    if span_end - seg_dict_start \
+                            > _PDF_DICT_SPAN_CAP:
+                        stopped = True
+                        break
+                    segments.append(
+                        (seg_key, seg_dict_start, span_end))
+                    seg_key = None
+                depth = 0
+                clean = match.end()
+            elif depth:
+                depth -= pairs
+            else:
+                clean = match.end()
+        elif not depth:  # stray ) run between objects
+            clean = match.end()
+    if stopped or depth or nest or in_hex \
+            or seg_key is not None:
+        remainder = clean
+    else:
+        remainder = len(prefix)
+    if len(segments) < 32 or not remainder \
+            or len(prefix) - remainder > 32768:
+        return None
+    proved = prefix[:remainder]
+    if len(segments) != proved.count(b"obj") \
+            - proved.count(b"endobj"):
+        return None
+    return proved, segments, remainder
+
+
+def _pdf_segment_outcomes(proved: bytes, segments):
+    """{key: (is_uri, edges)} for segment-proof spans,
+    judged by the exact span helpers (Audit30 data-M1):
+    a malformed /Next array or escaped name in a span
+    therefore contributes exactly the edges the exact
+    walk would collect from it."""
+    outcomes: dict = {}
+    index: dict = {}
+    for key, start, end in segments:
+        span = proved[start:end]
+        outcome = outcomes.get(span)
+        if outcome is None:
+            outcome = (
+                _pdf_span_has_uri_action(span)
+                if b"/URI" in span or b"/Named" in span
+                or b"#" in span else False,
+                frozenset(_pdf_next_refs(span))
+                if b"/Next" in span or b"#" in span
+                else frozenset())
+            outcomes[span] = outcome
+        previous = index.get(key)
+        if previous is None:
+            index[key] = outcome
+        else:
+            index[key] = (previous[0] or outcome[0],
+                          previous[1] | outcome[1])
+    return index
+
+
 _PDF_OPENACTION_NAME_RE = re.compile(
     rb"/OpenAction(?![A-Za-z0-9])")
 _PDF_OPENACTION_NAME_ESCAPED_RE = re.compile(
@@ -4182,14 +4449,26 @@ def _pdf_window_openaction(window: bytes,
             if cut >= 0:
                 split = cut + len(b"endobj\n")
             else:
-                cut = window.rfind(b"\n", 0, split - 512)
+                # Audit30 data-M1: objects separated by a
+                # bare endobj (no newline) split at the
+                # same boundary; a split through a dict
+                # still breaks the proofs and falls back.
+                cut = window.rfind(b"endobj", 0, split - 512)
                 if cut >= 0:
-                    split = cut + 1
+                    split = cut + len(b"endobj")
+                else:
+                    cut = window.rfind(b"\n", 0, split - 512)
+                    if cut >= 0:
+                        split = cut + 1
         head_end = 0
         if len(window) > 32768:
             cut = window.find(b"endobj\n", 0, 24576)
             if cut >= 0:
                 head_end = cut + len(b"endobj\n")
+            else:
+                cut = window.find(b"endobj", 0, 24576)
+                if cut >= 0:
+                    head_end = cut + len(b"endobj")
         prefix = window[head_end:split]
         want_next = b"/Next" in prefix
         want_uri = b"/URI" in prefix or b"amed" in prefix
@@ -4218,34 +4497,72 @@ def _pdf_window_openaction(window: bytes,
         # judged pattern; materialisation detects the
         # judged-count shortfall and takes the exact walk
         # for that batch, preserving the original verdict.
-        simple_count = _PDF_SIMPLE_OBJ_RE.subn(
-            b"", prefix)[1]
-        if simple_count == prefix.count(b"obj") \
-                - prefix.count(b"endobj"):
+        obj_count = prefix.count(b"obj") \
+            - prefix.count(b"endobj")
+        # Audit28/30 data-M1 body-length guard: a
+        # string/hex/nested/stray body can pass the span
+        # cap through its unbounded atoms, and an
+        # overlong simple dict would be an oversized
+        # object in the exact walk, so the proof owes
+        # the length check exactly when a special atom
+        # or an overlong flat run (a >>-separated
+        # segment past the cap is the necessary
+        # condition) could carry a body past it. The
+        # count and the guard share one finditer pass;
+        # a match no longer than the span cap cannot
+        # carry an overlong body, so only longer matches
+        # pay the body extraction.
+        length_owed = (
+            b"(" in prefix or b")" in prefix
+            or prefix.count(b"<") > 2 * obj_count
+            or prefix.count(b">") > 2 * obj_count
+            or max(map(len, prefix.split(b">>")),
+                   default=0) > 16380)
+        length_ok = True
+        # Audit30 data-M1: when a sample of the prefix
+        # mostly fails the simple grammar (deep nesting,
+        # deep parens), the segment proof below judges
+        # the whole prefix without first paying a full
+        # grammar scan that only fails; a segment-proof
+        # failure still falls through to coverage + the
+        # exact walk, so the sample only orders proofs.
+        segment_first = False
+        if obj_count >= 32 and len(prefix) > 16384:
+            sample_end = prefix.rfind(b"endobj", 0, 65536)
+            if sample_end > 0:
+                sample = prefix[:sample_end + 6]
+                sample_obj = sample.count(b"obj") \
+                    - sample.count(b"endobj")
+                if sample_obj >= 32:
+                    sample_simple = _PDF_SIMPLE_OBJ_RE \
+                        .subn(b"", sample)[1]
+                    segment_first = \
+                        sample_simple * 2 < sample_obj
+        if segment_first:
+            simple_count = -1
+        elif length_owed:
+            simple_count = 0
+            for match in _PDF_SIMPLE_OBJ_RE.finditer(prefix):
+                simple_count += 1
+                if length_ok \
+                        and match.end() - match.start() \
+                        > _PDF_DICT_SPAN_CAP \
+                        and len(match.group(3)) > 16380:
+                    length_ok = False
+        else:
+            simple_count = _PDF_SIMPLE_OBJ_RE.subn(
+                b"", prefix)[1]
+        if simple_count == obj_count:
             next_upper = 0
-            counts_ok = True
+            counts_ok = length_ok
             if want_next:
                 next_upper = _PDF_NEXT_WELLFORMED_RES[
                     sep_is_sep].subn(b"", prefix)[1]
                 # Substring count: a /NextFoo spelling
                 # breaks the equality and takes the
                 # fallback, never a weaker proof.
-                counts_ok = next_upper == prefix.count(
-                    b"/Next")
-            if counts_ok and (b"(" in prefix
-                              or prefix.count(b"<")
-                              > 2 * simple_count):
-                # Audit28 data-M1: a string/hex/nested body
-                # can pass the span cap through its atoms
-                # where the flat alternatives cannot; an
-                # overlong simple dict would be an
-                # oversized object in the exact walk, so
-                # the proof owes the length check exactly
-                # when a special atom is present.
-                counts_ok = all(
-                    len(match.group(3)) <= 16380
-                    for match in
-                    _PDF_SIMPLE_OBJ_RE.finditer(prefix))
+                counts_ok = counts_ok and \
+                    next_upper == prefix.count(b"/Next")
             if counts_ok:
                 uri_upper = _PDF_URI_ACTION_COUNT_RES[
                     sep_is_sep].subn(b"", prefix)[1] \
@@ -4311,8 +4628,74 @@ def _pdf_window_openaction(window: bytes,
                         (window[:head_end],
                          window[split:]) if part]
                     bulk_done = True
+        if not bulk_done and obj_count >= 32 \
+                and len(prefix) > 16384:
+            # Audit30 data-M1: segment proof for the
+            # prefix the simple grammar/count proof
+            # cannot judge (deep nesting, deep parens,
+            # malformed /Next arrays). The deferred
+            # upper bounds count every /Next and URI
+            # action occurrence in the proved region --
+            # an object with edges/a URI action carries
+            # at least one occurrence, so the bounds
+            # stay upper bounds for the graph cap and
+            # materialisation trigger, and the segment
+            # positions answer extraction exactly.
+            segment_proof = _pdf_segment_proof(prefix)
+            if segment_proof is not None:
+                proved, segments, remainder = segment_proof
+                seg_want_next = b"/Next" in proved
+                seg_want_uri = b"/URI" in proved \
+                    or b"amed" in proved
+                seg_sep_is_sep = b"%" in proved
+                next_upper = proved.count(b"/Next") \
+                    if seg_want_next else 0
+                uri_upper = _PDF_URI_ACTION_COUNT_RES[
+                    seg_sep_is_sep].subn(b"", proved)[1] \
+                    if seg_want_uri else 0
+                if b"#" in proved:
+                    escaped_next = _PDF_NEXT_ESCAPED_RE \
+                        .subn(b"", proved)[1]
+                    escaped_uri = (
+                        _PDF_URI_ACTION_ESCAPED_RE
+                        .subn(b"", proved)[1]
+                        + _PDF_NAMED_ACTION_ESCAPED_RE
+                        .subn(b"", proved)[1])
+                    if escaped_next:
+                        seg_want_next = True
+                        next_upper += escaped_next
+                    if escaped_uri:
+                        seg_want_uri = True
+                        uri_upper += escaped_uri
+                if _materialize:
+                    for key, (is_uri, edges) in \
+                            _pdf_segment_outcomes(
+                                proved, segments).items():
+                        if is_uri:
+                            uri_objects.add(key)
+                        if edges:
+                            next_edges.setdefault(
+                                key, set()).update(edges)
+                elif next_upper or uri_upper:
+                    deferred.append([
+                        proved, len(segments), next_upper,
+                        uri_upper, seg_sep_is_sep,
+                        seg_want_next, seg_want_uri, {},
+                        True, segments])
+                scan_windows = [
+                    part for part in
+                    (window[:head_end],
+                     window[head_end + remainder:])
+                    if part]
+                bulk_done = True
         if not bulk_done:
-            coverage = _PDF_SIMPLE_OBJ_RE.findall(window)
+            # Audit30 data-M1: an overlong simple body is
+            # an oversized object for the exact walk, so
+            # coverage neither judges nor skips it.
+            coverage = [
+                row for row in
+                _PDF_SIMPLE_OBJ_RE.findall(window)
+                if len(row[2]) <= 16380]
             if coverage:
                 outcomes: dict = {}
                 for num, gen, body in set(coverage):
@@ -4346,7 +4729,8 @@ def _pdf_window_openaction(window: bytes,
             elif coverage:
                 simple_starts = {
                     match.start() for match in
-                    _PDF_SIMPLE_OBJ_RE.finditer(window)}
+                    _PDF_SIMPLE_OBJ_RE.finditer(window)
+                    if len(match.group(3)) <= 16380}
         for scan_window in scan_windows:
             for match in _PDF_OBJ_RE.finditer(
                     scan_window):
@@ -4506,10 +4890,10 @@ _PDF_NEXT_CAPTURE_RES = {
         rb"/Next(?![A-Za-z0-9])"
         + (sep_star := _PDF_SEP_STAR if sep_is_sep
            else rb"[ \t\n\r\f\v]*")
-        + rb"(?:(\d{1,128})"
+        + rb"(?:(" + _PDF_BULK_DIGITS + rb")"
         + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
            else rb"[ \t\n\r\f\v]+")
-        + rb"(\d{1,128})" + sep_plus
+        + rb"(" + _PDF_BULK_DIGITS + rb")" + sep_plus
         + rb"R(?![A-Za-z0-9])|"
         + _pdf_next_array_fragment(
             sep_star, sep_plus, capture=True) + rb")")
@@ -4557,10 +4941,10 @@ _PDF_INDEX_EXTRACT_RES = {
            else rb"[ \t\n\r\f\v]*")
         + rb"/(?:URI|Named)(?![A-Za-z0-9])))?"
         + rb"(?:[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
-        + rb"(?:(\d{1,128})"
+        + rb"(?:(" + _PDF_BULK_DIGITS + rb")"
         + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
            else rb"[ \t\n\r\f\v]+")
-        + rb"(\d{1,128})" + sep_plus
+        + rb"(" + _PDF_BULK_DIGITS + rb")" + sep_plus
         + rb"R(?![A-Za-z0-9])|"
         + _pdf_next_array_fragment(
             sep_star, sep_plus, capture=True)
@@ -4568,13 +4952,19 @@ _PDF_INDEX_EXTRACT_RES = {
     for sep_is_sep in (False, True)}
 _PDF_BODY_OBJ_RE = re.compile(rb"<<[^<>()#]*?obj")
 _PDF_DEFERRED_DEF_RE = re.compile(
-    rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
-    + rb"(\d{1,128})" + _PDF_SIMPLE_SEP_PLUS
+    rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_PLUS
+    + rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_PLUS
     + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR
     + rb"<<(" + _PDF_SIMPLE_BODY + rb")>>")
 
 
 def _pdf_deferred_batch_eligible(batch) -> bool:
+    if len(batch) > 9 and batch[9] is not None:
+        # Audit30 data-M1: a segment-proof batch answers
+        # targeted queries from its recorded spans, fake
+        # headers and string bodies included in the
+        # proof, so it is always eligible.
+        return True
     if batch[8] is None:
         prefix, simple_count = batch[0], batch[1]
         if b"(" in prefix or b"#" in prefix:
@@ -4604,6 +4994,12 @@ def _pdf_deferred_index(batch):
     cache = batch[7]
     if None in cache:
         return cache[None]
+    if len(batch) > 9 and batch[9] is not None:
+        # Audit30 data-M1: segment-proof spans judged by
+        # the exact span helpers; no guard can fail.
+        index = _pdf_segment_outcomes(batch[0], batch[9])
+        cache[None] = index
+        return index
     prefix, simple_count = batch[0], batch[1]
     if b"#" not in prefix and b"(" not in prefix \
             and b"%" not in prefix \
@@ -4695,6 +5091,27 @@ def _pdf_deferred_object(batch, key):
     if key in cache:
         return cache[key]
     prefix = batch[0]
+    if len(batch) > 9 and batch[9] is not None:
+        # Audit30 data-M1: targeted answer from the
+        # recorded segment spans for this key (the
+        # key-to-spans map is built once per batch).
+        spans_by_key = cache.get(("segments",))
+        if spans_by_key is None:
+            spans_by_key = {}
+            for seg_key, start, end in batch[9]:
+                spans_by_key.setdefault(
+                    seg_key, []).append((start, end))
+            cache[("segments",)] = spans_by_key
+        is_uri = False
+        edges = set()
+        for start, end in spans_by_key.get(key, ()):
+            span = prefix[start:end]
+            if _pdf_span_has_uri_action(span):
+                is_uri = True
+            edges |= _pdf_next_refs(span)
+        result = (is_uri, frozenset(edges))
+        cache[key] = result
+        return result
     num, gen = key
     needle = str(num).encode()
     is_uri = False
@@ -6546,48 +6963,213 @@ _OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
 #   exactly as the walk's rsplit(":", 1) does. Tag names
 #   keep their one-colon grammar, so a two-colon judged
 #   local (a:b:foreignObject) stays non-bulk.
-_OOXML_BULK_NAME = r"[\w.-]++(?::[\w.-]++)*+"
-_OOXML_BULK_VALUE = (
-    r"(?:\"[^\"']*+(?:'(?:[^\"'=]++|=(?!\s*[\"']))*+)*+\""
-    r"|'[^\"']*+(?:\"(?:[^\"'=]++|=(?!\s*[\"']))*+)*+')")
-_OOXML_BULK_FRAG_VALUE = (
-    r"(?:\"#[^\"']*+(?:'(?:[^\"'=]++|=(?!\s*[\"']))*+)*+\""
-    r"|'#[^\"']*+(?:\"(?:[^\"'=]++|=(?!\s*[\"']))*+)*+')")
-_OOXML_BULK_ANIMATE_VALUE = (
-    r"(?:\"[^\"':&]*+(?:'(?:[^\"'=:&]++|=(?!\s*[\"']))*+)*+\""
-    r"|'[^\"':&]*+(?:\"(?:[^\"'=:&]++|=(?!\s*[\"']))*+)*+')")
-_OOXML_BULK_REL_VALUE = (
-    r"(?:\"(?:[\w.~%+?-]|\.(?=[\w.~%/-])"
-    r"|/(?![/]))[\w.~%/?#=;,+@-]*+\"|\"\""
-    r"|'(?:[\w.~%+?-]|\.(?=[\w.~%/-])"
-    r"|/(?![/]))[\w.~%/?#=;,+@-]*+'|'')")
+# Audit30 data-M2: ordinary href spellings just past
+# the relative-value charset paid the per-tag walk
+# again (zip4 docx x 20,000 tags, 0.575 s rect control,
+# 1.100 s relative href: query-amp href 3.567 s store /
+# 3.519 s extract, ordinary https href 3.379 s, paren
+# href 3.214 s, brackets/space/unquoted/colon-in-path/
+# entity-amp shapes ~5.4-9.8 s). The link grammar is
+# now judgement-shaped instead of charset-shaped: a
+# quoted href/src/location value is bulk when its
+# entity-decoded form provably cannot fire the
+# dangerous-scheme judgement (no colon, a scheme-
+# breaking character before the first colon with no
+# character reference before the break, a non-dangerous
+# scheme, data: that is not text/html, or a fragment)
+# and cannot fire the image/use external judgement
+# (no leading // after stripped controls, http/https
+# values bulk only on locals that judgement does not
+# apply to). Tab/CR/LF and the long-s spelling are
+# scheme-transparent, never break characters, and a
+# character reference before the break/scheme decision
+# stays non-bulk, so entity/tab-split schemes take the
+# exact walk. Animate link/generic values are bulk
+# segment by segment under the same proof (a fragment
+# segment included), so a ;-separated dangerous
+# segment stays non-bulk. Unquoted/valueless link
+# attributes are bulk like other unquoted attributes:
+# the walk's attribute regex captures neither. After
+# an inner quote, a further name='value' shape is bulk
+# only when the inner local name is no handler/link
+# name, so title="it's a = 'b'" is bulk while
+# title="x' onload = 'evil" stays non-bulk and refuses.
+# Attribute names take empty colon segments and a
+# trailing colon (a::b, a:b:), judged by local name in
+# the lookaheads; generic tag names take any colon
+# segments, with the always-judged locals
+# (foreignObject, animate/set, image/use/feImage)
+# excluded at every prefix depth.
+_OOXML_BULK_NAME = r"[\w:.-]++"
+_OOXML_BULK_INNER_EXCLUDED = (
+    r"(?!(?:[\w.-]*+:)*?"
+    r"(?:on[a-z][a-z0-9]*|href|src|location)"
+    r"(?![\w:.-]))")
 
 
-def _ooxml_bulk_attrs(excluded: str, animate: bool = False) -> str:
-    """Attribute-run fragment for the bulk tag patterns:
-    fragment/relative href/src/location, then generic
-    attributes whose local name is none of ``excluded``
-    (a regex alternation)."""
-    value = _OOXML_BULK_ANIMATE_VALUE if animate \
-        else _OOXML_BULK_VALUE
-    unquoted = r"[^\s>\"'=<:&]+" if animate \
-        else r"[^\s>\"'=<]+"
-    link_value = _OOXML_BULK_FRAG_VALUE if animate else (
-        r"(?:" + _OOXML_BULK_FRAG_VALUE
-        + r"|" + _OOXML_BULK_REL_VALUE + r")")
+def _ooxml_bulk_value(animate: bool = False,
+                      frag: bool = False) -> str:
+    """Quoted generic/fragment value fragment: the other
+    quote may appear inside, and after an inner quote
+    only benign further-attribute shapes may follow
+    (see the Audit28/29/30 notes above). Animate values
+    additionally carry no ':' or '&' outside a benign
+    inner attribute, so no segment can spell a scheme."""
+    prefix = r"#[^\"']*+" if frag else (
+        r"[^\"':&]*+" if animate else r"[^\"']*+")
+    word = r"[^\"'=\s:&]++" if animate else r"[^\"'=\s]++"
+    inner_value = r"[^\"':&]*" if animate else r"[^\"']*"
+    inner_single = (
+        _OOXML_BULK_INNER_EXCLUDED + r"[\w:.-]++\s*=\s*'"
+        + inner_value + r"'")
+    inner_double = (
+        _OOXML_BULK_INNER_EXCLUDED + r"[\w:.-]++\s*=\s*\""
+        + inner_value + r"\"")
+    segment_single = (
+        r"(?:(?:" + inner_single + r"|" + word
+        + r"|\s++|=(?!\s*[\"']))*+)")
+    segment_double = (
+        r"(?:(?:" + inner_double + r"|" + word
+        + r"|\s++|=(?!\s*[\"']))*+)")
     return (
-        r"(?:\s+(?:[\w.-]++:)*+(?:href|src|location)"
-        r"\s*=\s*" + link_value
-        + r"|\s+(?!(?:[\w.-]+:)*(?:" + excluded
+        r"(?:\"" + prefix + r"(?:'" + segment_single
+        + r")*+\""
+        r"|'" + prefix + r"(?:\"" + segment_double
+        + r")*+')")
+
+
+_OOXML_BULK_VALUE = _ooxml_bulk_value()
+_OOXML_BULK_FRAG_VALUE = _ooxml_bulk_value(frag=True)
+_OOXML_BULK_ANIMATE_VALUE = _ooxml_bulk_value(animate=True)
+
+
+def _ooxml_bulk_link_content(kind: str) -> str:
+    """One quoted link-value content (no quote chars)
+    whose decoded form cannot fire the scheme/external
+    judgements (Audit30 data-M2, see above). ``kind``
+    is "safe" (every local, image/use included),
+    "https" (http/https values too, for locals the
+    external judgement does not apply to) or "animate"
+    (one ;-segment: no ';' and no character reference,
+    named entities only, http/https allowed)."""
+    animate = kind == "animate"
+    guard = (r"(?![\x00-\x20]*/[\t\r\n]*/)"
+             r"(?![\x00-\x20]*/&)")
+    entity = r"&(?:amp|lt|gt|quot|apos);"
+    # A character that breaks a scheme word in the
+    # decoded value: not a letter/long-s/hyphen (scheme
+    # characters), not tab/CR/LF (scheme-transparent),
+    # not a quote/colon, and not a character reference
+    # (which could decode to any of those).
+    brk = (r"(?:[^A-Za-zſ\-\"':&\t\r\n;]|&(?!#))"
+           if animate else
+           r"(?:[^A-Za-zſ\-\"':&\t\r\n]|&(?!#))")
+    brk_ns = (r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20;]"
+              r"|&(?!#))" if animate else
+              r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20]"
+              r"|&(?!#))")
+    # Scheme characters before the first break: the
+    # earliest break is the one that breaks the scheme,
+    # so the prefix never needs to cross a break (and
+    # matching stays linear in the value length).
+    prefix = r"[A-Za-zſ\-\t\r\n]*+"
+    if animate:
+        rest = (r"(?:[^\"';&]++|" + entity
+                + r"|&(?!#))*+")
+        rest_before_colon = (
+            r"(?:[^\"':;&]++|" + entity + r"|&(?!#))*+")
+        no_colon = guard + rest_before_colon
+        data_rest = rest
+    else:
+        rest = r"[^\"']*"
+        rest_before_colon = r"[^\"':]*+"
+        no_colon = (
+            guard + r"(?:(?:[^\"':&]++|&(?!#))*+"
+            r"|[A-Za-zſ\-\t\r\n\x00-\x20]*+" + brk
+            + r"[^\"':]*)")
+        data_rest = r"(?:[^\"'&]++|&(?!#))*+"
+    break_after_letter = (
+        guard + r"[\x00-\x20]*[A-Za-zſ\-]" + prefix + brk
+        + rest_before_colon + r":" + rest)
+    break_first = (
+        guard + r"[\x00-\x20]*" + brk_ns
+        + rest_before_colon + r":" + rest)
+    scheme = (
+        r"[\x00-\x20]*(?!(?:javascript|vbscript|ms-word|"
+        r"ms-excel|ms-powerpoint|ms-visio|ms-access|"
+        r"ms-project|ms-publisher|mshta|search-ms|shell|"
+        r"file|data|https?):)"
+        r"[A-Za-z][A-Za-z0-9+.\-]*:" + rest)
+    data = (
+        r"[\x00-\x20]*data:(?![\t\r\n]*text[\t\r\n]*/"
+        r"[\t\r\n]*html)" + data_rest)
+    parts = [no_colon, break_after_letter, break_first,
+             scheme, data]
+    if kind in ("https", "animate"):
+        parts.append(r"[\x00-\x20]*https?:" + rest)
+    return r"(?:" + r"|".join(parts) + r")"
+
+
+def _ooxml_bulk_link_value(kind: str) -> str:
+    """Quoted link value for ``kind`` (see
+    _ooxml_bulk_link_content), fragment values
+    included. Animate values are a ;-separated list of
+    segment-safe contents, fragment first segment
+    included, matching the walk's per-segment scheme
+    judgement."""
+    if kind == "animate":
+        segment = _ooxml_bulk_link_content("animate")
+        entity = r"&(?:amp|lt|gt|quot|apos);"
+        frag = (r"#[^\"';&]*+(?:(?:" + entity
+                + r"|&(?!#))[^\"';&]*+)*+")
+        content = (r"(?:(?:" + frag + r"|" + segment
+                   + r")(?:;" + segment + r")*)")
+    else:
+        content = _ooxml_bulk_link_content(kind)
+        return (r"(?:(?:" + _OOXML_BULK_FRAG_VALUE
+                + r"|\"(?:" + content + r")\""
+                + r"|'(?:" + content + r")'))")
+    return (r"(?:\"(?:" + content + r")\""
+            r"|'(?:" + content + r")')")
+
+
+def _ooxml_bulk_attrs(excluded: str, link: str = "https",
+                      animate: bool = False) -> str:
+    """Attribute-run fragment for the bulk tag patterns:
+    href/src/location with a judgement-safe value of
+    the given ``link`` kind (quoted, unquoted or
+    valueless), then generic attributes whose local
+    name is none of ``excluded`` (a regex alternation).
+    Animate generic values are segment-safe quoted
+    values or the no-colon/no-entity inner-quote form."""
+    if animate:
+        segment = _ooxml_bulk_link_content("animate")
+        value = (
+            r"(?:\"(?:" + segment + r"(?:;" + segment
+            + r")*)\""
+            r"|'(?:" + segment + r"(?:;" + segment
+            + r")*)'"
+            r"|" + _OOXML_BULK_ANIMATE_VALUE + r")")
+    else:
+        value = _OOXML_BULK_VALUE
+    unquoted = r"[^\s>\"'=<]+"
+    link_value = _ooxml_bulk_link_value(link)
+    return (
+        r"(?:\s+(?:[\w.-]*+:)*?(?:href|src|location)"
+        r"(?:\s*=\s*(?:" + link_value + r"|" + unquoted
+        + r")|(?=[\s/>]))"
+        + r"|\s+(?!(?:[\w.-]*+:)*?(?:" + excluded
         + r")(?=[\s=/>]))" + _OOXML_BULK_NAME
         + r"(?:\s*=\s*(?:" + value + r"|" + unquoted
         + r"))?)*+")
 
 
 _OOXML_BULK_ANIMATE_TAG = (
-    r"(?:animate(?:transform|motion|color)?|set)(?=[\s/>])"
+    r"(?:[\w.-]*+:)*?"
+    r"(?:animate(?:transform|motion|color)?|set)"
+    r"(?=[\s/>])"
     + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src",
-                        animate=True)
+                        link="animate", animate=True)
     + r"\s*/?>")
 # Audit27 data-M3: bulk proof for dense handler-free SVG
 # shape tags. A bulk tag is a strict ASCII tag (one optional
@@ -6607,13 +7189,20 @@ _OOXML_BULK_ANIMATE_TAG = (
 # or comment, an over-long tag -- breaks the count or the
 # length check and takes the original walk unchanged.
 _OOXML_SVG_BULK_TAG_RE = re.compile(
-    r"<(?:[\w.-]++:)?(?:"
+    r"<(?:"
     + _OOXML_BULK_ANIMATE_TAG
-    + r"|(?!(?:[\w.-]+:)?"
+    # image/use/feImage: external-target judgement, so
+    # link values are the safe kind only (Audit30 M2).
+    + r"|(?:[\w.-]*+:)*?(?:image|use|feimage)(?=[\s/>])"
+    + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src",
+                        link="safe")
+    + r"\s*/?>"
+    + r"|(?!(?:[\w.-]*+:)*?"
     r"(?:foreignobject|animate(?:transform|motion|color)?"
-    r"|set)(?=[\s/>]))"
-    r"[A-Za-z][\w.-]*+(?::[\w.-]++)?"
-    + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src")
+    r"|set|image|use|feimage)(?=[\s/>]))"
+    r"[A-Za-z][\w:.-]*+"
+    + _ooxml_bulk_attrs(r"on[a-z][a-z0-9]*|href|src",
+                        link="https")
     + r"\s*/?>)",
     re.IGNORECASE)
 _OOXML_STYLE_IMPORT_RE = re.compile(
@@ -6803,11 +7392,41 @@ def _ooxml_content_bulk(text: str):
 # (every content occurrence is bulk-benign, including any
 # spelled past the ASCII grammar, which breaks the count).
 _OOXML_DENSE_SHAPE_TAG_RE = re.compile(
-    r"<(?:[\w.-]++:)?(?:"
+    r"<(?:"
     + _OOXML_BULK_ANIMATE_TAG
-    + r"|(?!(?:[\w.-]+:)?"
+    # Content locals, captured for the content count:
+    # image takes safe link values only (the SVG
+    # external judgement), the rest https values too
+    # (Audit30 data-M2). The one-segment prefix matches
+    # the content-tag count pattern exactly.
+    + r"|((?:[\w.-]++:)?"
+    r"(?:hyperlink|shapetype|shape|roundrect|rect|oval"
+    r"|polyline|line|curve|arc|group|background))"
+    r"(?=[\s/>])"
+    + _ooxml_bulk_attrs(
+        r"on[a-z][a-z0-9]*|href|src|location",
+        link="https")
+    + r"\s*/?>"
+    + r"|((?:[\w.-]++:)?image)(?=[\s/>])"
+    + _ooxml_bulk_attrs(
+        r"on[a-z][a-z0-9]*|href|src|location",
+        link="safe")
+    + r"\s*/?>"
+    + r"|(?:[\w.-]*+:)*?(?:use|feimage)(?=[\s/>])"
+    + _ooxml_bulk_attrs(
+        r"on[a-z][a-z0-9]*|href|src|location",
+        link="safe")
+    + r"\s*/?>"
+    # Generic locals: always-judged locals excluded at
+    # every prefix depth; content/formula/refuse locals
+    # excluded only at the one-segment prefix the
+    # content walk visits, so a multi-colon spelling
+    # (a:b:rect, a:b:frame) is generic in both tiers.
+    + r"|(?!(?:[\w.-]*+:)*?"
     r"(?:foreignobject|animate(?:transform|motion|color)?"
-    r"|set|frame|dataref|webpublishitem"
+    r"|set|image|use|feimage)(?=[\s/>]))"
+    r"(?!(?:[\w.-]+:)?"
+    r"(?:frame|dataref|webpublishitem"
     r"|updatefields|fldsimple|fldchar|instrtext|f"
     r"|formula1|formula2|formula|definedname"
     r"|calculatedcolumnformula|totalsrowformula|altchunk"
@@ -6819,13 +7438,13 @@ _OOXML_DENSE_SHAPE_TAG_RE = re.compile(
     r"|externallinks|externallink|connections|connection"
     r"|querytables|querytable|mailmerge|ddeitems|ddeitem"
     r"|ddelink|ocx|script|iframe|embed|object|form|base"
-    r"|meta|hlinkmouseover)(?=[\s/>]))"
-    r"(?:(hyperlink|shapetype|shape|roundrect|rect|oval"
-    r"|polyline|line|curve|arc|image|group|background)"
-    r"|[A-Za-z][\w.-]*+)"
-    r"(?=[\s/>])"
+    r"|meta|hlinkmouseover|hyperlink|shapetype|shape"
+    r"|roundrect|rect|oval|polyline|line|curve|arc"
+    r"|group|background)(?=[\s/>]))"
+    r"[A-Za-z][\w:.-]*+"
     + _ooxml_bulk_attrs(
-        r"on[a-z][a-z0-9]*|href|src|location")
+        r"on[a-z][a-z0-9]*|href|src|location",
+        link="https")
     + r"\s*/?>)",
     re.IGNORECASE)
 
@@ -6842,7 +7461,8 @@ def _ooxml_dense_shape_bulk_clean(text: str) -> bool:
             return False
         bulk_count += 1
         inside_lt += bulk_match.group(0).count("<") - 1
-        if bulk_match.group(1) is not None:
+        if bulk_match.group(1) is not None \
+                or bulk_match.group(2) is not None:
             content_bulk_count += 1
     if bulk_count < 64:
         return False

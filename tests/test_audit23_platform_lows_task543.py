@@ -293,12 +293,16 @@ class L3JobsCredentialKeysTest(unittest.TestCase):
         # the UPI address itself, not metadata neighbours;
         # vpa_id moved out of LEGIT at merge v99.
         "vpa_id", "upi_id",
+        # Audit30 platform M1 (Task 623): gate_pass is a
+        # physical access pass; moved out of LEGIT at
+        # merge v102.
+        "gate_pass",
     ]
     LEGIT = [
         "account_name", "mobile_name", "security_level",
         "nonce_count", "hint_count", "token_count",
         "password_policy", "status_code", "boarding_pass",
-        "gate_pass", "monkey", "keyboard",
+        "monkey", "keyboard",
         "account_type", "mobile_verified", "maiden_name_count",
     ]
 

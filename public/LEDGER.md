@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **410 / 10,000 tasks passed (4.1%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **412 / 10,000 tasks passed (4.12%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-31 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -442,6 +442,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 616 | QA engineer | Fuzzing round 44 \(reachable only\) | wave103/task616-fuzz44/ | PASS | 2026-12-31 |
 | 619 | Security engineer | Security audit 30 | wave104/task619-audit30/ | PASS | 2026-12-31 |
 | 620 | Product engineer | Settings overview milestone | wave104/task620-settings2/ | PASS | 2026-12-31 |
+| 623 | Security engineer | Audit30 Mediums fix | wave105/task623-fix/ | PASS | 2026-12-31 |
+| 624 | Product engineer | Users overview milestone | wave105/task624-users2/ | PASS | 2026-12-31 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2446,8 +2448,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000855` 2026-12-31 · attempt 1 · ASSIGNED
 - `L-000856` 2026-12-31 · attempt 1 · PASS
 
+### Task 623 — standing state: PASS
+
+- `L-000857` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000858` 2026-12-31 · attempt 1 · PASS
+
+### Task 624 — standing state: PASS
+
+- `L-000859` 2026-12-31 · attempt 1 · ASSIGNED
+- `L-000860` 2026-12-31 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (856 entries, head `63f62906255d`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (860 entries, head `4129f8dc68c7`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

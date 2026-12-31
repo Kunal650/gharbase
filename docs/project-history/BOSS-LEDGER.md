@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **412 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **414 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -639,7 +639,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 622 | QA engineer | Clean-clone v101 (UNCOUNTED) | wave105/task622-clean-clone/ | DONE-UNCOUNTED (v100, timing isolated green) | 2026-12-31 |
 | 623 | Security engineer | Audit30 Mediums fix | wave105/task623-fix/ | PASS (Audit30 Mediums 3/3) | 2026-12-31 |
 | 624 | Product engineer | User milestone: users overview 2 | wave105/task624-users2/ | PASS (users overview) | 2026-12-31 |
-| 625 | Merge engineer | Merge v102 (UNCOUNTED) | wave106/task625-merge-v102/ | RUNNING | 2026-12-31 |
-| 626 | QA engineer | Clean-clone v102 (UNCOUNTED) | wave106/task626-clean-clone/ | RUNNING | 2026-12-31 |
-| 627 | Security engineer | Audit30 Lows fix | wave106/task627-lows/ | RUNNING | 2026-12-31 |
-| 628 | QA engineer | Fuzzing round 45 (reachable only) | wave106/task628-fuzz45/ | RUNNING | 2026-12-31 |
+| 625 | Merge engineer | Merge v102 (UNCOUNTED) | wave106/task625-merge-v102/ | DONE-UNCOUNTED (canonical v102 board 412) | 2026-12-31 |
+| 626 | QA engineer | Clean-clone v102 (UNCOUNTED) | wave106/task626-clean-clone/ | DONE-UNCOUNTED (v101, QA isolated green) | 2026-12-31 |
+| 627 | Security engineer | Audit30 Lows fix | wave106/task627-lows/ | PASS (Audit30 Lows 7/7) | 2026-12-31 |
+| 628 | QA engineer | Fuzzing round 45 (reachable only) | wave106/task628-fuzz45/ | PASS (fuzz45 reachable, 1 fixed) | 2026-12-31 |
+| 629 | Merge engineer | Merge v103 (UNCOUNTED) | wave107/task629-merge-v103/ | RUNNING | 2026-12-31 |
+| 630 | QA engineer | Clean-clone v103 (UNCOUNTED) | wave107/task630-clean-clone/ | RUNNING | 2026-12-31 |
+| 631 | Security engineer | Security audit 31 | wave107/task631-audit31/ | RUNNING | 2026-12-31 |
+| 632 | Product engineer | User milestone: tables overview 2 | wave107/task632-tables2/ | RUNNING | 2026-12-31 |
