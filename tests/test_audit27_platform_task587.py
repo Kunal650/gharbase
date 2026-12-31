@@ -275,8 +275,7 @@ class M1SurfacesTest(unittest.TestCase):
             "username": "kunal", "user_id": "u-1",
             "key_id": "k-1", "token_type": "bearer",
             "city_name": "Noida", "bank_name": "Example",
-            "school_name": "GBSS", "passport_expiry": "2030",
-            "sperm_count_type": "lab",
+            "school_name": "GBSS", "sperm_count_type": "lab",
             "covid_status_type": "report",
             "status": "ok", "page": 2,
         }

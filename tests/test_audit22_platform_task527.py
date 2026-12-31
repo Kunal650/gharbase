@@ -184,8 +184,7 @@ class M1RedactionTest(unittest.TestCase):
             "key_name": "dukaan", "auth_method": "otp",
             "status": "ok", "status_code": "200",
             "ticket_id": "T-9", "bank_name": "Example",
-            "account_id": "a-1", "passport_expiry": "2030",
-            "tax_id_type": "pan", "pan_count": 1,
+            "account_id": "a-1", "tax_id_type": "pan", "pan_count": 1,
             "salary_type": "monthly",
         }
         self.assertEqual(redact(details), details)

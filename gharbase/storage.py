@@ -3233,9 +3233,18 @@ _PDF_SIMPLE_STRING = _pdf_simple_string()
 # (Audit30 data-M1; the deep patterns remain the
 # fallback alternative for nested shapes).
 _PDF_SIMPLE_STRING1 = rb"\((?:\\[\s\S]|[^()\\]++)*+\)"
-_PDF_SIMPLE_FLATDICT = rb"<<[^<>()]*+>>"
+# Audit31 data-M3: a % outside a literal string starts a
+# comment to end of line, so a >> inside it does not
+# close the dict a reader sees. Flat body text therefore
+# excludes % (a % inside a string atom stays string
+# text): a body carrying a comment fails this grammar
+# and takes the comment-aware segment proof / exact
+# span walk, instead of the grammar truncating the
+# judged body at the comment's >> and hiding the
+# /S/URI, /S/Named or /Next after the comment.
+_PDF_SIMPLE_FLATDICT = rb"<<[^<>()%]*+>>"
 _PDF_SIMPLE_HEXSTR = rb"<(?![<])[0-9A-Fa-f \t\n\r\f\v]*+>"
-_PDF_SIMPLE_FLAT_ATOM = rb"[^<>()]++"
+_PDF_SIMPLE_FLAT_ATOM = rb"[^<>()%]++"
 # Stray single > or ) inside a body is ordinary flat
 # text to the exact span walk; as tokens they keep the
 # body grammar exact without a flat run crossing them.
@@ -3282,7 +3291,7 @@ _PDF_SIMPLE_ATOM = (rb"(?:" + _PDF_SIMPLE_FLAT_ATOM
 # which rescans only the flat prefix the first
 # alternative consumed.
 _PDF_SIMPLE_BODY = (
-    rb"(?:[^<>()]*+|" + _PDF_SIMPLE_ATOM + rb"*+)")
+    rb"(?:[^<>()%]*+|" + _PDF_SIMPLE_ATOM + rb"*+)")
 # Audit30 data-M1: bulk numbers up to the int()
 # conversion limit (4300 digits by default); a longer
 # number takes the exact walk, whose int() conversion
@@ -3311,7 +3320,7 @@ _PDF_SEGMENT_HEADER_RE = re.compile(
     + rb"obj(?![A-Za-z0-9])" + _PDF_SIMPLE_SEP_STAR
     + rb"<<")
 _PDF_SEGMENT_STRUCT_RE = re.compile(
-    rb"(?:<<)++|(?:>>)++|\(++|\)++|<|>|\\[()\\]")
+    rb"(?:<<)++|(?:>>)++|\(++|\)++|<|>|\\[()\\]|%")
 
 
 def _pdf_next_ref_fragment(sep_plus: bytes) -> bytes:
@@ -3387,27 +3396,27 @@ def _pdf_simple_judged_re(sep_star: bytes, sep_plus: bytes,
     pattern = head
     if want_next:
         pattern += (
-            rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])"
-            rb"[^<>()#]*?/Next(?![A-Za-z0-9]))"
-            rb"(?![^<>()#]*?/Next(?![A-Za-z0-9])(?!"
+            rb"(?![^<>()#%]*?/Next(?![A-Za-z0-9])"
+            rb"[^<>()#%]*?/Next(?![A-Za-z0-9]))"
+            rb"(?![^<>()#%]*?/Next(?![A-Za-z0-9])(?!"
             + sep_star + rb"(?:"
             + _pdf_next_ref_fragment(sep_plus)
             + rb"|" + _pdf_next_array_fragment(
                 sep_star, sep_plus) + rb")))")
     if want_uri:
         pattern += (
-            rb"(?=([^<>()#]*?/S" + sep_star
+            rb"(?=([^<>()#%]*?/S" + sep_star
             + rb"/(?:URI|Named)(?![A-Za-z0-9])))?")
     if want_next:
         pattern += (
-            rb"(?=[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
+            rb"(?=[^<>()#%]*?/Next(?![A-Za-z0-9])" + sep_star
             + rb"(?:(" + _PDF_BULK_DIGITS + rb")" + sep_plus + rb"(" + _PDF_BULK_DIGITS + rb")"
             + sep_plus + rb"R(?![A-Za-z0-9])|"
             + _pdf_next_array_fragment(
                 sep_star, sep_plus, capture=True)
             + rb"))?")
     body = _PDF_SIMPLE_BODY if not want_next \
-        and not want_uri else rb"[^<>()#]{0,16380}+"
+        and not want_uri else rb"[^<>()#%]{0,16380}+"
     return re.compile(pattern + body + rb">>")
 
 
@@ -3496,16 +3505,29 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # the judge. A control that early makes it a candidate
 # for the exact judge instead (verdicts unchanged for
 # ordinary URLs, which carry no control that early).
+# Audit31 data-M1: paren depth five re-armed the
+# candidate walk (zip4 x 20,000 /URI objects, https
+# depth-5 4.320/4.168 s store/extract against 0.824/
+# 1.085 s plain on this tree). Widening the tail depth
+# would only move the cliff, and the tail proves
+# nothing the lookaheads do not: the exact judge
+# decides on the scheme prefix alone (every target is
+# at most 14 chars, inside the 20-char decision span
+# the second lookahead keeps free of controls and
+# escapes, BOM/NUL spellings included), returning
+# False as soon as the prefix diverges or the string
+# closes first. The safe literal is therefore the
+# opener plus the two lookaheads, span-bounded at any
+# paren depth; a later /URI spelled inside the string
+# is still a candidate key of its own, exactly as the
+# flat scan judged it before.
 _PDF_SAFE_LITERAL = (
     rb"\((?![\x00-\x20\x7f]*(?:"
     + b"|".join(target.encode()
                 for target in _PDF_URI_SCHEME_TARGETS)
     + rb"))"
     rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}"
-    rb"[\x00-\x20\x7f\\])"
-    rb"(?:\\.|[^()\\]{1,1024}+"
-    rb"|\((?:\\.|[^()\\]{1,1024}+"
-    rb"|\((?:\\.|[^()\\]{1,1024}+)*+\))*+\))*+\)")
+    rb"[\x00-\x20\x7f\\])")
 # Audit30 data-L1 (Task 627): the hex control pair is
 # every C0 pair (00-1f, spelled [01][0-9a-f]) plus space
 # (20) and DEL (7f) -- the exact judge's strip set
@@ -3513,19 +3535,35 @@ _PDF_SAFE_LITERAL = (
 # The old 00|09|0a|0c|0d|20|7f subset let hex strings
 # split by e.g. 0x01/0x08/0x0b/0x0e/0x1f safe-shape past
 # the judge while their literal twins refused.
+# Audit31 data-M1: whitespace between hex pairs (or
+# nibbles) is skipped by the exact judge, so the
+# whitespace-split https spelling is safe-shaped too
+# (2.015/2.009 s against 1.109/1.467 s contiguous
+# before): both lookaheads allow whitespace between
+# every nibble, so a whitespace-split dangerous
+# scheme, BOM or early control pair is still a
+# candidate, and the tail admits only hex digits and
+# whitespace to the closing > (any other byte before
+# the decision is the exact judge's malformed case).
+def _pdf_hex_ws(hex_text: bytes) -> bytes:
+    return rb"\s*".join(bytes([byte]) for byte in hex_text)
+
+
+_PDF_HEX_CONTROL_PAIR = rb"(?:[01]\s*[0-9a-f]|2\s*0|7\s*f)"
 _PDF_SAFE_HEX = (
-    rb"<[ \t\n\r\f\v]*+(?!(?:[01][0-9a-f]|20|7f)*+"
-    rb"(?:"
-    + b"|".join(target.encode().hex().encode()
+    rb"<[ \t\n\r\f\v]*+(?!(?:\s*"
+    + _PDF_HEX_CONTROL_PAIR + rb")*+\s*(?:"
+    + b"|".join(_pdf_hex_ws(target.encode().hex().encode())
                 for target in _PDF_URI_SCHEME_TARGETS)
-    + rb"|feff|fffe))"
+    + rb"|" + _pdf_hex_ws(b"feff")
+    + rb"|" + _pdf_hex_ws(b"fffe") + rb"))"
     # Merge v99 (Task 613): a control pair inside the
     # scheme-decision span (tab-split scheme, hex
     # spelling) is a candidate, never safe-shaped.
-    rb"(?!(?:[01][0-9a-f]|20|7f)*+"
-    rb"(?:[0-9A-Fa-f]{2}){0,20}"
-    rb"(?:[01][0-9a-f]|20|7f))"
-    rb"[0-9A-Fa-f]*+[ \t\n\r\f\v]*+>")
+    rb"(?!(?:\s*" + _PDF_HEX_CONTROL_PAIR + rb")*+"
+    rb"(?:\s*[0-9A-Fa-f]\s*[0-9A-Fa-f]){0,20}"
+    rb"\s*" + _PDF_HEX_CONTROL_PAIR + rb")"
+    rb"[0-9A-Fa-f \t\n\r\f\v]*+>")
 _PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
                                     _PDF_SAFE_HEX)
 _PDF_URI_REF_TAIL = (
@@ -3864,13 +3902,37 @@ def _pdf_dict_span(window: bytes, start: int):
         end = window.find(b">>", start + 2, limit)
         if end >= 0:
             body = window[start + 2:end]
+            # Audit31 data-M3: a % in the body may start
+            # a comment whose >> is not the dict close
+            # a reader sees; such a body takes the
+            # comment-aware walk below.
             if b"(" not in body and b"<" not in body \
-                    and b">" not in body:
+                    and b">" not in body \
+                    and b"%" not in body:
                 return window[start:end + 2], False
     depth = 0
     i = start
     while i < limit:
         byte = window[i]
+        if byte == 0x25:  # % comment to end of line
+            # Audit31 data-M3: structural bytes inside a
+            # comment (>>, <<, parens) are not dict
+            # structure; the reader resumes after the
+            # line terminator, and so does this walk.
+            # The span still returns the comment bytes,
+            # so the flat span judges keep refusing a
+            # dangerous spelling inside a comment
+            # exactly as before (stricter, unchanged).
+            nl = window.find(b"\n", i, limit)
+            cr = window.find(b"\r", i, limit)
+            ends = [e for e in (nl, cr) if e >= 0]
+            if not ends:
+                i = limit
+                continue
+            end = min(ends)
+            i = end + 2 if window[end:end + 2] == b"\r\n" \
+                else end + 1
+            continue
         if byte == 0x28:  # ( literal string, nestable, \\ escapes
             nest = 1
             i += 1
@@ -3992,6 +4054,34 @@ def _pdf_next_refs(span: bytes) -> set:
     return refs
 
 
+def _pdf_ws_obj_count(data: bytes) -> int:
+    """Whitespace-obj occurrences in ``data`` (Audit31
+    data-M1). Every exact object header spells a
+    separator run before ``obj`` whose last byte is
+    whitespace (a comment separator ends with its line
+    terminator), so each header contributes exactly one
+    whitespace-obj occurrence and no header contributes
+    none; ordinary text spelling the substring ``obj``
+    -- a title ``(object)``, a name ``/object``, a
+    comment ``%object`` -- contributes none either.
+    A proved header count equal to this count therefore
+    proves no further header hides anywhere in the
+    region, which the old substring count
+    (``count(b"obj") - count(b"endobj")``) could not:
+    one ``(object)`` title per object broke it and
+    re-armed the exact per-object walk for the whole
+    prefix (zip4 x 20,000 depth-7 /Next objects:
+    6.876/6.212 s store/extract against 0.867/0.794 s
+    without the title, on this tree). Six C substring
+    counts keep the proof at memchr speed; a mismatch
+    (a space-obj inside a string/comment, an
+    unaccounted header) falls to the exact-header
+    accounting in _pdf_segment_proof."""
+    return sum(data.count(mark) for mark in (
+        b" obj", b"\tobj", b"\nobj",
+        b"\robj", b"\fobj", b"\vobj"))
+
+
 def _pdf_segment_proof(prefix: bytes):
     """Span-bounded bulk proof for a prefix the simple
     grammar cannot match (Audit30 data-M1): arbitrary
@@ -3999,36 +4089,63 @@ def _pdf_segment_proof(prefix: bytes):
     arrays, judged in one token pass instead of the
     per-object exact walk.
 
-    Returns (proved, segments, remainder_start) or
-    None. ``proved`` is the prefix slice the proof
-    covers, ``segments`` its (key, dict_start, span_end)
-    object dicts in order, and ``remainder_start`` the
-    offset in ``prefix`` where exact judging resumes
-    (a truncated tail object, a fake header inside a
-    string/body, an overlong span -- the proved region
-    ends at the last clean point before it, and the
-    remainder is bounded so the exact walk over it
-    stays cheap; a longer remainder fails the proof).
+    Returns (proved, segments, remainder_start,
+    extra_count) or None. ``proved`` is the prefix
+    slice the proof covers, ``segments`` its (key,
+    dict_start, span_end) object dicts, and
+    ``remainder_start`` the offset in ``prefix`` where
+    exact judging resumes (a truncated tail object, an
+    overlong span -- the proved region ends at the
+    last clean point before it, and the remainder is
+    bounded so the exact walk over it stays cheap; a
+    longer remainder fails the proof). ``extra_count``
+    is how many recorded segments are not sequential
+    object dicts (below), for the caller's deferred
+    upper bounds.
 
     The token state machine mirrors _pdf_dict_span
     exactly: literal strings nest with backslash
     escapes, a single < opens a hex string to the next
-    >, << and >> nest dicts, comments are flat text.
-    A header token is only a segment start at depth
-    zero outside any string/hex string, so each
-    segment's span is the exact walk's span for that
-    object, spans are sequential and non-overlapping
-    (their lengths sum to at most the proved region,
-    so the span budget cannot fire), every span is
-    inside the span cap and every header gap inside
-    the gap cap (the separator tiers), and the obj
-    token count proves no further header hides in a
-    string, hex string or flat nested dict the token
-    scan consumed whole. Stray dicts/strings between
-    objects are tracked for balance but assign no
-    markers, exactly as the exact walk assigns none.
+    >, << and >> nest dicts, and a % outside a string
+    comments out the rest of the line (Audit31
+    data-M3: a >> inside a comment does not close the
+    dict, so an OpenAction URI/Named/Next after the
+    comment is inside the judged span). A header at
+    depth zero outside any string/hex string/comment
+    is a segment start, so each such segment's span is
+    the exact walk's span for that object. A header
+    anywhere else -- inside a string, hex string,
+    comment or nested dict, where the exact walk
+    still judges its dict -- is recorded as an extra
+    segment judged by the exact span helpers, exactly
+    the outcome the exact walk records for it; an
+    extra span that is capped, crosses the proved
+    region, or pushes the recorded span lengths past
+    the proved region (the span-budget invariant:
+    sequential spans sum to at most the proved
+    region) fails the proof and the exact walk
+    decides. Stray dicts/strings between objects are
+    tracked for balance but assign no markers, exactly
+    as the exact walk assigns none.
+
+    Completeness is the whitespace-obj count
+    (_pdf_ws_obj_count): accounted headers equal to
+    it prove no further header hides in a string, hex
+    string, comment or flat nested dict the token
+    scan consumed whole. A mismatch takes the
+    exact-header accounting pass: every exact header
+    in the proved region is an accounted header, a
+    no-outcome header (no dict after its separator
+    gap, the exact walk records nothing for it), or
+    an outcome header the segment-header tiers missed
+    (a separator spelling past the tiers), recorded
+    as an extra segment like the in-body headers; an
+    oversized-gap outcome, which no segment can
+    record, fails the proof.
     """
     segments: list = []
+    segment_starts: list = []
+    extra: list = []
     depth = 0
     nest = 0
     in_hex = False
@@ -4036,28 +4153,38 @@ def _pdf_segment_proof(prefix: bytes):
     seg_dict_start = 0
     header_dict_at = -1
     clean = 0
+    comment_until = -1
     stopped = False
     headers = _PDF_SEGMENT_HEADER_RE.finditer(prefix)
     header = next(headers, None)
     for match in _PDF_SEGMENT_STRUCT_RE.finditer(prefix):
         start = match.start()
         while header is not None and header.start() < start:
-            # A header is a segment start only at depth
-            # zero outside any string/hex string; one
-            # inside a body/string/hex string truncates
-            # the proof at the last clean point and the
-            # exact walk judges the remainder.
-            if nest or in_hex or depth:
-                stopped = True
-                break
-            seg_key = (int(header.group(1)),
-                       int(header.group(2)))
-            seg_dict_start = header.end() - 2
-            header_dict_at = seg_dict_start
-            depth = 1
+            if nest or in_hex or depth \
+                    or header.start() < comment_until:
+                # A header the exact walk judges but
+                # which is no sequential object dict:
+                # record it for exact span judging
+                # below instead of truncating the proof
+                # (Audit31 data-M1: a fake header in a
+                # string re-armed the exact walk for
+                # the whole prefix).
+                extra.append((
+                    (int(header.group(1)),
+                     int(header.group(2))),
+                    header.end() - 2, header.start()))
+            else:
+                seg_key = (int(header.group(1)),
+                           int(header.group(2)))
+                seg_dict_start = header.end() - 2
+                header_dict_at = seg_dict_start
+                segment_starts.append(header.start())
+                depth = 1
             header = next(headers, None)
         if stopped:
             break
+        if start < comment_until:
+            continue  # structural bytes in a comment
         token = match.group()
         first = token[0]
         if nest:
@@ -4092,7 +4219,15 @@ def _pdf_segment_proof(prefix: bytes):
                 else:
                     clean = match.end()
             continue
-        if first == 40:  # ( run opens a string
+        if first == 37:  # % comment to end of line
+            nl = prefix.find(b"\n", start)
+            cr = prefix.find(b"\r", start)
+            ends = [e for e in (nl, cr) if e >= 0]
+            comment_until = min(ends) if ends \
+                else len(prefix)
+            if not depth:
+                clean = comment_until
+        elif first == 40:  # ( run opens a string
             nest = len(token)
         elif first == 92:  # escape \(, \) or \\
             if token[1] == 40:
@@ -4132,6 +4267,15 @@ def _pdf_segment_proof(prefix: bytes):
                 clean = match.end()
         elif not depth:  # stray ) run between objects
             clean = match.end()
+    while header is not None:
+        # A header past the last structural token (its
+        # dict opener inside a comment to end of prefix,
+        # or past a stopped span): recorded/filtered
+        # like the in-body headers below.
+        extra.append((
+            (int(header.group(1)), int(header.group(2))),
+            header.end() - 2, header.start()))
+        header = next(headers, None)
     if stopped or depth or nest or in_hex \
             or seg_key is not None:
         remainder = clean
@@ -4141,10 +4285,47 @@ def _pdf_segment_proof(prefix: bytes):
             or len(prefix) - remainder > 32768:
         return None
     proved = prefix[:remainder]
-    if len(segments) != proved.count(b"obj") \
-            - proved.count(b"endobj"):
-        return None
-    return proved, segments, remainder
+    extra = [row for row in extra if row[2] < remainder]
+    if len(segments) + len(extra) \
+            != _pdf_ws_obj_count(proved):
+        accounted = set(segment_starts)
+        accounted.update(row[2] for row in extra)
+        for match in _PDF_OBJ_RE.finditer(proved):
+            if match.start(1) in accounted:
+                continue
+            pos = _PDF_SEP_RUN_RE.match(
+                proved, match.end()).end()
+            if proved[pos:pos + 2] == b"<<":
+                if pos - match.end() > _PDF_GAP_CAP \
+                        or len(match.group(1)) > 4300 \
+                        or len(match.group(2)) > 4300:
+                    return None  # oversized: exact walk
+                extra.append((
+                    (int(match.group(1)),
+                     int(match.group(2))),
+                    pos, match.start(1)))
+                accounted.add(match.start(1))
+            elif pos - match.end() > _PDF_GAP_CAP \
+                    and pos >= len(proved):
+                return None  # unseen value: exact walk
+            # Otherwise the exact walk records nothing
+            # for this header (no dict follows it).
+    total_span = sum(end - start
+                     for _key, start, end in segments)
+    extra_count = 0
+    for key, dict_start, _digit_start in extra:
+        if dict_start >= remainder:
+            return None
+        span, capped = _pdf_dict_span(prefix, dict_start)
+        span_end = dict_start + len(span)
+        if capped or span_end > remainder:
+            return None
+        total_span += len(span)
+        if total_span > remainder:
+            return None
+        segments.append((key, dict_start, span_end))
+        extra_count += 1
+    return proved, segments, remainder, extra_count
 
 
 def _pdf_segment_outcomes(proved: bytes, segments):
@@ -4397,7 +4578,8 @@ def _pdf_window_openaction(window: bytes,
                         and b"/URI" not in body \
                         and b"/Named" not in body \
                         and b"/Next" not in body \
-                        and b"#" not in body:
+                        and b"#" not in body \
+                        and b"%" not in body:
                     span_work += end + 2 - start
                     if span_work > span_budget:
                         return hit()
@@ -4488,10 +4670,12 @@ def _pdf_window_openaction(window: bytes,
         # OpenAction ever reaches them -- a 1.43 MB zip of
         # eight such PDFs stored in ~5-7 s, extract re-paid.
         # The proof is now by count, in C: simple-dict
-        # matches equal the obj-token count (obj substrings
-        # minus endobj substrings -- every header is a
-        # simple dict, no simple body hides a further
-        # header), and /Next names equal well-formed
+        # matches equal the whitespace-obj count (Audit31
+        # data-M1, see _pdf_ws_obj_count -- every header
+        # is a simple dict, no simple body hides a further
+        # header, and an (object) title / /object name /
+        # %object comment breaks nothing), and /Next
+        # names equal well-formed
         # /Next references (every /Next is a single or
         # one-element-array reference). That proves the
         # prefix's edges/URI objects are exactly what the
@@ -4504,8 +4688,7 @@ def _pdf_window_openaction(window: bytes,
         # judged pattern; materialisation detects the
         # judged-count shortfall and takes the exact walk
         # for that batch, preserving the original verdict.
-        obj_count = prefix.count(b"obj") \
-            - prefix.count(b"endobj")
+        obj_count = _pdf_ws_obj_count(prefix)
         # Audit28/30 data-M1 body-length guard: a
         # string/hex/nested/stray body can pass the span
         # cap through its unbounded atoms, and an
@@ -4515,16 +4698,16 @@ def _pdf_window_openaction(window: bytes,
         # or an overlong flat run (a >>-separated
         # segment past the cap is the necessary
         # condition) could carry a body past it. The
-        # count and the guard share one finditer pass;
-        # a match no longer than the span cap cannot
-        # carry an overlong body, so only longer matches
-        # pay the body extraction.
-        length_owed = (
-            b"(" in prefix or b")" in prefix
-            or prefix.count(b"<") > 2 * obj_count
-            or prefix.count(b">") > 2 * obj_count
-            or max(map(len, prefix.split(b">>")),
-                   default=0) > 16380)
+        # guard is owed against the simple-match count
+        # itself (Audit31 data-M1): a whitespace-obj
+        # spelled inside a string/comment could inflate
+        # obj_count and mask the nested-atom counts, so
+        # the match count is taken first in C and the
+        # finditer guard runs only when the count proof
+        # could pass and a special atom is present; a
+        # match no longer than the span cap cannot carry
+        # an overlong body, so only longer matches pay
+        # the body extraction.
         length_ok = True
         # Audit30 data-M1: when a sample of the prefix
         # mostly fails the simple grammar (deep nesting,
@@ -4538,8 +4721,7 @@ def _pdf_window_openaction(window: bytes,
             sample_end = prefix.rfind(b"endobj", 0, 65536)
             if sample_end > 0:
                 sample = prefix[:sample_end + 6]
-                sample_obj = sample.count(b"obj") \
-                    - sample.count(b"endobj")
+                sample_obj = _pdf_ws_obj_count(sample)
                 if sample_obj >= 32:
                     sample_simple = _PDF_SIMPLE_OBJ_RE \
                         .subn(b"", sample)[1]
@@ -4547,18 +4729,25 @@ def _pdf_window_openaction(window: bytes,
                         sample_simple * 2 < sample_obj
         if segment_first:
             simple_count = -1
-        elif length_owed:
-            simple_count = 0
-            for match in _PDF_SIMPLE_OBJ_RE.finditer(prefix):
-                simple_count += 1
-                if length_ok \
-                        and match.end() - match.start() \
-                        > _PDF_DICT_SPAN_CAP \
-                        and len(match.group(3)) > 16380:
-                    length_ok = False
         else:
             simple_count = _PDF_SIMPLE_OBJ_RE.subn(
                 b"", prefix)[1]
+            if simple_count == obj_count and (
+                    b"(" in prefix or b")" in prefix
+                    or prefix.count(b"<")
+                    > 2 * simple_count
+                    or prefix.count(b">")
+                    > 2 * simple_count
+                    or max(map(len, prefix.split(b">>")),
+                           default=0) > 16380):
+                for match in _PDF_SIMPLE_OBJ_RE \
+                        .finditer(prefix):
+                    if match.end() - match.start() \
+                            > _PDF_DICT_SPAN_CAP \
+                            and len(match.group(3)) \
+                            > 16380:
+                        length_ok = False
+                        break
         if simple_count == obj_count:
             next_upper = 0
             counts_ok = length_ok
@@ -4650,7 +4839,8 @@ def _pdf_window_openaction(window: bytes,
             # positions answer extraction exactly.
             segment_proof = _pdf_segment_proof(prefix)
             if segment_proof is not None:
-                proved, segments, remainder = segment_proof
+                proved, segments, remainder, \
+                    extra_count = segment_proof
                 seg_want_next = b"/Next" in proved
                 seg_want_uri = b"/URI" in proved \
                     or b"amed" in proved
@@ -4674,6 +4864,17 @@ def _pdf_window_openaction(window: bytes,
                     if escaped_uri:
                         seg_want_uri = True
                         uri_upper += escaped_uri
+                # Extra segments can share one /Next or
+                # URI-action occurrence with another
+                # segment, so each can add a graph key
+                # past the occurrence count (Audit31
+                # data-M1); with no occurrence at all no
+                # segment carries the outcome and the
+                # bound stays zero.
+                if next_upper:
+                    next_upper += extra_count
+                if uri_upper:
+                    uri_upper += extra_count
                 if _materialize:
                     for key, (is_uri, edges) in \
                             _pdf_segment_outcomes(
@@ -4725,10 +4926,7 @@ def _pdf_window_openaction(window: bytes,
                         next_edges.setdefault(
                             (int(num), int(gen)),
                             set()).update(edges)
-            if len(coverage) == sum(
-                    window.count(mark) for mark in (
-                        b" obj", b"\tobj", b"\nobj",
-                        b"\robj", b"\fobj", b"\vobj")):
+            if len(coverage) == _pdf_ws_obj_count(window):
                 # Every header is a simple dict already
                 # judged above; no walk remains.
                 scan_windows = []
@@ -4781,7 +4979,8 @@ def _pdf_window_openaction(window: bytes,
                             and b"/URI" not in body \
                             and b"/Named" not in body \
                             and b"/Next" not in body \
-                            and b"#" not in body:
+                            and b"#" not in body \
+                            and b"%" not in body:
                         span_work += dict_end + 2 - start
                         if span_work > span_budget:
                             return hit()
@@ -4872,11 +5071,12 @@ def _pdf_openaction_reaches(refs, targets, next_edges) -> bool:
 # string or # anywhere is never targeted-eligible, and
 # past either budget the batch answers from a bulk index
 # instead of materialising through the judged/exact walk.
-# The index is exact under its guard -- every simple match
-# carries exactly one obj token (no fake header hides
-# inside a match, compensated by an endobj or not), the
-# text between matches carries no obj token beyond the
-# endobj separators (no fake header outside a match), and
+# The index is exact under its guard -- no exact header
+# hides inside a simple match body (Audit31 data-M1:
+# the guard is the header pattern, not the obj
+# substring an (object) title spells), the deferral
+# whitespace-obj count proof leaves no header outside
+# a match, and
 # every body is within the span cap (the grammar already
 # bounds the obj-to-<< gap) -- so its per-object outcomes
 # are the exact walk's, judged by the same span helpers
@@ -4943,11 +5143,11 @@ _PDF_NEXT_ESCAPE_GATE_RE = re.compile(
 _PDF_INDEX_EXTRACT_RES = {
     sep_is_sep: re.compile(
         _PDF_SIMPLE_HEAD
-        + rb"(?=([^<>()#]*?/S"
+        + rb"(?=([^<>()#%]*?/S"
         + (sep_star := _PDF_SEP_STAR if sep_is_sep
            else rb"[ \t\n\r\f\v]*")
         + rb"/(?:URI|Named)(?![A-Za-z0-9])))?"
-        + rb"(?:[^<>()#]*?/Next(?![A-Za-z0-9])" + sep_star
+        + rb"(?:[^<>()#%]*?/Next(?![A-Za-z0-9])" + sep_star
         + rb"(?:(" + _PDF_BULK_DIGITS + rb")"
         + (sep_plus := _PDF_SEP_PLUS if sep_is_sep
            else rb"[ \t\n\r\f\v]+")
@@ -4955,9 +5155,9 @@ _PDF_INDEX_EXTRACT_RES = {
         + rb"R(?![A-Za-z0-9])|"
         + _pdf_next_array_fragment(
             sep_star, sep_plus, capture=True)
-        + rb")[^<>()#]*|[^<>()#]*)>>")
+        + rb")[^<>()#%]*|[^<>()#%]*)>>")
     for sep_is_sep in (False, True)}
-_PDF_BODY_OBJ_RE = re.compile(rb"<<[^<>()#]*?obj")
+_PDF_BODY_OBJ_RE = re.compile(rb"<<[^<>()#%]*?obj")
 _PDF_DEFERRED_DEF_RE = re.compile(
     rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_PLUS
     + rb"(" + _PDF_BULK_DIGITS + rb")" + _PDF_SIMPLE_SEP_PLUS
@@ -5032,21 +5232,28 @@ def _pdf_deferred_index(batch):
             if len(index) == len(rows):
                 cache[None] = index
                 return index
-    # No separate remaining-text scan: the deferral count
-    # proof (obj substrings minus endobj substrings equals
-    # the simple count) plus exactly one obj token per
-    # match below already prove every obj token outside a
-    # match belongs to an endobj separator.
+    # No separate remaining-text scan: the deferral
+    # whitespace-obj count proof plus the exact-header
+    # guard per match below already prove no header
+    # hides inside or outside a match.
     capture_re = _PDF_NEXT_CAPTURE_RES[batch[4]]
     outcomes: dict = {}
     index: dict = {}
     count = 0
     for match in _PDF_SIMPLE_OBJ_RE.finditer(prefix):
         count += 1
-        if match.group(0).count(b"obj") != 1:
+        num, gen, body = match.groups()
+        if b"obj" in body \
+                and _PDF_OBJ_RE.search(body):
+            # Audit31 data-M1: an exact header inside a
+            # body is a fake header the index cannot
+            # judge; the substring obj alone (an
+            # (object) title, an /object name) is
+            # ordinary body text the span helpers judge
+            # exactly, and no longer forces the exact
+            # walk on materialisation.
             cache[None] = None
             return None
-        num, gen, body = match.groups()
         if len(body) > 16380:
             cache[None] = None
             return None
@@ -7007,11 +7214,117 @@ _OOXML_HANDLER_NAME_RE = re.compile(r"on[a-z][a-z0-9]*$")
 # segments, with the always-judged locals
 # (foreignObject, animate/set, image/use/feImage)
 # excluded at every prefix depth.
+# Audit31 data-M2: inner-quote/entity href spellings
+# re-armed the per-tag walk (zip4 docx x 20,000 tags,
+# 0.689/0.598 s rect control store/extract on this
+# tree: href apostrophe 6.682/4.907 s, https apostrophe
+# 6.683/6.022 s, page&#39;s 5.585/4.503 s, tab-split
+# https 5.266/5.199 s, &#104;ttps 5.492/6.022 s,
+# no-space attributes 3.191/3.343 s, image apostrophe
+# 3.608/3.400 s, animate values &#59; 2.418/3.162 s
+# against 0.718/0.869 s plain ;). The grammar widens
+# judgement-shaped only: a link value is a judgement
+# prefix plus an inner other-quote with benign
+# further-attribute shapes after it (the walk capture
+# ends at the inner quote; handler/link smuggling
+# after it stays non-bulk), character references are
+# classified by decoded code point (break references
+# are break characters, scheme-letter/hyphen/colon/tab
+# references stay non-bulk except the https spelling
+# on https/animate kinds), tab/CR/LF inside a scheme
+# word is transparent with the dangerous spellings
+# excluded transparently, the animate segment
+# separator may be spelled &#59;, and attributes may
+# abut a quoted value. Entity-split schemes, handler
+# smuggling and external image/use targets (entity
+# protocol-relative included) still refuse in the walk.
 _OOXML_BULK_NAME = r"[\w:.-]++"
 _OOXML_BULK_INNER_EXCLUDED = (
     r"(?!(?:[\w.-]*+:)*?"
     r"(?:on[a-z][a-z0-9]*|href|src|location)"
     r"(?![\w:.-]))")
+
+
+def _ooxml_char_ref(dec: str, hex_digits: str) -> str:
+    """Character reference decoding to one of the given
+    decimal/hex code points (leading zeros allowed, as
+    the walk's decoder strips them)."""
+    return (r"&#(?:0*(?:" + dec + r");"
+            r"|[xX]0*(?:" + hex_digits + r");)")
+
+
+def _ooxml_char_ref_not(dec: str, hex_digits: str) -> str:
+    """Character reference decoding to any code point
+    except the given decimal/hex ones (an out-of-range
+    or surrogate reference decodes to U+FFFD in the
+    walk, a break character, and is included)."""
+    return (r"&#(?:(?!0*(?:" + dec + r");" + r")[0-9]+"
+            r"|[xX](?!0*(?:" + hex_digits
+            + r");" + r")[0-9A-Fa-f]+);")
+
+
+# Audit31 data-M2 character-reference classes, judged
+# by decoded code point: a reference that decodes to a
+# scheme-break character (not a letter/long-s/hyphen,
+# not tab/CR/LF, not a colon) breaks the scheme
+# exactly as the literal character does, quote
+# included (page&#39;s.html); one that decodes to a
+# scheme letter, hyphen, colon or tab/CR/LF stays
+# non-bulk, so entity-split schemes (&#106;avascript:,
+# ms&#45;word:, javascript&#58;, java&#9;script:)
+# take the exact walk and refuse there. A break-first
+# reference additionally excludes the stripped leading
+# controls/space (&#32;javascript: refuses in the
+# walk, so it is no break there).
+_OOXML_ENT_BREAK = _ooxml_char_ref_not(
+    r"9|10|13|45|58|6[5-9]|7[0-9]|8[0-9]|90|9[7-9]"
+    r"|1[01][0-9]|12[0-2]|383",
+    r"9|a|d|2d|3a|4[1-9a-f]|5[0-9a]|6[1-9a-f]"
+    r"|7[0-9a]|17f")
+_OOXML_ENT_BREAK_FIRST = _ooxml_char_ref_not(
+    r"[0-9]|[12][0-9]|3[0-2]|45|58|6[5-9]|7[0-9]"
+    r"|8[0-9]|90|9[7-9]|1[01][0-9]|12[0-2]|383",
+    r"[0-9a-f]|1[0-9a-f]|20|2d|3a|4[1-9a-f]|5[0-9a]"
+    r"|6[1-9a-f]|7[0-9a]|17f")
+_OOXML_ENT_STRIP = _ooxml_char_ref(
+    r"[0-9]|[12][0-9]|3[0-2]",
+    r"[0-9a-f]|1[0-9a-f]|20")
+_OOXML_ENT_SLASH = _ooxml_char_ref(r"47", r"2f")
+_OOXML_ENT_SEMI = _ooxml_char_ref(r"59", r"3b")
+_OOXML_ENT_TAB = _ooxml_char_ref(r"9|10|13", r"9|a|d")
+_OOXML_ENT_COLON = _ooxml_char_ref(r"58", r"3a")
+_OOXML_CHAR_REF_NOT_SEMI = (
+    r"&#(?!(?:0*59|[xX]0*3[bB]);)"
+    r"(?:[0-9]+|[xX][0-9A-Fa-f]+);")
+
+
+def _ooxml_bulk_inner_segment(quote: str,
+                              animate: bool = False) -> str:
+    """Text after an inner other-quote inside a quoted
+    value (Audit28/29/30, widened Audit31 data-M2 to
+    link values): the walk's attribute regex ends the
+    value at the inner quote and re-reads only a
+    further name='value' shape, so that shape is bulk
+    only with a benign local name (no handler/link
+    name -- title="x' onload='evil" and
+    href="page' href='javascript:evil" stay non-bulk
+    and refuse in the walk), a standalone quoted chunk
+    is bulk (no name= precedes it, and the equals atom
+    refuses a following quote so a smuggled attribute
+    cannot re-enter through the chunk), and words,
+    whitespace and unquoted equals are bulk. Animate
+    inner values/chunks carry no ':' or '&', so an
+    inner attribute the animate walk judges segment by
+    segment cannot spell a scheme."""
+    other = "'" if quote == '"' else '"'
+    word = r"[^\"'=\s:&]++" if animate else r"[^\"'=\s]++"
+    inner_value = r"[^\"':&]*" if animate else r"[^\"']*"
+    inner_attr = (
+        _OOXML_BULK_INNER_EXCLUDED + r"[\w:.-]++\s*=\s*"
+        + other + inner_value + other)
+    chunk = other + inner_value + other
+    return (r"(?:(?:" + inner_attr + r"|" + chunk
+            + r"|" + word + r"|\s++|=(?!\s*[\"']))*+)")
 
 
 def _ooxml_bulk_value(animate: bool = False,
@@ -7024,24 +7337,12 @@ def _ooxml_bulk_value(animate: bool = False,
     inner attribute, so no segment can spell a scheme."""
     prefix = r"#[^\"']*+" if frag else (
         r"[^\"':&]*+" if animate else r"[^\"']*+")
-    word = r"[^\"'=\s:&]++" if animate else r"[^\"'=\s]++"
-    inner_value = r"[^\"':&]*" if animate else r"[^\"']*"
-    inner_single = (
-        _OOXML_BULK_INNER_EXCLUDED + r"[\w:.-]++\s*=\s*'"
-        + inner_value + r"'")
-    inner_double = (
-        _OOXML_BULK_INNER_EXCLUDED + r"[\w:.-]++\s*=\s*\""
-        + inner_value + r"\"")
-    segment_single = (
-        r"(?:(?:" + inner_single + r"|" + word
-        + r"|\s++|=(?!\s*[\"']))*+)")
-    segment_double = (
-        r"(?:(?:" + inner_double + r"|" + word
-        + r"|\s++|=(?!\s*[\"']))*+)")
     return (
-        r"(?:\"" + prefix + r"(?:'" + segment_single
+        r"(?:\"" + prefix + r"(?:'"
+        + _ooxml_bulk_inner_segment('"', animate)
         + r")*+\""
-        r"|'" + prefix + r"(?:\"" + segment_double
+        r"|'" + prefix + r"(?:\""
+        + _ooxml_bulk_inner_segment("'", animate)
         + r")*+')")
 
 
@@ -7050,71 +7351,183 @@ _OOXML_BULK_FRAG_VALUE = _ooxml_bulk_value(frag=True)
 _OOXML_BULK_ANIMATE_VALUE = _ooxml_bulk_value(animate=True)
 
 
-def _ooxml_bulk_link_content(kind: str) -> str:
-    """One quoted link-value content (no quote chars)
-    whose decoded form cannot fire the scheme/external
-    judgements (Audit30 data-M2, see above). ``kind``
+def _ooxml_tab_word(word: str) -> str:
+    """A scheme word with tab/CR/LF allowed between its
+    letters, as the walk's scheme judge strips them."""
+    return r"[\t\r\n]*".join(word)
+
+
+def _ooxml_entity_letter(letter: str, dec: str,
+                         hex_digits: str) -> str:
+    """One https letter, literal or character-reference
+    spelled (either case; the bulk patterns compile
+    IGNORECASE)."""
+    return (r"(?:[" + letter + letter.upper() + r"]|"
+            + _ooxml_char_ref(dec, hex_digits) + r")")
+
+
+def _ooxml_bulk_link_content(kind: str,
+                             quote: str = '"') -> str:
+    """One quoted link-value content whose decoded form
+    cannot fire the scheme/external judgements
+    (Audit30 data-M2, widened Audit31 data-M2). ``kind``
     is "safe" (every local, image/use included),
     "https" (http/https values too, for locals the
     external judgement does not apply to) or "animate"
-    (one ;-segment: no ';' and no character reference,
-    named entities only, http/https allowed)."""
+    (one ;-segment, http/https allowed). ``quote`` is
+    the value's quote character: the judgement prefix
+    carries no quote character, and an inner
+    other-quote may follow it with only benign
+    further-attribute shapes after it (the walk ends
+    its capture at the inner quote, so
+    href="page's.html" judges as page and
+    href="https://example.invalid/it's" as the https
+    prefix). Character references that decode to a
+    scheme-break character are break characters
+    (page&#39;s.html); references that decode to a
+    scheme letter/hyphen/colon/tab stay non-bulk
+    except the https spelling itself on https/animate
+    kinds (&#104;ttps:// on an <a> is bulk, on an
+    <image> it stays non-bulk and the external
+    judgement refuses it). Tab/CR/LF inside a scheme
+    word is scheme-transparent in the walk, so the
+    scheme/data alternatives allow it between letters
+    with the dangerous spellings excluded in the same
+    transparent form (ht\\ttps:// bulk on an <a>,
+    java\\tscript: non-bulk and refused)."""
     animate = kind == "animate"
-    guard = (r"(?![\x00-\x20]*/[\t\r\n]*/)"
-             r"(?![\x00-\x20]*/&)")
+    other = "'" if quote == '"' else '"'
+    # No leading protocol-relative target, literal or
+    # entity-spelled, after stripped controls in either
+    # spelling: the image/use external judgement
+    # refuses //, /&#47;, &#47;/, &#47;&#47; and
+    # &#32;// alike, so none of them is bulk on any
+    # kind (an <a> stores them through the walk).
+    guard = (
+        r"(?!(?:[\x00-\x20]|" + _OOXML_ENT_STRIP + r")*"
+        r"(?:/|" + _OOXML_ENT_SLASH + r")[\t\r\n]*"
+        r"(?:/|" + _OOXML_ENT_SLASH + r"|&))")
     entity = r"&(?:amp|lt|gt|quot|apos);"
     # A character that breaks a scheme word in the
     # decoded value: not a letter/long-s/hyphen (scheme
     # characters), not tab/CR/LF (scheme-transparent),
-    # not a quote/colon, and not a character reference
-    # (which could decode to any of those).
-    brk = (r"(?:[^A-Za-zſ\-\"':&\t\r\n;]|&(?!#))"
-           if animate else
-           r"(?:[^A-Za-zſ\-\"':&\t\r\n]|&(?!#))")
+    # not a literal quote/colon, and not a character
+    # reference decoding to any of those.
+    brk = (r"(?:[^A-Za-zſ\-\"':&\t\r\n;]|&(?!#)|"
+           + _OOXML_ENT_BREAK + r")" if animate else
+           r"(?:[^A-Za-zſ\-\"':&\t\r\n]|&(?!#)|"
+           + _OOXML_ENT_BREAK + r")")
     brk_ns = (r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20;]"
-              r"|&(?!#))" if animate else
+              r"|&(?!#)|" + _OOXML_ENT_BREAK_FIRST + r")"
+              if animate else
               r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20]"
-              r"|&(?!#))")
+              r"|&(?!#)|" + _OOXML_ENT_BREAK_FIRST + r")")
     # Scheme characters before the first break: the
     # earliest break is the one that breaks the scheme,
     # so the prefix never needs to cross a break (and
     # matching stays linear in the value length).
     prefix = r"[A-Za-zſ\-\t\r\n]*+"
     if animate:
+        # Before the break/scheme decision a character
+        # reference is only a named entity or a break;
+        # after it, any reference except the segment
+        # separator is ordinary segment text.
         rest = (r"(?:[^\"';&]++|" + entity
                 + r"|&(?!#))*+")
         rest_before_colon = (
             r"(?:[^\"':;&]++|" + entity + r"|&(?!#))*+")
-        no_colon = guard + rest_before_colon
+        after_break = (
+            r"(?:[^\"';&]++|" + entity + r"|&(?!#)|"
+            + _OOXML_CHAR_REF_NOT_SEMI + r")*+")
+        after_break_before_colon = (
+            r"(?:[^\"':;&]++|" + entity + r"|&(?!#)|"
+            + _OOXML_CHAR_REF_NOT_SEMI + r")*+")
+        no_colon = (
+            r"(?:" + rest_before_colon
+            + r"|[A-Za-zſ\-\t\r\n\x00-\x20]*+" + brk
+            + after_break_before_colon + r")")
         data_rest = rest
+        scheme_rest = after_break
     else:
         rest = r"[^\"']*"
         rest_before_colon = r"[^\"':]*+"
+        after_break = rest
+        after_break_before_colon = rest_before_colon
         no_colon = (
-            guard + r"(?:(?:[^\"':&]++|&(?!#))*+"
+            r"(?:(?:[^\"':&]++|&(?!#))*+"
             r"|[A-Za-zſ\-\t\r\n\x00-\x20]*+" + brk
             + r"[^\"':]*)")
         data_rest = r"(?:[^\"'&]++|&(?!#))*+"
+        scheme_rest = rest
     break_after_letter = (
-        guard + r"[\x00-\x20]*[A-Za-zſ\-]" + prefix + brk
-        + rest_before_colon + r":" + rest)
+        r"[\x00-\x20]*[A-Za-zſ\-]" + prefix + brk
+        + after_break_before_colon + r":" + after_break)
     break_first = (
-        guard + r"[\x00-\x20]*" + brk_ns
-        + rest_before_colon + r":" + rest)
+        r"[\x00-\x20]*" + brk_ns
+        + after_break_before_colon + r":" + after_break)
+    dangerous = "|".join(_ooxml_tab_word(word) for word in (
+        "javascript", "vbscript", "ms-word", "ms-excel",
+        "ms-powerpoint", "ms-visio", "ms-access",
+        "ms-project", "ms-publisher", "mshta",
+        "search-ms", "shell", "file", "data", "https",
+        "http"))
     scheme = (
-        r"[\x00-\x20]*(?!(?:javascript|vbscript|ms-word|"
-        r"ms-excel|ms-powerpoint|ms-visio|ms-access|"
-        r"ms-project|ms-publisher|mshta|search-ms|shell|"
-        r"file|data|https?):)"
-        r"[A-Za-z][A-Za-z0-9+.\-]*:" + rest)
+        r"[\x00-\x20]*(?!(?:" + dangerous
+        + r")[\t\r\n]*:)"
+        r"[A-Za-z](?:[\t\r\n]*[A-Za-z0-9+.\-])*"
+        r"[\t\r\n]*:" + scheme_rest)
     data = (
-        r"[\x00-\x20]*data:(?![\t\r\n]*text[\t\r\n]*/"
-        r"[\t\r\n]*html)" + data_rest)
+        r"[\x00-\x20]*" + _ooxml_tab_word("data")
+        + r"[\t\r\n]*:(?![\t\r\n]*"
+        + _ooxml_tab_word("text") + r"[\t\r\n]*/[\t\r\n]*"
+        + _ooxml_tab_word("html") + r")" + data_rest)
     parts = [no_colon, break_after_letter, break_first,
              scheme, data]
     if kind in ("https", "animate"):
-        parts.append(r"[\x00-\x20]*https?:" + rest)
-    return r"(?:" + r"|".join(parts) + r")"
+        tab = r"(?:[\t\r\n]|" + _OOXML_ENT_TAB + r")*"
+        https = (
+            r"(?:[\x00-\x20]|" + _OOXML_ENT_STRIP + r")*"
+            + _ooxml_entity_letter("h", r"104|72", r"68|48")
+            + tab
+            + _ooxml_entity_letter("t", r"116|84", r"74|54")
+            + tab
+            + _ooxml_entity_letter("t", r"116|84", r"74|54")
+            + tab
+            + _ooxml_entity_letter("p", r"112|80", r"70|50")
+            + tab + r"(?:"
+            + _ooxml_entity_letter("s", r"115|83", r"73|53")
+            + tab + r")?(?::|" + _OOXML_ENT_COLON + r")"
+            + scheme_rest)
+        parts.append(https)
+    content = guard + r"(?:" + r"|".join(parts) + r")"
+    return (content + r"(?:"
+            + re.escape(other)
+            + _ooxml_bulk_inner_segment(quote, animate)
+            + r")*+")
+
+
+def _ooxml_bulk_segment_list(quote: str,
+                             frag_first: bool = False) -> str:
+    """Animate ;-separated segment list for one quote
+    character; the separator may be spelled &#59; (the
+    walk unescapes before splitting, so the segment
+    after an entity separator is judged exactly like
+    the segment after a literal one)."""
+    segment = _ooxml_bulk_link_content("animate", quote)
+    if frag_first:
+        entity = r"&(?:amp|lt|gt|quot|apos);"
+        other = "'" if quote == '"' else '"'
+        frag = (r"#[^\"';&]*+(?:(?:" + entity
+                + r"|&(?!#))[^\"';&]*+)*+"
+                + r"(?:" + re.escape(other)
+                + _ooxml_bulk_inner_segment(
+                    quote, animate=True)
+                + r")*+")
+        first = r"(?:" + frag + r"|" + segment + r")"
+    else:
+        first = segment
+    separator = r"(?:;|" + _OOXML_ENT_SEMI + r")"
+    return first + r"(?:" + separator + segment + r")*"
 
 
 def _ooxml_bulk_link_value(kind: str) -> str:
@@ -7125,19 +7538,19 @@ def _ooxml_bulk_link_value(kind: str) -> str:
     included, matching the walk's per-segment scheme
     judgement."""
     if kind == "animate":
-        segment = _ooxml_bulk_link_content("animate")
-        entity = r"&(?:amp|lt|gt|quot|apos);"
-        frag = (r"#[^\"';&]*+(?:(?:" + entity
-                + r"|&(?!#))[^\"';&]*+)*+")
-        content = (r"(?:(?:" + frag + r"|" + segment
-                   + r")(?:;" + segment + r")*)")
-    else:
-        content = _ooxml_bulk_link_content(kind)
-        return (r"(?:(?:" + _OOXML_BULK_FRAG_VALUE
-                + r"|\"(?:" + content + r")\""
-                + r"|'(?:" + content + r")'))")
-    return (r"(?:\"(?:" + content + r")\""
-            r"|'(?:" + content + r")')")
+        return (
+            r"(?:\"" + _ooxml_bulk_segment_list(
+                '"', frag_first=True)
+            + r"\"|'"
+            + _ooxml_bulk_segment_list(
+                "'", frag_first=True)
+            + r"')")
+    return (
+        r"(?:(?:" + _OOXML_BULK_FRAG_VALUE
+        + r"|\"" + _ooxml_bulk_link_content(kind, '"')
+        + r"\"|'"
+        + _ooxml_bulk_link_content(kind, "'")
+        + r"'))")
 
 
 def _ooxml_bulk_attrs(excluded: str, link: str = "https",
@@ -7148,28 +7561,30 @@ def _ooxml_bulk_attrs(excluded: str, link: str = "https",
     valueless), then generic attributes whose local
     name is none of ``excluded`` (a regex alternation).
     Animate generic values are segment-safe quoted
-    values or the no-colon/no-entity inner-quote form."""
+    values or the no-colon/no-entity inner-quote form.
+    Audit31 data-M2: attributes may abut a quoted value
+    with no whitespace (x="1"y="2" -- the walk's
+    attribute regex reads both, and the excluded-name
+    lookaheads still guard the abutting name, so
+    x="1"onload="evil" stays non-bulk and refuses)."""
     if animate:
-        segment = _ooxml_bulk_link_content("animate")
         value = (
-            r"(?:\"(?:" + segment + r"(?:;" + segment
-            + r")*)\""
-            r"|'(?:" + segment + r"(?:;" + segment
-            + r")*)'"
-            r"|" + _OOXML_BULK_ANIMATE_VALUE + r")")
+            r"(?:\"" + _ooxml_bulk_segment_list('"')
+            + r"\"|'"
+            + _ooxml_bulk_segment_list("'")
+            + r"|" + _OOXML_BULK_ANIMATE_VALUE + r")")
     else:
         value = _OOXML_BULK_VALUE
     unquoted = r"[^\s>\"'=<]+"
     link_value = _ooxml_bulk_link_value(link)
     return (
-        r"(?:\s+(?:[\w.-]*+:)*?(?:href|src|location)"
+        r"(?:\s*(?:[\w.-]*+:)*?(?:href|src|location)"
         r"(?:\s*=\s*(?:" + link_value + r"|" + unquoted
         + r")|(?=[\s/>]))"
-        + r"|\s+(?!(?:[\w.-]*+:)*?(?:" + excluded
+        + r"|\s*(?!(?:[\w.-]*+:)*?(?:" + excluded
         + r")(?=[\s=/>]))" + _OOXML_BULK_NAME
         + r"(?:\s*=\s*(?:" + value + r"|" + unquoted
         + r"))?)*+")
-
 
 _OOXML_BULK_ANIMATE_TAG = (
     r"(?:[\w.-]*+:)*?"

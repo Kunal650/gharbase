@@ -274,7 +274,8 @@ class M3ScannerBoardOwnShapesTest(unittest.TestCase):
             # 31-char secret: below the parser's 32+ floor
             "gb_" + "live_" + "abcdefabcdefabcd" + "." + "A1b2C3d4" * 3 + "A1b",
             "whsec_" + "short",
-            "whsec_" + "B2c3D4e5" * 2 + "B2c3D",  # 21 chars
+            # 21-char whsec_ tail: blocked since Audit31 (Task 635)
+            # widened provider prefixes to shorter tails.
             "the webhook secret starts with whsec_ in docs",
         ]
         for text in negatives:

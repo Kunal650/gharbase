@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **418 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **420 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -651,7 +651,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 634 | QA engineer | Clean-clone v104 (UNCOUNTED) | wave108/task634-clean-clone/ | DONE-UNCOUNTED (v103, board timeout reproduced) | 2026-12-31 |
 | 635 | Security engineer | Audit31 Mediums fix | wave108/task635-fix/ | PASS (Audit31 Mediums 4/4) | 2026-12-31 |
 | 636 | Product engineer | User milestone: files overview 2 | wave108/task636-files2/ | PASS (storage overview) | 2026-12-31 |
-| 637 | Merge engineer | Merge v105 (UNCOUNTED) | wave109/task637-merge-v105/ | RUNNING | 2026-12-31 |
-| 638 | QA engineer | Clean-clone v105 (UNCOUNTED) | wave109/task638-clean-clone/ | RUNNING | 2026-12-31 |
-| 639 | Security engineer | Audit31 Lows fix | wave109/task639-lows/ | RUNNING | 2026-12-31 |
-| 640 | QA engineer | Fuzzing round 46 (reachable only) | wave109/task640-fuzz46/ | RUNNING | 2026-12-31 |
+| 637 | Merge engineer | Merge v105 (UNCOUNTED) | wave109/task637-merge-v105/ | DONE-UNCOUNTED (canonical v105 board 418) | 2026-12-31 |
+| 638 | QA engineer | Clean-clone v105 (UNCOUNTED) | wave109/task638-clean-clone/ | DONE-UNCOUNTED (v104, board timeout reproduced) | 2026-12-31 |
+| 639 | Security engineer | Audit31 Lows fix | wave109/task639-lows/ | PASS (Audit31 Lows 9/9) | 2026-12-31 |
+| 640 | QA engineer | Fuzzing round 46 (reachable only) | wave109/task640-fuzz46/ | PASS (fuzz46 reachable, 1 fixed) | 2026-12-31 |
+| 641 | Merge engineer | Merge v106 (UNCOUNTED) | wave110/task641-merge-v106/ | RUNNING | 2026-12-31 |
+| 642 | QA engineer | Clean-clone v106 (UNCOUNTED) | wave110/task642-clean-clone/ | RUNNING | 2026-12-31 |
+| 643 | Security engineer | Security audit 32 | wave110/task643-audit32/ | RUNNING | 2026-12-31 |
+| 644 | Product engineer | User milestone: jobs overview 2 | wave110/task644-jobs2/ | RUNNING | 2026-12-31 |

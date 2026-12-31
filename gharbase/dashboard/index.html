@@ -56,6 +56,7 @@
   <a href="#/settings-overview" data-nav="settings-overview" data-i18n="nav_setov" hidden>सुरक्षा-सेटिंग का हाल</a>
   <a href="#/users-overview" data-nav="users-overview" data-i18n="nav_usov" hidden>लोगों का हाल</a>
   <a href="#/schema-overview" data-nav="schema-overview" data-i18n="nav_schov" hidden>ढाँचे का हाल</a>
+  <a href="#/storage-overview" data-nav="storage-overview" data-i18n="nav_stov" hidden>जगह का हाल</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1100,6 +1101,29 @@
       </div>
     </div>
   </section>
+
+  <!-- Storage overview (Task 636, admin, counts-only): where
+       space goes -- table-data quota usage/caps, own file
+       size/age shape (first 100), backup aggregate, disk state
+       and latest report file totals, from the existing quota +
+       files + backup + health + reports aggregates. Table, file
+       and backup names are never rendered. Distinct from Task
+       572 #/files-overview. Non-admins: honest note, no fetch. -->
+  <section id="view-storage-overview" class="view" aria-labelledby="stov-title" hidden>
+    <h2 id="stov-title" tabindex="-1" data-i18n="stov_title">जगह का हाल (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="stov_note">एक नज़र में जगह कहाँ जा रही है: rows की गिनती वाली जगह और उसकी सीमा, तुम्हारी फ़ाइलें, backup और disk की हालत। सिर्फ़ गिनती और आकार दिखता है — किसी table, फ़ाइल या backup का नाम नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="stov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="stov-main" hidden>
+      <p class="note" id="stov-verdict" aria-live="polite"></p>
+      <ul id="stov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/files" data-i18n="stov_open_files">फ़ाइलें page खोलो</a>
+        <a class="btn ghost" href="#/backup" data-i18n="stov_open_backup">Backup page खोलो</a>
+        <button type="button" id="stov-refresh-btn" class="btn ghost" data-i18n="stov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
 
   <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
        The signing secret exists only in the create/rotate response and

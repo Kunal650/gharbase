@@ -594,7 +594,7 @@ Task 613 (Wave 103, uncounted routine merge) merged the Wave 102
 counted branches (Audit29 Mediums fix Task 611; health overview
 Task 612) into this canonical v99 tree, appended PASS
 611, 612 (Tasks 609 and 610 uncounted, no PASS entries), and
-synced ledger/board to 416/10,000 with Blocked: 1, Rejected: 24.
+synced ledger/board to 418/10,000 with Blocked: 1, Rejected: 24.
 Audit29 Mediums are fixed here; the 8 Lows are open.
 Gate still BLOCKED 17/24. No gate box is ticked by this merge.
 Audit3
@@ -685,7 +685,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (416/10,000, 0 users,
+- [x] Board block matches the ledger+books (418/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-31, synced at Task 605; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

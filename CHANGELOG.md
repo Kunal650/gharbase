@@ -22,6 +22,29 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 108 — Storage overview milestone (Task 636, 2026-12-31)
+
+### Added
+- Hindi "जगह का हाल" (`#/storage-overview`, admin-only,
+  counts/sizes only) over the existing aggregates: table-data
+  quota usage and caps with percentages, largest-table share,
+  own file size/age shape (first 100), backup aggregate, disk
+  state and latest report file totals. Table, file and backup
+  names are never stored or rendered; non-admins get an honest
+  note and no fetch. Distinct from the Task 572 files overview.
+  Zero backend changes.
+
+## Wave 108 — Audit31 Mediums fix (Task 635, 2026-12-31)
+
+### Security
+- Audit31 Mediums 4/4 fixed canonical (Lows 9 open): PDF
+  comment-hidden `>>` OpenAction bypass closed (comment-aware
+  dict span/segment proof); PDF segment count proof no longer
+  defeated by ordinary `(object)` title/name/comment; OOXML
+  inner-quote/entity href shapes bulk-judged; next leak shapes
+  closed across audit/scanner/board/jobs (live jobs payloads
+  refused). Deliberate exclusions recorded in the task report.
+
 ## Wave 107 — Schema overview milestone (Task 632, 2026-12-31)
 
 ### Added
