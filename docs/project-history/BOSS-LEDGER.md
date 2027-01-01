@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **440 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **442 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -695,7 +695,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 678 | QA engineer | Clean-clone v115 (UNCOUNTED) | wave119/task678-clean-clone/ | DONE-UNCOUNTED (v114, board QA timeout isolated) | 2027-01-01 |
 | 679 | Security engineer | Security audit 35 | wave119/task679-audit35/ | Passed (Audit35 0C/0H/2M/11L) | 2027-01-01 |
 | 680 | Product engineer | User milestone: health overview 2 | wave119/task680-health2/ | Passed (machine health overview) | 2027-01-01 |
-| 681 | Merge engineer | Merge v116 (UNCOUNTED) | wave120/task681-merge-v116/ | RUNNING | 2027-01-01 |
-| 682 | QA engineer | Clean-clone v116 (UNCOUNTED) | wave120/task682-clean-clone/ | RUNNING | 2027-01-01 |
-| 683 | Security engineer | Audit35 Mediums fix | wave120/task683-fix/ | RUNNING | 2027-01-01 |
-| 684 | Product engineer | User milestone: settings overview 2 | wave120/task684-settings2/ | RUNNING | 2027-01-01 |
+| 681 | Merge engineer | Merge v116 (UNCOUNTED) | wave120/task681-merge-v116/ | DONE-UNCOUNTED (canonical v116 board 440) | 2027-01-01 |
+| 682 | QA engineer | Clean-clone v116 (UNCOUNTED) | wave120/task682-clean-clone/ | DONE-UNCOUNTED (v115, board QA timeout isolated) | 2027-01-01 |
+| 683 | Security engineer | Audit35 Mediums fix | wave120/task683-fix/ | Passed (Audit35 Mediums 2/2) | 2027-01-01 |
+| 684 | Product engineer | User milestone: settings overview 2 | wave120/task684-settings2/ | Passed (settings health overview) | 2027-01-01 |
+| 685 | Merge engineer | Merge v117 (UNCOUNTED) | wave121/task685-merge-v117/ | RUNNING | 2027-01-01 |
+| 686 | QA engineer | Clean-clone v117 (UNCOUNTED) | wave121/task686-clean-clone/ | RUNNING | 2027-01-01 |
+| 687 | Security engineer | Audit35 Lows fix | wave121/task687-lows/ | RUNNING | 2027-01-01 |
+| 688 | Security engineer | Fuzzing round 50 | wave121/task688-fuzz50/ | RUNNING | 2027-01-01 |

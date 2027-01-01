@@ -25,7 +25,7 @@ S = "Sentinel" + "9xQ7zK2mP"
 class MergeV103(unittest.TestCase):
     def test_board_424(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("438 / 10,000", board)
+        self.assertIn("440 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 

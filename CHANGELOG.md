@@ -22,6 +22,37 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 119 — Machine-health overview (Task 680, 2027-01-01)
+
+### Added
+
+- Hindi machine-health overview (`#/machine-health-overview`,
+  admin-only, counts/rates/times only) over the admin health
+  detail + backup aggregate + reports aggregate: uptime and
+  restart recency, job and webhook-delivery success rates,
+  outbox fill, backup freshness/encrypted share, report
+  freshness. Distinct from Task 612 `#/health-overview` (raw
+  counts). Names, hosts and addresses are never stored or
+  rendered; non-admins get an honest note and no fetch;
+  missing data renders "could not tell", never an invented
+  number. Zero backend changes.
+
+## Wave 119 — Audit35 recorded (Task 679, 2027-01-01)
+
+### Security
+- Audit35 recorded open: 0 Critical / 0 High / 2 Medium /
+  11 Low (see `docs/audits/AUDIT35.md`). Mediums: md/txt
+  `data:image/svg+xml` image-embed scan CPU (64,000 embeds
+  45.9s), and next leak shapes across the shared scrub
+  table (names, separators, paths, commands, provider
+  prefixes, i18n tails; live jobs stored next payloads
+  verbatim). Lows include PDF Flate amplification,
+  zip-inner execution-by-position next set, CSV export
+  delimiter-embedded formula, backup/webhook/SDK next
+  candidates, pilot/report combined assemblies, scrub CPU
+  constants. Findings open; fixes follow in later waves.
+  Audit34 is fully fixed canonical.
+
 ## Wave 118 — Fuzz round 49 (Task 676, 2027-01-01)
 
 ### Security
