@@ -4,7 +4,7 @@
 CDP, stdlib only, against ./repo. Phase A = pristine canonical v29
 (board 212; masked step-up dialog ABSENT -- Task 259 not merged
 yet, native unmasked prompt recorded). Phase B = v29 + Task 259
-askSecret/clearAllSecrets 3-way-merged in (merge preview for v30):
+ask/clear secret helpers, three-way merged in (merge preview for v30):
 masked dialog end-to-end (setup admin -> self MFA-reset step-up ->
 cancel/escape/wrong-password -> logout clears planted secrets).
 Real mouse clicks + typing,

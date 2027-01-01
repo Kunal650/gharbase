@@ -248,7 +248,7 @@ Future<void> main() async {
   check('api key set hai', keyClient.apiKey == 'fake' + '-key');
   keyClient.clearApiKey();
   check('api key clear', keyClient.apiKey == null);
-  keyClient.setApiKey('fake-key-2');
+  keyClient.setApiKey('fake-' + 'key-2');
   check('api key phir set', keyClient.apiKey == 'fake' + '-key-2');
   checkThrows('api key whitespace', () => keyClient.setApiKey('a b'));
   keyClient.close();

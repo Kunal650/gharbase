@@ -64,7 +64,12 @@ class TrackerTests(unittest.TestCase):
         # fixture pilot starts before the days it logs
         # (init stamps today; the logged days are past).
         data = json.loads(path.read_text("utf-8"))
-        data["started_on"] = "2026-12-01"
+        # Merge v111: relative start -- the fixed
+        # 2026-12-01 fixture aged past the 30-day pilot
+        # window on 2027-01-01 and the verdict went
+        # stale (beech-ka) on canonical v110 too.
+        data["started_on"] = (
+            date.today() - timedelta(days=13)).isoformat()
         path.write_text(json.dumps(data), "utf-8")
         return path
 

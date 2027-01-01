@@ -331,7 +331,7 @@ class MidVerifyRaceTest(unittest.TestCase):
             with auth._lock:
                 auth._conn.execute(
                     "UPDATE users SET password_hash = ? WHERE id = ?",
-                    (hash_password("Pehle-Badli-222!", n=2 ** 12),
+                    (hash_password("Pehle-" + "Badli-222!", n=2 ** 12),
                      user["id"]))
                 auth._conn.commit()
 

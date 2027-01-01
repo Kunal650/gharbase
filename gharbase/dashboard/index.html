@@ -60,6 +60,7 @@
   <a href="#/jobs-health-overview" data-nav="jobs-health-overview" data-i18n="nav_jhov" hidden>काम की सेहत</a>
   <a href="#/backup-health-overview" data-nav="backup-health-overview" data-i18n="nav_bhov" hidden>बैकअप की सेहत</a>
   <a href="#/webhook-health-overview" data-nav="webhook-health-overview" data-i18n="nav_whhov" hidden>Webhook की सेहत</a>
+  <a href="#/report-health-overview" data-nav="report-health-overview" data-i18n="nav_rhov" hidden>रिपोर्ट की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1193,6 +1194,27 @@
       </div>
     </div>
   </section>
+
+  <!-- Task 660: report-health overview (admin, counts-only) over
+       the reports aggregate + health disk state + latest-50 audit
+       report events: freshness vs cadence, schedule timeliness,
+       retention fill, failure rate, completeness shares. Report
+       names and error text are never rendered. Distinct from
+       Task 596 #/reports-overview. Non-admins: note, no fetch. -->
+  <section id="view-report-health-overview" class="view" aria-labelledby="rhov-title" hidden>
+    <h2 id="rhov-title" tabindex="-1" data-i18n="rhov_title">रिपोर्ट की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="rhov_note">रिपोर्ट कितनी ताज़ा और भरोसेमंद है: आख़िरी रिपोर्ट की उम्र, schedule समय पर है या नहीं, retention कितना भरा है, नाकामी की दर और आख़िरी रिपोर्ट के आँकड़े कितने पूरे हैं। सिर्फ़ गिनती, आकार और समय दिखता है — किसी रिपोर्ट का नाम या error का text नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="rhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="rhov-main" hidden>
+      <p class="note" id="rhov-verdict" aria-live="polite"></p>
+      <ul id="rhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/reports" data-i18n="rhov_open_reports">रिपोर्ट page खोलो</a>
+        <button type="button" id="rhov-refresh-btn" class="btn ghost" data-i18n="rhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
 
   <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
        The signing secret exists only in the create/rotate response and

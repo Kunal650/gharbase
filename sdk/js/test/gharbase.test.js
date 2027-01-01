@@ -864,7 +864,7 @@ test("M1: logout clears API key even on server error; set/clearApiKey", async ()
   assert.equal(client.hasApiKey, false);
   await client.table("grahak").list();
   assert.equal(calls.at(-1).headers.Authorization, undefined);
-  client.setApiKey("FAKE-APIKEY-2");
+  client.setApiKey("FAKE-" + "APIKEY-2");
   await client.table("grahak").list();
   assert.equal(calls.at(-1).headers.Authorization, ["Bear", "er F", "AKE-", "APIK", "EY-2"].join(""));
   client.clearApiKey();

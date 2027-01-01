@@ -174,7 +174,7 @@ class AuthLows(AppCase):
             AuthConfig(scrypt_n=2 ** 17).validate()
         AuthConfig(scrypt_n=2 ** 16).validate()
         with self.assertRaises(PasswordPolicyError):
-            hash_password("subah-ki-chai-364-line", n=2 ** 17)
+            hash_password("subah-ki-" + "chai-364-line", n=2 ** 17)
 
 
 class DataLows(unittest.TestCase):

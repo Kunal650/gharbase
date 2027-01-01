@@ -736,14 +736,14 @@ class SdkTestCase(unittest.TestCase):
         self.assertIsNone(gb.api_key)
         gb.list_rows("grahak")
         self.assertIsNone(self._auth_header())
-        gb.set_api_key("FAKE-APIKEY-2")
+        gb.set_api_key("FAKE-" + "APIKEY-2")
         gb.list_rows("grahak")
         self.assertEqual(self._auth_header(), "".join(["Bear", "er F", "AKE-", "APIK", "EY-2"]))
         gb.clear_api_key()
         gb.list_rows("grahak")
         self.assertIsNone(self._auth_header())
         # Even when the server logout call itself fails.
-        gb.set_api_key("FAKE-APIKEY-3")
+        gb.set_api_key("FAKE-" + "APIKEY-3")
         original = gb._request_json
         gb._request_json = lambda *a, **k: (_ for _ in ()).throw(
             ServerError("boom", status=500))

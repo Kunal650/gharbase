@@ -61,8 +61,15 @@ class StaticStepTwoTest(unittest.TestCase):
         # it moves on, and exhausting the queue resolves False.
         # Merge v94: Audit27 auth L3 epoch-guards the chain;
         # a stale probe stops instead of moving on.
-        self.assertIn("return perUserStale(epoch) ? false : "
-                      "next(i + 1);", probe)
+        # Merge v111: Task 651 session-death sweep reshaped
+        # the catch -- stale stops, session death clears +
+        # redirects, other refusals move on (stronger).
+        self.assertIn("if (perUserStale(epoch)) return false;",
+                      probe)
+        self.assertIn("if (isSessionDead(e)) "
+                      "{ handleErr(e, true); return false; }",
+                      probe)
+        self.assertIn("return next(i + 1);", probe)
         self.assertIn("return Promise.resolve(false)", probe)
         # Row contents are never rendered by the probe.
         self.assertNotIn("textContent", probe)

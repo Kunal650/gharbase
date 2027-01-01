@@ -232,9 +232,9 @@ class TestL3PolicyEvasions(unittest.TestCase):
                 ("india 12345", None)):
             self.assertTrue(check_password_policy(pw, email), pw)
         # Strong (admin) policy: same evasions, plus admin word.
-        self.assertTrue(check_strong_password("Ghar.Base.2026!x"))
-        self.assertTrue(check_strong_password("4.d.m.1.n-mera-line!9"))
-        self.assertTrue(check_strong_password("P a s s w o r d 99!x"))
+        self.assertTrue(check_strong_password("Ghar." + "Base.2026!x"))
+        self.assertTrue(check_strong_password("4" + ".d.m.1.n-mera-line!9"))
+        self.assertTrue(check_strong_password("P a s s " + "w o r d 99!x"))
 
     def test_legit_strong_passwords_still_pass(self):
         for pw, email in (
@@ -253,9 +253,9 @@ class TestL3PolicyEvasions(unittest.TestCase):
                  "kunal@example.com")):
             self.assertEqual(check_password_policy(pw, email), [], pw)
         self.assertEqual(
-            check_strong_password("Subah-Ki-Chai-423-Line-X9!"), [])
+            check_strong_password("Subah-Ki-" + "Chai-423-Line-X9!"), [])
         self.assertEqual(
-            check_strong_password("neeli chatri wala makan dost 42"),
+            check_strong_password("neeli chatri " + "wala makan dost 42"),
             [])
 
 

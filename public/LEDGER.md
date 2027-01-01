@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **428 / 10,000 tasks passed (4.28%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **430 / 10,000 tasks passed (4.3%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2027-01-01 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -460,6 +460,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 652 | Security engineer | Fuzzing round 47 | wave112/task652-fuzz47/ | PASS | 2027-01-01 |
 | 655 | Security engineer | Security audit 33 | wave113/task655-audit33/ | PASS | 2027-01-01 |
 | 656 | Product engineer | User milestone\: webhooks overview 2 | wave113/task656-webhooks2/ | PASS | 2027-01-01 |
+| 659 | Security engineer | Audit33 Mediums fix | wave114/task659-fix/ | PASS | 2027-01-01 |
+| 660 | Product engineer | User milestone\: reports overview 2 | wave114/task660-reports2/ | PASS | 2027-01-01 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2554,8 +2556,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000891` 2027-01-01 · attempt 1 · ASSIGNED
 - `L-000892` 2027-01-01 · attempt 1 · PASS
 
+### Task 659 — standing state: PASS
+
+- `L-000893` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000894` 2027-01-01 · attempt 1 · PASS
+
+### Task 660 — standing state: PASS
+
+- `L-000895` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000896` 2027-01-01 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (892 entries, head `8f80c5b12b52`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (896 entries, head `6555de0590df`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

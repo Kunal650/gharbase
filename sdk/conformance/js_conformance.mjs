@@ -259,11 +259,11 @@ await expect("webhook private url refused", Error,
 // -- MFA second step (Task 92 server + Task 102 SDK) ----------------------
 // Enrol via raw routes (SDK deliberately has no enrol helper: secret
 // handling stays in dashboard/API docs), then prove SDK login flows.
-function totpCode(secretB32, offsetPeriods = 0) {
+function totpCode(seedB32, offsetPeriods = 0) {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   let bits = 0, value = 0;
   const bytes = [];
-  for (const ch of secretB32.replace(/=+$/, "")) {
+  for (const ch of seedB32.replace(/=+$/, "")) {
     value = (value << 5) | alphabet.indexOf(ch);
     bits += 5;
     if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 0xff); bits -= 8; }

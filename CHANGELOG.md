@@ -22,6 +22,51 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 114 — Report-health overview (Task 660, 2027-01-01)
+
+### Added
+
+- Hindi "रिपोर्ट की सेहत" (`#/report-health-overview`,
+  admin-only) over the existing reports aggregate, admin
+  health disk state and latest-50 audit report events:
+  freshness age vs cadence, schedule timeliness/overdue,
+  retention fill, failure rate, latest-figure completeness
+  shares (skipped tables, new rows, active users, dead
+  jobs). Counts/sizes/times only — report names and error
+  text are never stored or rendered; non-admins get an
+  honest note and no fetch. Distinct from Task 596
+  `#/reports-overview`. Zero backend changes.
+
+
+## Wave 114 — Audit33 Medium fixed (Task 659, 2027-01-01)
+
+### Security
+
+- Audit33 Medium 1/1 fixed canonical (Lows 9
+  remain open, a later task).
+  The shared leak-shape table across audit redaction,
+  scanner, board and jobs now covers lab-value /
+  health-score / Indian-scheme / demat / PUK / CC /
+  draft-message and plural credential names,
+  supplemental / fullwidth punctuation, guillemet /
+  curly-quote, control-char and next-emoji separators,
+  bare symbol tails, password-slash and short
+  api-key/token assignments, /eeg/-class URL paths,
+  next command forms (doctl, sqlplus, mosquitto_pub,
+  plink/pscp, ssh-keygen -N, rclone obscure, pdftk,
+  xfreerdp, gpg passphrase, mount_smbfs, kinit echo
+  pipe, net use), distinct provider prefixes with a
+  short tail and generic-ish prefixes only with a
+  long token tail, next i18n password names and the
+  ! ? * + % $ & class tails for every i18n name.
+  Live jobs payloads that stored 13/13 of these
+  verbatim now refuse at enqueue/schedule and results
+  are screened. Deliberate exclusions stay visible:
+  public social lists, public exam/patent/land-parcel
+  labels, bare generic provider tokens, and a one-char
+  secret value in scanner/board free text.
+
+
 ## Wave 113 — Webhook-health overview (Task 656, 2027-01-01)
 
 ### Added

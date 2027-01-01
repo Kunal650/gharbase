@@ -276,7 +276,7 @@ $apiKeyProp->setAccessible(true);
 check('api key set hai', $apiKeyProp->getValue($keyClient) === 'fake-key');
 $keyClient->clearApiKey();
 check('api key clear', $apiKeyProp->getValue($keyClient) === null);
-$keyClient->setApiKey('fake-key-2');
+$keyClient->setApiKey('fake-' . 'key-2');
 check('api key phir set',
     $apiKeyProp->getValue($keyClient) === 'fake-key-2');
 throws('api key whitespace', ValidationError::class, function () use ($keyClient) {

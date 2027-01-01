@@ -123,8 +123,9 @@ canonical v106, Task 639 —
 fixed in canonical v108, Task 647; Lows fixed in
 canonical v109, Task 651 —
 `docs/audits/AUDIT32.md`), and Wave 113 Task 655 Audit33
-(10 findings: 0 Critical, 0 High, 1 Medium, 9 Low; findings
-open — `docs/audits/AUDIT33.md`).
+(10 findings: 0 Critical, 0 High, 1 Medium, 9 Low; Medium
+fixed in canonical v111, Task 659; Lows open —
+`docs/audits/AUDIT33.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

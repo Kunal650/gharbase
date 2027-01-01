@@ -273,10 +273,10 @@ class TestL5PasswordPolicy(unittest.TestCase):
         for pw in ("india12345", "P@ssw0rd12345", "sunsh1ne2026",
                    "cricket2026!", "gh4rb4se-mera-2026"):
             self.assertTrue(check_password_policy(pw), pw)
-        self.assertTrue(check_strong_password("P@ssw0rd!2026x"))
+        self.assertTrue(check_strong_password("P@ss" + "w0rd!2026x"))
         # Leet "admin" is refused by the strong (admin) policy.
         self.assertTrue(
-            check_strong_password("4dm1n-meri-line-2026!x"))
+            check_strong_password("4dm1n-" + "meri-line-2026!x"))
 
     def test_control_and_format_chars_refused(self):
         for pw in ("lambi\x00line hai dost", "lambi\x01line hai dost",

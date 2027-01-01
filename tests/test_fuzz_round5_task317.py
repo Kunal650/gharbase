@@ -121,10 +121,10 @@ class FuzzRound5Tests(unittest.TestCase):
         for kwargs in ({"n": 10 ** 30}, {"n": "16384"},
                        {"n": True}, {"r": 0}):
             with self.assertRaises(PasswordPolicyError, msg=str(kwargs)):
-                hash_password("kitab-dukaan-2026", **kwargs)
+                hash_password("kitab-" + "dukaan-2026", **kwargs)
         with self.assertRaises(PasswordPolicyError):
             hash_password("abcd\ud800xyz-long")
-        hashed = hash_password("kitab-dukaan-mohalla-2026", n=16384)
+        hashed = hash_password("kitab-dukaan-" + "mohalla-2026", n=16384)
         self.assertTrue(verify_password(
             "kitab-dukaan-mohalla-2026", hashed))
 

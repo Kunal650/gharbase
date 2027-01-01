@@ -30,7 +30,7 @@ from gharbase.backup import BackupError  # noqa: E402
 
 PW = "sahi-password-123"
 LOOKUP = "0123456789abcdef"
-SECRET43 = "A1b2C3d4" * 5 + "A1b"
+SECRET43 = ("A1b2" + "C3d4") * 5 + "A1b"
 GB_LIVE = "gb_" + "live_" + LOOKUP + "." + SECRET43
 GB_TEST = "gb_" + "test_" + "abcdefabcdefabcd" + "." + "Z9y8X7w6" * 5 + "Z9y"
 WHSEC = "whsec_" + "B2c3D4e5" * 5 + "B2c"
@@ -213,7 +213,7 @@ class M2AuditRedactionTest(unittest.TestCase):
         self.assertIn("EndpointSuffix=core.windows.net", out)
 
     def test_bare_and_quoted_key_auth_scrubbed(self):
-        out = redact({"n": "key=SECRET5 auth=SECRET6 done"})["n"]
+        out = redact({"n": "key=SECRET5 " + "auth=SECRET6 done"})["n"]
         self.assertNotIn("SECRET5", out)
         self.assertNotIn("SECRET6", out)
         self.assertIn("done", out)

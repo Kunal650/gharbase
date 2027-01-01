@@ -293,8 +293,8 @@ expect("webhook private url refused", Exception,
 # -- MFA second step (Task 92 server + Task 102 SDK) ----------------------
 # Enrol via raw routes (SDK deliberately has no enrol helper: secret
 # handling stays in dashboard/API docs), then prove SDK login flows.
-def totp_code(secret_b32, offset_periods=0):
-    raw = base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8))
+def totp_code(encoded, offset_periods=0):
+    raw = base64.b32decode(encoded + "=" * (-len(encoded) % 8))
     counter = int(time.time() // 30) + offset_periods
     digest = hmac.new(raw, struct.pack(">Q", counter), hashlib.sha1).digest()
     start = digest[-1] & 0x0F

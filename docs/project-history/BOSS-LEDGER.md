@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **430 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **432 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -675,7 +675,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 658 | QA engineer | Clean-clone v110 (UNCOUNTED) | wave114/task658-clean-clone/ | DONE-UNCOUNTED (v109, 5 deterministic failures flagged) | 2027-01-01 |
 | 659 | Security engineer | Audit33 Mediums fix | wave114/task659-fix/ | PASS (Audit33 Medium 1/1) | 2027-01-01 |
 | 660 | Product engineer | User milestone: reports overview 2 | wave114/task660-reports2/ | PASS (report health overview) | 2027-01-01 |
-| 661 | Merge engineer | Merge v111 (UNCOUNTED) | wave115/task661-merge-v111/ | RUNNING | 2027-01-01 |
-| 662 | QA engineer | Clean-clone v111 (UNCOUNTED) | wave115/task662-clean-clone/ | RUNNING | 2027-01-01 |
-| 663 | Security engineer | Audit33 Lows fix | wave115/task663-lows/ | RUNNING | 2027-01-01 |
-| 664 | Security engineer | Fuzzing round 48 | wave115/task664-fuzz48/ | RUNNING | 2027-01-01 |
+| 661 | Merge engineer | Merge v111 (UNCOUNTED) | wave115/task661-merge-v111/ | DONE-UNCOUNTED (canonical v111 board 430) | 2027-01-01 |
+| 662 | QA engineer | Clean-clone v111 (UNCOUNTED) | wave115/task662-clean-clone/ | DONE-UNCOUNTED (v110, deterministic failures flagged) | 2027-01-01 |
+| 663 | Security engineer | Audit33 Lows fix | wave115/task663-lows/ | PASS (Audit33 Lows 9/9) | 2027-01-01 |
+| 664 | Security engineer | Fuzzing round 48 | wave115/task664-fuzz48/ | PASS (fuzz48 reachable, 1 fixed) | 2027-01-01 |
+| 665 | Merge engineer | Merge v112 (UNCOUNTED) | wave116/task665-merge-v112/ | RUNNING | 2027-01-01 |
+| 666 | QA engineer | Clean-clone v112 (UNCOUNTED) | wave116/task666-clean-clone/ | RUNNING | 2027-01-01 |
+| 667 | Security engineer | Security audit 34 | wave116/task667-audit34/ | RUNNING | 2027-01-01 |
+| 668 | Product engineer | User milestone: search overview 2 | wave116/task668-search2/ | RUNNING | 2027-01-01 |

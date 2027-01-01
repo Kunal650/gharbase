@@ -297,8 +297,10 @@ class Audit31M1ShapesTest(unittest.TestCase):
         assert_all_surfaces(self, "sl" + "." + S + S)
 
     def test_provider_generic_prefixes_visible(self):
+        # Audit33 superseded: ck_ long-tail now flags
+        # (WooCommerce consumer key).
         for prefix in ("s" + "k", "upstash" + "_",
-                       "ck" + "_", "msg91" + "_",
+                       "msg91" + "_",
                        "phonepe" + "_", "convex" + "_",
                        "ghost" + "_"):
             with self.subTest(prefix=prefix):
