@@ -24,7 +24,7 @@ PAD = "x " * 100
 class MergeV111(unittest.TestCase):
     def test_board_430(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("434 / 10,000", board)
+        self.assertIn("436 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 

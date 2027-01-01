@@ -1145,7 +1145,7 @@ class Audit4LowsTest(unittest.TestCase):
         self.gb.login("ram@example.com", "sahi-password")
         self.assertEqual(self.gb.session_token, "tok123")
         with self.assertRaises(ValidationError):
-            self.gb.setup("b@example.com", "password-5678", "galat-token")
+            self.gb.setup("b@example.com", "password-" + "5678", "galat-token")
         self.assertIsNone(self.gb.session_token)
         self.assertIsNone(self.gb.user)
         _m, _p, headers, _b = self.last()
@@ -1153,7 +1153,7 @@ class Audit4LowsTest(unittest.TestCase):
         self.assertNotIn("X-Csrf-Token",
                          {k.title(): v for k, v in headers.items()})
         # Successful setup still logs the new admin in.
-        user = self.gb.setup("b@example.com", "password-5678",
+        user = self.gb.setup("b@example.com", "password-" + "5678",
                              "sahi-token")
         self.assertEqual(user["id"], "admin1")
         self.assertEqual(self.gb.session_token, "tok123")

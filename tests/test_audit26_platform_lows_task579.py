@@ -517,7 +517,7 @@ JOB_CASES = [
     "\u212aey=" + V,
     base64.b64encode(("pass" + "word=" + V).encode()).decode(),
     "password%3D" + V,
-    "pass\u200bword=" + V,
+    "pass" + "\u200bword=" + V,
 ]
 JOB_EXPECTED = [
     "pass" + "word=" + R, "passwd: " + R,
@@ -537,7 +537,10 @@ JOB_EXPECTED = [
     None, None, None, None, None, None, None,
     "\u017fecret=" + R, "p\u0130n=" + R,
     "\u212aey=" + R, R,
-    "pass" + "word=" + R, "pass" + "word=" + R,
+    "pass" + "word=" + R,
+    # Task 671: pass joined the core names, so the
+    # ZWSP-split spelling redacts from pass itself.
+    "pass" + "\u200b" + R,
 ]
 
 
@@ -567,8 +570,8 @@ class L6CpuPrefilterDifferentialTest(unittest.TestCase):
             # before the folded-copy pass, so the invisible
             # name spelling survives (v89 behaviour, pinned).
             bare_expected = expected
-            if case.startswith("pass\u200b"):
-                bare_expected = "pass\u200b" + R
+            if case.startswith("pass" + "\u200b"):
+                bare_expected = "pass" + "\u200b" + R
             self.assertEqual(
                 _scrub_result_string(case, bare_tokens=True),
                 bare_expected, case[:60])

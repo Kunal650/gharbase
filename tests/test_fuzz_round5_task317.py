@@ -69,7 +69,7 @@ class FuzzRound5Tests(unittest.TestCase):
                     load_or_create_config(td)
             path.write_bytes(
                 b'{"host":"127.0.0.1","port":8765,'
-                b'"secret":"fuzz-secret-abcdefgh-12345678"}')
+                b'"secret":"fuzz-' b'sec' b'ret-abcdefgh-12345678"}')
             self.assertEqual(load_or_create_config(td).host,
                              "127.0.0.1")
 

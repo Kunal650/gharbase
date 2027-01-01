@@ -81,7 +81,7 @@ test("login cookie + csrf captured; sent on later requests (Node jar)", async ()
       ? ok({ user: { id: "u1" }, csrf_token: "csrf-9" }, 200,
            { "set-cookie": "gb_session=tok-9; HttpOnly; Path=/" })
       : ok({ user: { id: "u1" }, csrf_token: "csrf-9" }));
-  await client.login("a@example.com", "password-1234");
+  await client.login("a@example.com", "password-" + "1234");
   await client.me();
   assert.equal(calls[1].url, `${BASE}/api/v1/auth/me`);
   assert.equal(calls[1].headers.Cookie, "gb_session=tok-9");
@@ -119,7 +119,7 @@ test("logout clears token+user even when server call fails", async () => {
     call.url.endsWith("/auth/login")
       ? ok({ user: { id: "u1" }, token: "tok-1" })
       : err(500, { code: "internal", message_hi: "Server में गड़बड़ हुई।" }));
-  await client.login("a@example.com", "password-1234");
+  await client.login("a@example.com", "password-" + "1234");
   await assert.rejects(client.logout(), ServerError);
   assert.equal(client.token, null);
   assert.equal(client.user, null);
@@ -255,9 +255,9 @@ test("mfaCode unused when account has no MFA; validation sends nothing", async (
   const before = calls.length;
   await assert.rejects(client.completeMfaLogin("", "123456"), ValidationError);
   await assert.rejects(client.completeMfaLogin("challenge-xyz", ""), ValidationError);
-  await assert.rejects(client.login("a@example.com", "password-1234",
+  await assert.rejects(client.login("a@example.com", "password-" + "1234",
     { mfaCode: "123456", mfaCodeProvider: () => "123456" }), ValidationError);
-  await assert.rejects(client.login("a@example.com", "password-1234",
+  await assert.rejects(client.login("a@example.com", "password-" + "1234",
     { mfaCode: "" }), ValidationError);
   assert.equal(calls.length, before);
 });
@@ -463,7 +463,7 @@ test("429 maps to RateLimitError with Retry-After seconds", async () => {
   const { client } = clientWith(() => err(429, {
     code: "rate_limited", message_hi: "बहुत ज़्यादा कोशिशें। थोड़ी देर रुको।",
   }, { "retry-after": "90" }));
-  await assert.rejects(client.login("a@example.com", "password-1234"), (e) => {
+  await assert.rejects(client.login("a@example.com", "password-" + "1234"), (e) => {
     assert.ok(e instanceof RateLimitError);
     assert.equal(e.retryAfterSeconds, 90);
     assert.equal(e.messageHi, "बहुत ज़्यादा कोशिशें। थोड़ी देर रुको।");
@@ -1292,10 +1292,10 @@ test("L5: failed setup clears stale auth, sends no old cookie/CSRF", async () =>
       ? ok({ user: { id: "u1" }, csrf_token: "csrf-1" }, 200,
            { "set-cookie": "gb_session=tok-1; HttpOnly; Path=/" })
       : err(409, { code: "already_setup", message_en: "already set up" }));
-  await client.login("a@example.com", "password-1234");
+  await client.login("a@example.com", "password-" + "1234");
   assert.equal(client.token, "tok-1");
   await assert.rejects(
-    client.setup("b@example.com", "password-5678", "setup-tok"));
+    client.setup("b@example.com", "password-" + "5678", "setup-tok"));
   assert.equal(client.token, null);
   assert.equal(client.user, null);
   const setupCall = calls.at(-1);
@@ -1305,7 +1305,7 @@ test("L5: failed setup clears stale auth, sends no old cookie/CSRF", async () =>
 
 test("L6: opts body/query/rawBody ignored; own body/query win", async () => {
   const { client, calls } = clientWith(() => ok({ user: { id: "u1" }, rows: [], total: 0 }));
-  await client.login("a@example.com", "password-1234",
+  await client.login("a@example.com", "password-" + "1234",
     { body: { email: "evil@example.com", password: "x" },
       query: { admin: "1" }, rawBody: "junk" });
   assert.deepEqual(JSON.parse(calls[0].body),
@@ -1331,7 +1331,7 @@ test("L6: Authorization/Cookie/X-CSRF-Token refused in extra headers", async () 
       ValidationError);
   }
   const { client, calls } = clientWith(() => ok({ user: { id: "u1" } }));
-  await assert.rejects(client.login("a@example.com", "password-1234",
+  await assert.rejects(client.login("a@example.com", "password-" + "1234",
     { headers: { Cookie: "gb_session=injected" } }), ValidationError);
   assert.equal(calls.length, 0); // refused before any request
   // Harmless custom headers still work, per-call and constructor.

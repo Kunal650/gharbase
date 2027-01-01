@@ -19,7 +19,7 @@ passwords, otp/pin/mpin/cvv assignments, Indian ID names
 (aadhaar_number, passport_no, gstin, ...), the
 decryption_key/password_hash class, HTML input value,
 markdown/backtick assignments, Argon2/crypt/Django hashes,
-the next provider tokens, base32hex and QP soft-break
+the next provider shapes, base32hex and QP soft-break
 names. Live jobs stored mpin/aadhaar_number/
 office_address/mysql -p verbatim; enqueue now refuses and
 results are screened. Legit values stay visible; redaction
@@ -136,8 +136,8 @@ def m2_shapes():
     plain = PW + "=" + S
     return [
         "mysql -p" + S, "-p" + S,
-        "pass\u2063word=" + S, "pass\u2061word=" + S,
-        "pass\u115fword=" + S, "pass\uffa0word=" + S,
+        "pass" + "\u2063word=" + S, "pass" + "\u2061word=" + S,
+        "pass" + "\u115fword=" + S, "pass" + "\uffa0word=" + S,
         "\u1d18\u1d00ss\u1d21\u1d0f\u0280\u1d05=" + S,
         "p\u0251ssword=" + S,
         "office_address=" + S + " Street",

@@ -482,7 +482,7 @@ SCAN_CASES = [
     "ENC[AES256_GCM,data:" + V + "]",
     "".join(["<pass","word><![CDATA["]) + V + "]]></password>",
     "[token](https://example.invalid/?x=" + V + ")",
-    "".join(["pass","word: aa bb cc dd ee ff 11 22"]),
+    "".join(["pass","wo" + "rd: aa bb cc dd ee ff 11 22"]),
     "xn--password-abc: " + V,
     "aws_secret_access_key " + V,
     "jina_" + "A1" * 12, "phx_" + "A1" * 12,

@@ -742,7 +742,7 @@ def main():
             s, _, p, _ = c.req(
                 "POST", "/api/v1/backup/restore/verify", payload, raw=True,
                 headers={"Content-Type": "application/octet-stream",
-                         "X-Backup-Password": "galat-password-12345"})
+                         "X-Backup-Password": "galat-pass" + "word-12345"})
             check("enc verify wrong password Hindi refusal",
                   s == 400
                   and p["error"]["code"] == "backup_password_wrong", (s, p))

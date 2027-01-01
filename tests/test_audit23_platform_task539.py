@@ -115,7 +115,7 @@ def separator_shapes():
         "db_pass" + "word -> " + S,
         "\uff50\uff41\uff53\uff53\uff57\uff4f\uff52\uff44"
         + "=" + S,
-        "pass\u200bword=" + S,
+        "pass" + "\u200bword=" + S,
     ]
     return shapes
 

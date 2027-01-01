@@ -62,6 +62,7 @@
   <a href="#/webhook-health-overview" data-nav="webhook-health-overview" data-i18n="nav_whhov" hidden>Webhook की सेहत</a>
   <a href="#/report-health-overview" data-nav="report-health-overview" data-i18n="nav_rhov" hidden>रिपोर्ट की सेहत</a>
   <a href="#/search-health-overview" data-nav="search-health-overview" data-i18n="nav_shov" hidden>खोज की सेहत</a>
+  <a href="#/activity-health-overview" data-nav="activity-health-overview" data-i18n="nav_ahov" hidden>गतिविधि की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1235,6 +1236,27 @@
         <a class="btn ghost" href="#/search" data-i18n="shov_open_search">सब खोजो page खोलो</a>
         <a class="btn ghost" href="#/tables-overview" data-i18n="shov_open_tables">तालिकाओं का हाल खोलो</a>
         <button type="button" id="shov-refresh-btn" class="btn ghost" data-i18n="shov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Task 672: activity-health overview (admin, counts-only) over
+       the latest-50 audit events + reports aggregate + health disk
+       state: success/failure rates, freshness, actor/kind
+       concentration, login failures, failure streak. Actor/target
+       names are never rendered. Distinct from Task 608
+       #/activity-overview. Non-admins: note, no fetch. -->
+  <section id="view-activity-health-overview" class="view" aria-labelledby="ahov-title" hidden>
+    <h2 id="ahov-title" tabindex="-1" data-i18n="ahov_title">गतिविधि की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="ahov_note">हाल की गतिविधि कितनी सेहतमंद है: सफलता/नाकामी की दर, आख़िरी घटना कितनी पुरानी, एक ही user या एक ही तरह के काम का दबदबा, login नाकामियाँ और लगातार नाकामियों की लड़ी। सिर्फ़ गिनती, दर और समय दिखता है — किसी का नाम/email या target नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="ahov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="ahov-main" hidden>
+      <p class="note" id="ahov-verdict" aria-live="polite"></p>
+      <ul id="ahov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/activity" data-i18n="ahov_open_activity">हाल की गतिविधि page खोलो</a>
+        <button type="button" id="ahov-refresh-btn" class="btn ghost" data-i18n="ahov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

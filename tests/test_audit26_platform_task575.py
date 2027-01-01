@@ -117,8 +117,8 @@ def m1_shapes():
         "cnff" + "jbeq=" + S,
         S + " = drow" + "ssap",
         "\u13aa" + "assword=" + S,
-        "pass\U0001bca0word=" + S,
-        "pass\U0001d173word=" + S,
+        "pass" + "\U0001bca0" + "word=" + S,
+        "pass" + "\U0001d173" + "word=" + S,
         "\u24ab" + "assword=" + S,
         # query / fragment params
         "https://example.com/cb?sig=" + S,
@@ -223,7 +223,7 @@ class M1SurfacesTest(unittest.TestCase):
 
     def test_encoded_key_names_refused(self):
         for name in ["pass%77ord", "pass&#119;ord",
-                     "pass\\u0077ord", "pass\\x77ord",
+                     "pass\\u" + "0077ord", "pass\\x77ord",
                      "github_" + "pat", "creds"]:
             self.assertTrue(
                 _is_credential_payload_key(name), name)

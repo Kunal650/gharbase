@@ -22,6 +22,52 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 117 — Activity-health overview (Task 672, 2027-01-01)
+
+### Added
+
+- Hindi activity-health overview (`#/activity-health-overview`,
+  admin-only, counts/rates/times only) over the latest-50 audit
+  events + reports aggregate + admin health disk state:
+  success/failure rates, newest-event freshness, actor/kind
+  concentration, login failures, consecutive-failure streak.
+  Distinct from Task 608 `#/activity-overview` (totals/kinds).
+  Actor/target names are counted transiently and never stored
+  or rendered; non-admins get an honest note and no fetch;
+  missing data renders "could not tell", never an invented
+  number. Zero backend changes.
+
+## Wave 117 — Audit34 Medium fix (Task 671, 2027-01-01)
+
+### Security
+
+- Next leak shapes across audit redaction, scanner,
+  board and jobs are now redacted/refused: imaging/
+  lab-hormone/fertility/STD/addiction, scheme-loan/
+  licence, portfolio/tax, history/diary, payslip/
+  marks, deed/custody and PUK2/plural/camel credential
+  names (285 names added to the shared shape table,
+  1228 -> 1513), CJK-bracket/modifier-letter/
+  letterlike/invisible-math separators, secret/auth/
+  license-key code-is and value-is-the-password
+  phrasings, . # @ _ - core-name tails, /mri/-class
+  URL paths, next command forms (openssl -k, cargo
+  login, mosquitto_sub/mqttx -P, ccrypt -K,
+  ldappasswd, rpcclient -U, pdfcpu -upw, bw login,
+  gopass insert echo pipe, authkey), distinct
+  provider prefixes with a short tail (sq0idp-/
+  shppa_/prj_live_sk_/fsq3/sgp_/alcht_/doo1_/AWS
+  key-id prefixes) and structured Plivo/Intercom/
+  DeepL/Salesforce/Asana/OVH shapes, next i18n
+  password names (308 -> 334) and the arrow/star/
+  section class tails for every i18n name. Audit34
+  probe1: names 251 imperfect -> 13 (deliberate
+  lower-weight labels only), separators/phrasings/
+  paths/query/headers/CLI/commands/i18n -> 0,
+  providers 26 -> 3 (publishable/generic only).
+  Live jobs 22/22 verbatim -> refused/screened,
+  scheduler refused. Audit34 Lows 9 remain open.
+
 ## Wave 116 — Search-health overview (Task 668, 2027-01-01)
 
 ### Added

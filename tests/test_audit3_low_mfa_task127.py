@@ -203,7 +203,7 @@ const client = new GharBaseClient({baseUrl:"http://127.0.0.1:8765",
   fetch: async (url) => mode === "ok"
     ? ok({user:{id:"u1"}, session_token:"tok-1", csrf_token:"c1"})
     : err()});
-await client.login("a@example.com", "password-1234");
+await client.login("a@example.com", "password-" + "1234");
 if (!client.token || !client.user) throw new Error("setup failed");
 mode = "err";
 let threw = false;

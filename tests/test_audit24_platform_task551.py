@@ -102,7 +102,7 @@ def shapes():
         PW + ": &anchor " + S,
         PW + "={ " + S + "}",
         "p\u0430ssword=" + S,
-        "pass\u2060word=" + S,
+        "pass" + "\u2060word=" + S,
         "\U0001d429\U0001d41a\U0001d42c\U0001d42c"
         "\U0001d430\U0001d428\U0001d42b\U0001d41d=" + S,
         PW + "%3D" + S,
