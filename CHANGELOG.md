@@ -22,6 +22,35 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 116 — Search-health overview (Task 668, 2027-01-01)
+
+### Added
+
+- Hindi "खोज की सेहत" (`#/search-health-overview`,
+  admin-only) over the existing table list + describe
+  (first 50), latest report totals, admin health disk
+  state and latest-50 audit table events: search
+  coverage/readiness rates, hidden/indexed posture,
+  public-read exposure share, rows-per-searchable-table
+  estimate. Counts/rates only — table/column names and
+  row data are never stored or rendered; non-admins get
+  an honest note and no fetch. Distinct from Task 600
+  `#/search-overview`. Zero backend changes.
+
+## Wave 116 — Audit34 recorded (Task 667, 2027-01-01)
+
+### Security
+- Audit34 recorded open: 0 Critical / 0 High / 1 Medium /
+  9 Low (see `docs/audits/AUDIT34.md`). Medium: next leak
+  shapes across the shared scrub table (names, separators,
+  paths, commands, provider prefixes, i18n tails; live jobs
+  stored next payloads verbatim). Lows include embedded-image
+  geometry unjudged, PNG compressed ancillary amplification,
+  zip-inner next container/macro/build set, backup/webhook/SDK
+  next candidates, pilot/report combined assemblies, scrub
+  CPU constants, IDNA divergence. Findings open; fixes follow
+  in later waves. Audit33 is fully fixed canonical.
+
 ## Wave 115 — Fuzz round 48 (Task 664, 2027-01-01)
 
 ### Security

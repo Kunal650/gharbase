@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **432 / 10,000 tasks passed (4.32%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **434 / 10,000 tasks passed (4.34%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2027-01-01 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -464,6 +464,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 660 | Product engineer | User milestone\: reports overview 2 | wave114/task660-reports2/ | PASS | 2027-01-01 |
 | 663 | Security engineer | Audit33 Lows fix | wave115/task663-lows/ | PASS | 2027-01-01 |
 | 664 | Security engineer | Fuzzing round 48 | wave115/task664-fuzz48/ | PASS | 2027-01-01 |
+| 667 | Security engineer | Security audit 34 | wave116/task667-audit34/ | PASS | 2027-01-01 |
+| 668 | Product engineer | User milestone\: search overview 2 | wave116/task668-search2/ | PASS | 2027-01-01 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2578,8 +2580,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000899` 2027-01-01 · attempt 1 · ASSIGNED
 - `L-000900` 2027-01-01 · attempt 1 · PASS
 
+### Task 667 — standing state: PASS
+
+- `L-000901` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000902` 2027-01-01 · attempt 1 · PASS
+
+### Task 668 — standing state: PASS
+
+- `L-000903` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000904` 2027-01-01 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (900 entries, head `3e0266203c71`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (904 entries, head `5c25fbb07f7d`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

@@ -61,6 +61,7 @@
   <a href="#/backup-health-overview" data-nav="backup-health-overview" data-i18n="nav_bhov" hidden>बैकअप की सेहत</a>
   <a href="#/webhook-health-overview" data-nav="webhook-health-overview" data-i18n="nav_whhov" hidden>Webhook की सेहत</a>
   <a href="#/report-health-overview" data-nav="report-health-overview" data-i18n="nav_rhov" hidden>रिपोर्ट की सेहत</a>
+  <a href="#/search-health-overview" data-nav="search-health-overview" data-i18n="nav_shov" hidden>खोज की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1211,6 +1212,29 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/reports" data-i18n="rhov_open_reports">रिपोर्ट page खोलो</a>
         <button type="button" id="rhov-refresh-btn" class="btn ghost" data-i18n="rhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Task 668: search-health overview (admin, counts-only) over
+       the table list + describe (first 50), latest report totals,
+       health disk state and latest-50 audit table events: search
+       coverage/readiness rates, hidden/indexed posture and
+       public-read exposure. Table/column names and row data are
+       never rendered. Distinct from Task 600 #/search-overview.
+       Non-admins: note, no fetch. -->
+  <section id="view-search-health-overview" class="view" aria-labelledby="shov-title" hidden>
+    <h2 id="shov-title" tabindex="-1" data-i18n="shov_title">खोज की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="shov_note">खोज कितनी तैयार और सुरक्षित है: कितनी tables में खोज चल सकती है, कितने column खोजे जा सकते हैं, छिपे column कितने हैं, और खोज सबको खुली तो नहीं। सिर्फ़ गिनती और दर दिखती है — किसी table/column का नाम या row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="shov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="shov-main" hidden>
+      <p class="note" id="shov-verdict" aria-live="polite"></p>
+      <ul id="shov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/search" data-i18n="shov_open_search">सब खोजो page खोलो</a>
+        <a class="btn ghost" href="#/tables-overview" data-i18n="shov_open_tables">तालिकाओं का हाल खोलो</a>
+        <button type="button" id="shov-refresh-btn" class="btn ghost" data-i18n="shov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>
