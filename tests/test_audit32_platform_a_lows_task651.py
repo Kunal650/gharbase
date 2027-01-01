@@ -263,9 +263,9 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
         _parse_base_url("https://example.com")
         _parse_base_url("https://8.8.8.8.sslip.io")
         _parse_base_url("https://2026-report.sslip.io")
-        # Deliberate SDK LAN (self-hosting).
-        for host in ("x.localdomain", "x.home.arpa",
-                     "x.duckdns.org.evil.example",
+        # Deliberate SDK LAN (self-hosting; Audit36
+        # flips .localdomain/home.arpa).
+        for host in ("x.duckdns.org.evil.example",
                      "169.254.170.2", "10.0.2.2"):
             _parse_base_url("https://" + host)
 

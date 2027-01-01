@@ -446,8 +446,10 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
         for host in self._bad_hosts():
             with self.assertRaises(WebhookError, msg=host):
                 validate_webhook_url("https://" + host)
+        # Audit36 flips the appliance remainders.
         for label in self.APPLIANCE:
-            validate_webhook_url("https://x." + label)
+            with self.assertRaises(WebhookError, msg=label):
+                validate_webhook_url("https://x." + label)
         for host in self.PUBLIC_HOSTING:
             validate_webhook_url("https://x." + host)
         validate_webhook_url("https://example.com")
@@ -474,13 +476,16 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
                                    msg=host):
                 _parse_base_url("https://" + host)
         for label in self.APPLIANCE:
-            _parse_base_url("https://x." + label)
+            with self.assertRaises(PyValidationError,
+                                   msg=label):
+                _parse_base_url("https://x." + label)
         for host in self.PUBLIC_HOSTING:
             _parse_base_url("https://x." + host)
         _parse_base_url("https://example.com")
         _parse_base_url("https://8.8.8.8.sslip.io")
-        # Deliberate SDK LAN (self-hosting).
-        for host in ("x.localhost", "metadata.gcp.local",
+        # Deliberate SDK LAN (self-hosting; Audit36
+        # flips .local, so metadata.gcp.local refuses).
+        for host in ("x.localhost",
                      "metadata.docker", "x.docker",
                      "169.254.169.254", "myserver"):
             _parse_base_url("https://" + host)
@@ -493,7 +498,7 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
             self.assertEqual(verdicts[host], "ref", host)
         for label in self.APPLIANCE:
             self.assertEqual(
-                verdicts["x." + label], "ACC", label)
+                verdicts["x." + label], "ref", label)
 
     def test_other_sdk_code_and_vectors(self):
         needles = ("homey", "wireguard", "freemyip.com",

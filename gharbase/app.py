@@ -4694,7 +4694,8 @@ def _make_handler(app: GharBaseApp):
                             "only; login session chahiye "
                             "yahan.")
                 # Audit35 auth-L1: the fuzz48/49 refusal
-                # (fuzz50 joined it at merge v118)
+                # (fuzz50 joined it at merge v118;
+                # fuzz51 joins it in Task 700)
                 # below used to sit inside the /api/v1
                 # dispatch, so GET /health and the static
                 # shell returned 200 with the same headers
@@ -4708,7 +4709,7 @@ def _make_handler(app: GharBaseApp):
                 # and OPTIONS / wrong-method refusals above
                 # keep their 405 -- no route answers 200
                 # ignoring these headers). The refused set
-                # is exactly fuzz48+49+50: normal browser
+                # is exactly fuzz48+49+50+51: normal browser
                 # headers (Accept/-Encoding/-Language,
                 # If-None-Match revalidation, SSE
                 # Last-Event-ID) are not in it and keep
@@ -4872,6 +4873,54 @@ def _make_handler(app: GharBaseApp):
                               "X-Hard-Delete", "X-Confirm",
                               "X-Skip-Validation", "X-Bypass",
                               "X-Admin-Override", "X-Sudo"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                # Fuzz round 51 (Task 700): search-page /
+                # ownership / priority-SLA / workflow-
+                # approval / plan-quota / feature-flag /
+                # cache-semantic headers were silently
+                # ignored too -- X-Search / X-Page
+                # searched and paged nothing, X-Owner /
+                # X-Created-By assigned nobody (the row
+                # still belongs to the session user),
+                # X-Priority / X-Deadline queued and
+                # escalated nothing, X-Approval /
+                # X-State approved and transitioned
+                # nothing, X-Plan / X-Quota raised no
+                # limit, X-Feature-Flag / X-Variant
+                # enabled no variant, and X-No-Cache /
+                # X-Refresh revalidated nothing (plain
+                # Cache-Control stays advisory; the
+                # X- spelling claims semantics this
+                # server does not run). Refuse the
+                # shapes instead of ignoring them.
+                for _name in ("X-Search", "X-Query",
+                              "X-Keyword", "X-Full-Text",
+                              "X-Match", "X-Contains",
+                              "X-Page", "X-Per-Page",
+                              "X-Page-Size",
+                              "X-Owner", "X-Owner-Id",
+                              "X-Assignee", "X-Created-By",
+                              "X-Updated-By", "X-Actor",
+                              "X-Actor-Id",
+                              "X-Priority", "X-Urgency",
+                              "X-SLA", "X-Deadline",
+                              "X-Due-Date", "X-Escalate",
+                              "X-Approval", "X-Approved-By",
+                              "X-Workflow", "X-State",
+                              "X-Status", "X-Stage",
+                              "X-Transition",
+                              "X-Plan", "X-Quota",
+                              "X-Rate-Limit", "X-Usage",
+                              "X-Billing", "X-Entitlement",
+                              "X-Feature", "X-Feature-Flag",
+                              "X-Flag", "X-Experiment",
+                              "X-Variant", "X-Bucket",
+                              "X-Cache", "X-Cache-Control",
+                              "X-No-Cache", "X-Refresh",
+                              "X-Revalidate", "X-Stale"):
                     if self.headers.get_all(_name):
                         raise _err(
                             400, "bad_request",

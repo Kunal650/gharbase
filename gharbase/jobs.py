@@ -5536,6 +5536,30 @@ _CANDIDATE46_RE = re.compile(
     r"\s*['\"`]?\s*"
     r"(?::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d])"
     r"\s*\S")
+# Audit36 platform L5: command-dense repeats
+# (pass show / vault kv get / curl -u user:x /
+# keychain find-generic-password) paid the
+# candidate regex's backtracking at every word
+# although the only separator is the colon in
+# user:x and no candidate name precedes it. On
+# dense-repeat text candidates are extracted
+# anchored at separator occurrences instead:
+# every pattern-46 match carries its separator
+# immediately after the name (optional quote/
+# space), so the candidate is the last up to
+# four word groups in the window before a
+# separator -- a superset of the old regex's
+# candidates, judged by the same extracted
+# name alternation (names added later are
+# covered automatically). Distinct windows are
+# judged once. Varied text keeps the old scan.
+_CANDIDATE46_SEP_RE = re.compile(
+    r"::=|:::|===|=>|->|:=|==|::|[:=\uff1a\uff1d]")
+_CANDIDATE46_TAIL_RE = re.compile(
+    r"([A-Za-z0-9]{1,64}(?:[_\- ][A-Za-z0-9]{1,64}){0,3})"
+    r"\s*['\"`]?\s*\Z")
+_CANDIDATE46_TOKEN_RE = re.compile(
+    r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
 _NAME46_RE = None
 
 
@@ -5551,9 +5575,8 @@ def _pattern46_may_match(folded, ctx) -> bool:
         ctx["pattern46"] = False
         return False
     cache = ctx.setdefault("pattern46_cache", {})
-    result = False
-    for match in _CANDIDATE46_RE.finditer(folded):
-        candidate = match.group(1)
+
+    def _candidate_verdict(candidate):
         verdict = cache.get(candidate)
         if verdict is None:
             verdict = False
@@ -5562,14 +5585,49 @@ def _pattern46_may_match(folded, ctx) -> bool:
                 if _NAME46_RE.match(suffix):
                     verdict = True
                     break
-                cut = re.match(r"[A-Za-z0-9]+[_\- ]", suffix)
+                cut = re.match(
+                    r"[A-Za-z0-9]+[_\- ]", suffix)
                 if not cut:
                     break
                 suffix = suffix[cut.end():]
             cache[candidate] = verdict
-        if verdict:
-            result = True
-            break
+        return verdict
+
+    result = False
+    _dense36 = False
+    if len(folded) >= 1024 and folded.isascii():
+        _tokens36 = _CANDIDATE46_TOKEN_RE.findall(folded)
+        _dense36 = len(_tokens36) >= 64 \
+            and len(set(_tokens36)) <= 64 \
+            and len(set(_tokens36)) * 8 <= len(_tokens36)
+    if _dense36:
+        _seen_windows36 = set()
+        for sep in _CANDIDATE46_SEP_RE.finditer(folded):
+            _after = sep.end()
+            while _after < len(folded) \
+                    and folded[_after] in " \t\r\n\f\v" \
+                    and _after - sep.end() <= 4096:
+                _after += 1
+            if _after >= len(folded):
+                continue
+            if _after - sep.end() > 4096:
+                result = True
+                break
+            window = folded[
+                max(0, sep.start() - 192):sep.start()]
+            if window in _seen_windows36:
+                continue
+            _seen_windows36.add(window)
+            tail = _CANDIDATE46_TAIL_RE.search(window)
+            if tail is not None and _candidate_verdict(
+                    tail.group(1)):
+                result = True
+                break
+    else:
+        for match in _CANDIDATE46_RE.finditer(folded):
+            if _candidate_verdict(match.group(1)):
+                result = True
+                break
     ctx["pattern46"] = result
     return result
 
@@ -5728,11 +5786,20 @@ def _audit34_anchored_pattern_may_match(
         for candidate in hit_set
         if all(part in _ids
                for part in candidate.split("_"))}
+    # Audit36 L5: same starts; only positions whose
+    # token can head a hit n-gram pay the tuple
+    # checks (command/credential-dense repeats
+    # paid three tuple slices per token).
+    _hit_widths = {}
+    for gram in _hit_grams:
+        if len(gram) > 1:
+            _hit_widths.setdefault(
+                gram[0], set()).add(len(gram))
     for i, (token, pos) in enumerate(positions):
         if token in hit_set:
             starts.extend(
                 pos + off for off in _token_offsets(token))
-        for width in (2, 3, 4):
+        for width in _hit_widths.get(_word_ids[i], ()):
             if tuple(_word_ids[i:i + width]) \
                     in _hit_grams:
                 starts.append(pos)
@@ -6082,13 +6149,21 @@ def _audit30_gate_triggers():
     for index in (58, 61):
         triggers[index] = ((_SEP_VALUE_GATE_RE,),)
     # Audit31 L5 candidate-name gates.
-    triggers[52] = ((_CANDIDATE52_GATE_RE,),
-                    (_SEP_VALUE_GATE_RE,))
-    triggers[54] = ((_CANDIDATE54_GATE_RE,),
-                    (_SEP_VALUE_GATE_RE,))
+    # Audit36 L5: groups are AND conditions, so
+    # judge the cheap separator/name value gate
+    # before the candidate-name gate --
+    # command/credential-dense text with only
+    # short values paid the candidate anchored
+    # evaluation whole although the separator
+    # gate already refuses it. Verdicts are
+    # unchanged (differential-tested).
+    triggers[52] = ((_SEP_VALUE_GATE_RE,),
+                    (_CANDIDATE52_GATE_RE,))
+    triggers[54] = ((_SEP_VALUE_GATE_RE,),
+                    (_CANDIDATE54_GATE_RE,))
     triggers[7] = ((_PROVIDER7_GATE_RE,),)
-    triggers[48] = ((_CANDIDATE48_GATE_RE,),) \
-        + triggers[48]
+    triggers[48] = triggers[48] \
+        + ((_CANDIDATE48_GATE_RE,),)
     triggers[55] = ((_CANDIDATE55_GATE_RE,),) \
         + triggers[55]
     triggers[53] = (("key",), (_SEP_VALUE_GATE_RE,))

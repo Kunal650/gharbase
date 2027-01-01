@@ -268,18 +268,21 @@ class L4ReportCombinedNextTest(unittest.TestCase):
 
     def test_new_boundaries_still_validate(self):
         cases = [
-            # Skipped n//40 beside 200 tables.
-            lambda r: _tables200(r, skipped=5),
-            # text_hi at the new cap.
-            lambda r: r.update(text_hi="x" * 24576),
-            # Pending at 1,000 floor / 10x completed.
+            # Skipped n//80 beside 200 tables
+            # (Audit36; was n//40).
+            lambda r: _tables200(r, skipped=2),
+            # text_hi at the new cap (Audit36).
+            lambda r: r.update(text_hi="x" * 22528),
+            # Pending at 1,000 floor / 5x completed
+            # (Audit36; was 10x / done 50,000).
             lambda r: r.update(jobs={
                 "queued": 1000, "running": 0,
                 "done": 0, "dead": 0}),
             lambda r: r.update(jobs={
-                "queued": 500_000, "running": 1000,
-                "done": 50_000, "dead": 0}),
-            # Backup exactly 1 byte/100 rows.
+                "queued": 125_000, "running": 1000,
+                "done": 25_000, "dead": 0}),
+            # Backup exactly 1 byte/50 rows
+            # (Audit36; was 1 byte/100 rows).
             lambda r: (
                 r.update(
                     tables=[{"name": "t",
@@ -291,17 +294,18 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                             "new_rows": 0,
                             "updated_rows": 0}),
                 r["backup"].update(
-                    last_backup_size_bytes=10_000_000)),
-            # 10 GiB backup beside 1e12 rows.
+                    last_backup_size_bytes=20_000_000)),
+            # 10 GiB backup beside 5e11 rows
+            # (Audit36; was 1e12).
             lambda r: (
                 r.update(
                     tables=[{"name": f"t{i}",
-                             "total_rows": 5 * 10 ** 9,
+                             "total_rows": 25 * 10 ** 8,
                              "new_rows": 0,
                              "updated_rows": 0}
                             for i in range(200)],
                     totals={"tables": 200,
-                            "rows": 10 ** 12,
+                            "rows": 5 * 10 ** 11,
                             "new_rows": 0,
                             "updated_rows": 0},
                     tables_skipped=0),
@@ -315,11 +319,11 @@ class L4ReportCombinedNextTest(unittest.TestCase):
         report = _base_report()
         report["tables"] = [
             {"name": "t" + "a" * 62,
-             "total_rows": 10 ** 12, "new_rows": 17500,
-             "updated_rows": 17500}
+             "total_rows": 10 ** 12, "new_rows": 8750,
+             "updated_rows": 8750}
             for _ in range(200)]
         self.assertLessEqual(
-            len(render_report_hi(report)), 24576)
+            len(render_report_hi(report)), 22528)
 
     def test_generated_round_trips(self):
         now = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -360,7 +364,7 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                 self.assertLessEqual(
                     report["jobs"]["queued"]
                     + report["jobs"]["running"],
-                    1000 + 10 * report["jobs"]["done"])
+                    1000 + 5 * report["jobs"]["done"])
 
 
 class L5PasskeyDenseCpuGateTest(unittest.TestCase):

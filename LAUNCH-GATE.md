@@ -685,7 +685,7 @@ this pack never contains them).
 
 ## Honest README
 
-- [x] Board block matches the ledger+books (448/10,000, 0 users,
+- [x] Board block matches the ledger+books (450/10,000, 0 users,
       Revenue ₹0, Cost ₹0, 2026-12-31, synced at Task 605; Task 100
       BLOCKED visible); `public/BOARD.md` +
       `public/LEDGER.md` generated from `public/ledger.jsonl` +

@@ -1817,24 +1817,115 @@ _PROVIDER54_TOKEN_RE = re.compile(
     r"[a-z0-9][a-z0-9_\-+/=.:]{11,}")
 
 
-def _gate30_54_may_match(lowered) -> bool:
-    if any(marker in lowered
-           for marker in _STRUCTURED30_MARKERS):
+def _audit36_dense_anchored_may_match(index, text,
+                                      lowered) -> bool:
+    """Audit36 platform L5 dense-repeat anchored gate.
+
+    Command-dense text (pass show / vault kv get /
+    curl -u / keychain find-generic-password
+    repeats) satisfied the pattern-54 structured
+    gate on the bare marker "vault" and paid the
+    8.3k-char regex whole (~6.2 us/char), and the
+    pattern-25 gate on "-p" inside
+    find-generic-password. On dense-repeat text
+    the pattern itself -- whatever arms it
+    carries, including arms added later -- is
+    evaluated anchored at distinct contexts
+    (16 chars before, 256 after) instead of
+    scanned whole. A match of either pattern
+    starts at a token start, a segment start
+    inside a token (after _/-), or the one/two
+    marker chars before a token (<meta,
+    /token/, $ANSIBLE_VAULT, -p, --flag): every
+    arm head is word-boundary/marker anchored,
+    so a head glued inside a segment cannot
+    match, and a future command/provider arm
+    head is likewise a token/segment/marker
+    start. The anchored attempt at a context's
+    first occurrence sees the same lookbehind
+    window and following text. Starts whose
+    context could let a match depend on text
+    past the window (unmatched quote, a
+    >128-char whitespace-free run reaching the
+    window end, phrase/mnemonic value) are never
+    deduped, as in the Audit34 anchored gates;
+    past an attempt cap the gate passes and the
+    pattern runs whole exactly as before.
+    Varied/non-ASCII text keeps the old gate.
+    """
+    if text is None or len(text) != len(lowered) \
+            or _gate30_dense_tokens(lowered) is None:
         return True
-    if _GATE30_SPACED_HEX_RE.search(lowered):
-        return True
-    # Merge v106: pattern 54 also carries a host:port:db:
-    # user: connection-string arm with no provider prefix;
-    # the old value-gate fallback covered it, the token
-    # gate does not.
-    if _COLON_DB_GATE_RE.search(lowered):
-        return True
-    # Search only inside distinct long tokens (see jobs).
-    return any(
-        token[0].isdigit()
-        or _PROVIDER54_GATE_RE.search(token)
-        for token in dict.fromkeys(
-            _PROVIDER54_TOKEN_RE.findall(lowered)))
+    pattern = _PATTERNS[index][1]
+    _offset_cache36 = {}
+    starts = []
+    for match in _CANDIDATE35_TOKEN_RE.finditer(lowered):
+        token, pos = match.group(0), match.start()
+        if pos >= 2 and text[pos - 2:pos] == "--":
+            starts.append(pos - 2)
+        if pos >= 1:
+            starts.append(pos - 1)
+        if token not in _offset_cache36:
+            offsets = [0]
+            offset = 0
+            for segment in token.split("_"):
+                for part in segment.split("-"):
+                    if offset:
+                        offsets.append(offset)
+                    offset += len(part) + 1
+                offset -= 1
+                offset += 1
+            _offset_cache36[token] = offsets
+        starts.extend(
+            pos + off for off in _offset_cache36[token])
+    seen_contexts = set()
+    attempts = 0
+    for pos in starts:
+        context = text[pos:pos + 256]
+        key = (min(pos, 16),
+               text[max(0, pos - 16):pos + 256])
+        if key in seen_contexts:
+            continue
+        _crosses = pos + 256 < len(text) and (
+            context.count("'") % 2
+            or context.count('"') % 2
+            or len(context) - max(
+                context.rfind(" "), context.rfind("\t"),
+                context.rfind("\n")) > 128
+            or "phrase" in lowered[pos:pos + 256]
+            or "mnemonic" in lowered[pos:pos + 256])
+        if not _crosses:
+            seen_contexts.add(key)
+        attempts += 1
+        if attempts > 4096:
+            return True
+        if pattern.match(text, pos):
+            return True
+    return False
+
+
+def _gate30_54_may_match(lowered, text=None) -> bool:
+    if not (any(marker in lowered
+                for marker in _STRUCTURED30_MARKERS)
+            or _GATE30_SPACED_HEX_RE.search(lowered)
+            # Merge v106: pattern 54 also carries a
+            # host:port:db:user: connection-string
+            # arm with no provider prefix; the old
+            # value-gate fallback covered it, the
+            # token gate does not.
+            or _COLON_DB_GATE_RE.search(lowered)
+            # Search only inside distinct long
+            # tokens (see jobs).
+            or any(
+                token[0].isdigit()
+                or _PROVIDER54_GATE_RE.search(token)
+                for token in dict.fromkeys(
+                    _PROVIDER54_TOKEN_RE.findall(
+                        lowered)))):
+        return False
+    # Audit36 L5: dense-repeat confirmation above.
+    return _audit36_dense_anchored_may_match(
+        54, text, lowered)
 
 
 # Audit31 L5: candidate-name gate for pattern 35, ANDed
@@ -2040,21 +2131,45 @@ def _audit34_anchored35_may_match(
     positions = [(m.group(0), m.start())
                  for m in _CANDIDATE35_TOKEN_RE.finditer(
                      lowered)]
+    # Audit36 L5: same starts, without joining a
+    # pair string at every token occurrence on
+    # command/credential-dense repeats (pair hits
+    # by token-id tuple; segment offsets cached
+    # per distinct token).
+    _distinct35 = list(dict.fromkeys(
+        token for token, _ in positions))
+    _ids35 = {t: i for i, t in enumerate(_distinct35)}
+    _word_ids35 = [_ids35[token]
+                   for token, _ in positions]
+    _hit_pairs35 = {
+        (_ids35[candidate[:cut]],
+         _ids35[candidate[cut + 1:]])
+        for candidate in hit_set
+        for cut, ch in enumerate(candidate)
+        if ch == "_"
+        and candidate[:cut] in _ids35
+        and candidate[cut + 1:] in _ids35}
+    _offset_cache35 = {}
     starts = []
     for i, (token, pos) in enumerate(positions):
         if token in hit_set:
-            starts.append(pos)
-            offset = 0
-            for segment in token.split("_"):
-                for part in segment.split("-"):
-                    if offset:
-                        starts.append(pos + offset)
-                    offset += len(part) + 1
-                offset -= 1
-                offset += 1
+            if token not in _offset_cache35:
+                offsets = [0]
+                offset = 0
+                for segment in token.split("_"):
+                    for part in segment.split("-"):
+                        if offset:
+                            offsets.append(offset)
+                        offset += len(part) + 1
+                    offset -= 1
+                    offset += 1
+                _offset_cache35[token] = offsets
+            starts.extend(
+                pos + off
+                for off in _offset_cache35[token])
         if i + 1 < len(positions) and \
-                token + "_" + positions[i + 1][0] \
-                in hit_set:
+                (_word_ids35[i], _word_ids35[i + 1]) \
+                in _hit_pairs35:
             starts.append(pos)
     seen_contexts = set()
     pattern = _PATTERNS[35][1]
@@ -2072,7 +2187,8 @@ def _gate30_0_may_match(lowered) -> bool:
     return _GATE30_HASH_RE.search(lowered) is not None
 
 
-def _pattern_may_match(index, lowered, bigrams=None):
+def _pattern_may_match(index, lowered, bigrams=None,
+                       text=None):
     if lowered is None or index >= len(_PATTERN_PREFILTERS):
         return True
     parts = _PATTERN_PREFILTERS[index]
@@ -2110,7 +2226,13 @@ def _pattern_may_match(index, lowered, bigrams=None):
         return _gate30_value_may_match(lowered) \
             and _candidate35_may_match(lowered)
     if index == 54:
-        return _gate30_54_may_match(lowered)
+        return _gate30_54_may_match(lowered, text)
+    if index == 25:
+        # Audit36 L5: bearer/CLI pattern, dense
+        # anchored confirmation (see above); the
+        # prefilter parts above already passed.
+        return _audit36_dense_anchored_may_match(
+            25, text, lowered)
     if index == 0:
         return _gate30_0_may_match(lowered)
     gate = _PATTERN_GATES.get(index)
@@ -6506,7 +6628,8 @@ def scan_text(text: str, source: str = "<text>", *,
         lowered_bigrams = _bigrams(lowered)
         for index, (name, rx) in enumerate(_PATTERNS):
             if lowered is not None and not _pattern_may_match(
-                    index, lowered, lowered_bigrams):
+                    index, lowered, lowered_bigrams,
+                    text=line):
                 continue
             for m in rx.finditer(line):
                 if name in ("credential-assignment", "labelled-hex-secret") \
@@ -6581,7 +6704,8 @@ def scan_text(text: str, source: str = "<text>", *,
         _ml_lowered = (_ml_text.lower()
             if len(_ml_text) >= 128 else None)
         if _ml_lowered is None or _pattern_may_match(
-                54, _ml_lowered, _bigrams(_ml_lowered)):
+                54, _ml_lowered, _bigrams(_ml_lowered),
+                text=_ml_text):
             for _ml_m in _PATTERNS[54][1].finditer(_ml_text):
                 if "\n" in _ml_m.group(0):
                     _ml_value = _ml_m.group(0)
@@ -6678,7 +6802,8 @@ def scan_text(text: str, source: str = "<text>", *,
             for index, name, rx in encoded_patterns:
                 if qp_lowered is not None and not \
                         _pattern_may_match(index, qp_lowered,
-                                           qp_bigrams):
+                                           qp_bigrams,
+                                           text=qp_line):
                     continue
                 for m in rx.finditer(qp_line):
                     if allow_fixtures and _is_allowlisted(
@@ -6707,7 +6832,8 @@ def scan_text(text: str, source: str = "<text>", *,
         for index, name, rx in key_patterns:
             if joined_lowered is not None and not \
                     _pattern_may_match(index, joined_lowered,
-                                       joined_bigrams):
+                                       joined_bigrams,
+                                       text=joined):
                 continue
             for m in rx.finditer(joined):
                 if allow_fixtures and _is_allowlisted(name, m.group(0)):
@@ -6745,7 +6871,8 @@ def scan_text(text: str, source: str = "<text>", *,
         for index, name, rx in encoded_patterns:
             if plain_lowered is not None and not \
                     _pattern_may_match(index, plain_lowered,
-                                       plain_bigrams):
+                                       plain_bigrams,
+                                       text=plain):
                 continue
             for hit in rx.finditer(plain):
                 # Audit24 platform M2: substring dedup is capped;

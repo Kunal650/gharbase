@@ -223,8 +223,9 @@ class L2SuffixDdnsEmbeddedTest(unittest.TestCase):
             with self.assertRaises(PyValidationError,
                                    msg=host):
                 _parse_base_url(f"https://{host}")
+        # Audit36: SDK .local flips to refused.
         for host in self.LEGIT + ["localhost",
-                                  "myserver.local"]:
+                                  "myserver"]:
             _parse_base_url(f"https://{host}")
 
     def test_js_sdk(self):
@@ -452,10 +453,10 @@ class L5ReportCrossFieldTest(unittest.TestCase):
             self.assertIsNotNone(validate_report(weekly))
             huge = copy.deepcopy(base)
             huge["tables"][0].update(
-                total_rows=10 ** 12, new_rows=0,
+                total_rows=5 * 10 ** 11, new_rows=0,
                 updated_rows=0)
             huge["totals"].update(
-                rows=10 ** 12, new_rows=0, updated_rows=0)
+                rows=5 * 10 ** 11, new_rows=0, updated_rows=0)
             # Audit34 L4: backup size must be plausible
             # beside the row count.
             huge["backup"]["last_backup_size_bytes"] = \

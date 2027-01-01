@@ -354,8 +354,9 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
             _parse_base_url("https://x." + host)
         _parse_base_url("https://example.com")
         _parse_base_url("https://8.8.8.8.sslip.io")
-        # Deliberate SDK LAN (self-hosting).
-        for host in ("x.localhost", "metadata.gcp.local",
+        # Deliberate SDK LAN (self-hosting; Audit36
+        # flips .local, so metadata.gcp.local refuses).
+        for host in ("x.localhost",
                      "metadata.docker", "x.docker",
                      "169.254.169.254", "myserver"):
             _parse_base_url("https://" + host)

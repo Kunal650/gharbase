@@ -1018,6 +1018,13 @@ SEEDS: dict[str, list[bytes]] = {
     "concurrency_lock_header": [b"ok", b"lock", b"version", b""],
     "audit_reason_header": [b"ok", b"reason", b"region", b""],
     "force_bypass_header": [b"ok", b"force", b"skip", b""],
+    "search_page_header": [b"ok", b"search", b"page", b""],
+    "ownership_header": [b"ok", b"owner", b"actor", b""],
+    "priority_sla_header": [b"ok", b"priority", b"sla", b""],
+    "workflow_approval_header": [b"ok", b"approval", b"state", b""],
+    "plan_quota_header": [b"ok", b"plan", b"quota", b""],
+    "feature_flag_header": [b"ok", b"flag", b"variant", b""],
+    "cache_semantic_header": [b"ok", b"cache", b"refresh", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -11022,6 +11029,101 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "force-bypass")
 
+    def search_page(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Search": "x"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Page": "2", "X-Per-Page": "1"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Query": "title=x"}),
+        ]
+        return self._check(cases, data, "search-page")
+
+    def ownership(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Owner": "someone-else"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Created-By": "someone-else"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Actor": "someone-else",
+              "X-Assignee": "someone-else"}),
+        ]
+        return self._check(cases, data, "ownership")
+
+    def priority_sla(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Priority": "urgent"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Deadline": "2999-01-01", "X-SLA": "1h"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Escalate": "true"}),
+        ]
+        return self._check(cases, data, "priority-sla")
+
+    def workflow_approval(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Approval": "approved"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-State": "done", "X-Transition": "close"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Approved-By": "someone-else"}),
+        ]
+        return self._check(cases, data, "workflow-approval")
+
+    def plan_quota(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Plan": "pro"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Quota": "999999", "X-Rate-Limit": "0"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Entitlement": "all"}),
+        ]
+        return self._check(cases, data, "plan-quota")
+
+    def feature_flag(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Feature-Flag": "new-ui"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Experiment": "ab", "X-Variant": "b"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Bucket": "canary"}),
+        ]
+        return self._check(cases, data, "feature-flag")
+
+    def cache_semantic(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-No-Cache": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Cache-Control": "no-store"}),
+            ("GET", "/health", None, None,
+             "application/json", {"X-Refresh": "true"}),
+        ]
+        return self._check(cases, data, "cache-semantic")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11932,7 +12034,14 @@ def _build_targets(names):
                     "callback_notify_header",
                     "concurrency_lock_header",
                     "audit_reason_header",
-                    "force_bypass_header")
+                    "force_bypass_header",
+                    "search_page_header",
+                    "ownership_header",
+                    "priority_sla_header",
+                    "workflow_approval_header",
+                    "plan_quota_header",
+                    "feature_flag_header",
+                    "cache_semantic_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -12153,6 +12262,27 @@ def _build_targets(names):
         if "force_bypass_header" in names:
             targets["force_bypass_header"] = (
                 admin_target.force_bypass, ())
+        if "search_page_header" in names:
+            targets["search_page_header"] = (
+                admin_target.search_page, ())
+        if "ownership_header" in names:
+            targets["ownership_header"] = (
+                admin_target.ownership, ())
+        if "priority_sla_header" in names:
+            targets["priority_sla_header"] = (
+                admin_target.priority_sla, ())
+        if "workflow_approval_header" in names:
+            targets["workflow_approval_header"] = (
+                admin_target.workflow_approval, ())
+        if "plan_quota_header" in names:
+            targets["plan_quota_header"] = (
+                admin_target.plan_quota, ())
+        if "feature_flag_header" in names:
+            targets["feature_flag_header"] = (
+                admin_target.feature_flag, ())
+        if "cache_semantic_header" in names:
+            targets["cache_semantic_header"] = (
+                admin_target.cache_semantic, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

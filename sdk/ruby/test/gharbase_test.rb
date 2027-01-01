@@ -439,6 +439,7 @@ class GharBaseClientTest < Minitest::Test
      "https://x.localho.st",
      # Audit35 L2: service/DDNS/tunnel/metadata/inlets tails.
      "https://x.homey", "https://x.wireguard", "https://x.freemyip.com", "https://metadata.gcp.network", "https://metadata.digitalocean.cloud", "https://127.0.0.1.inlets.dev",
+     "https://x.sengled", "https://x.bosch", "https://x.local", "https://x.fritz.box", "https://x.no-ip.us", "https://metadata.heroku.com", "https://127.0.0.1.feste-ip.net",
      "https://example.com\\evil.example"].each do |url|
       error = assert_raises(GharBase::ValidationError) do
         GharBase::Client.new(url)

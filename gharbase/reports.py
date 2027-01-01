@@ -184,8 +184,10 @@ _USERS_TOTAL_FLOOR = 100
 _MAX_ADMINS_FLOOR = 5
 _MAX_NEW_USERS_FLOOR = 10
 _MAX_NEW_FILES_PER_DAY = 50
-_MAX_NEW_ROWS_PER_DAY = 500_000
-_MAX_COMPLETED_JOBS = 50_000
+# Audit36 L4: see combined-next note below;
+# churn/completed caps halved there.
+_MAX_NEW_ROWS_PER_DAY = 250_000
+_MAX_COMPLETED_JOBS = 25_000
 _MIN_BACKUP_SIZE_BYTES = 256
 # Audit34 platform L4: the next combined inconsistency
 # (daily cadence with period_hours=168, tables_skipped=1
@@ -206,7 +208,7 @@ _MIN_BACKUP_SIZE_BYTES = 256
 # with zero totals stay valid by design (fresh
 # install). build_report normalises the backup-size
 # edge so its own report always round-trips.
-_MAX_TEXT_HI_CHARS = 24576  # Audit35: was 32768
+_MAX_TEXT_HI_CHARS = 22528  # Audit36: was 24576
 _MIN_BACKUP_BYTES_PER_1000_ROWS = 1
 # Audit35 platform L4: the next combined report sat
 # on every Audit34 boundary (200 tables with
@@ -234,8 +236,30 @@ _MIN_BACKUP_BYTES_PER_1000_ROWS = 1
 # beside a real completion history (10x) or a
 # small-install queue (1,000 floor) stays valid.
 _MIN_BACKUP_BYTES_PER_100_ROWS = 1
+# Audit36 platform L4: the combined-next report sat
+# on every Audit35 boundary at once (200 tables x
+# 1e9 rows, 500k new + 500k updated in a day,
+# skipped=5=n//40, text_hi exactly 24,576, queued
+# 501,000 beside done 50,000, backup exactly
+# 1 byte/100 rows; sparse twin 40 tables x 1e10,
+# skipped=1, queued 1,000/done 0) and validated.
+# A dukaan install does not churn a million rows
+# a day beside half a million queued jobs. Each
+# boundary tightens a notch, producer caps to
+# match: new/updated rows <= 250,000/day each
+# (500,000/day combined), completed jobs
+# <= 25,000, pending <= 1,000 + 5x completed,
+# skipped <= listed/80, text_hi <= 22,528 (the
+# longest regenerated rendering under these caps
+# measures ~21,900 chars), and backup at least
+# 1 byte per 50 rows. Genuine generated reports
+# round-trip via the producer caps below; the
+# pending floor of 1,000 beside done=0 and huge
+# consistent row totals with a plausible backup
+# stay valid by design.
+_MIN_BACKUP_BYTES_PER_50_ROWS = 1
 _MAX_PENDING_JOBS_FLOOR = 1_000
-_MAX_PENDING_PER_COMPLETED = 10
+_MAX_PENDING_PER_COMPLETED = 5
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -254,7 +278,10 @@ def _max_tables_skipped(table_count: int) -> int:
     # a single listed table validate; no floor now.
     # Audit35 L4: skipped=10 beside 200 tables sat on
     # the twentieth bound; a fortieth is the bound.
-    return table_count // 40
+    # Audit36 L4: skipped=5 beside 200 (and 1 beside
+    # 40) sat on the fortieth bound; an eightieth
+    # is the bound now.
+    return table_count // 80
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -704,10 +731,11 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             < files_agg["total_bytes"]
             # Audit34 L4: backup size vs row magnitude
             # (1024 bytes beside 1e9 rows planted).
-            # Audit35 L4: 1 byte per 100 rows now.
-            or last_backup_size * 100
+            # Audit35 L4: 1 byte per 100 rows.
+            # Audit36 L4: 1 byte per 50 rows now.
+            or last_backup_size * 50
             < sum(t["total_rows"] for t in tables)
-            * _MIN_BACKUP_BYTES_PER_100_ROWS):
+            * _MIN_BACKUP_BYTES_PER_50_ROWS):
         last_backup_size = None
     if last_backup_age_hours is None \
             or last_backup_size is None:
@@ -1480,8 +1508,9 @@ def validate_report(data) -> dict | None:
                 or size * 10 < files["total_bytes"]
                 # Audit34 L4: size vs row magnitude.
                 # Audit35 L4: 1 byte per 100 rows.
-                or size * 100 < totals["rows"]
-                * _MIN_BACKUP_BYTES_PER_100_ROWS):
+                # Audit36 L4: 1 byte per 50 rows.
+                or size * 50 < totals["rows"]
+                * _MIN_BACKUP_BYTES_PER_50_ROWS):
             return None
         if age is not None:
             epoch_age = max(

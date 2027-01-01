@@ -421,15 +421,17 @@ class L4ReportCombinedNextTest(unittest.TestCase):
             # plausible beside the rows (the old
             # 500-byte default beside 1e12 rows now
             # refuses; 10 GiB stays valid).
+            # Audit36 L4: 1 byte/50 rows, so the
+            # 10 GiB boundary is 5e11 rows now.
             lambda r: (
                 r.update(
                     tables=[{"name": f"t{i}",
-                             "total_rows": 5 * 10 ** 9,
+                             "total_rows": 25 * 10 ** 8,
                              "new_rows": 0,
                              "updated_rows": 0}
                             for i in range(200)],
                     totals={"tables": 200,
-                            "rows": 10 ** 12,
+                            "rows": 5 * 10 ** 11,
                             "new_rows": 0,
                             "updated_rows": 0},
                     tables_skipped=0),
@@ -447,28 +449,30 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                 r["backup"].update(
                     last_backup_size_bytes=1_000_000)),
             # Audit34 L4: 1e9 rows needs a plausible
-            # backup size beside it.
+            # backup size beside it. Audit36 L4:
+            # churn cap is 250,000/day each now.
             lambda r: (
                 r.update(
                     tables=[{"name": "items",
                              "total_rows": 10 ** 9,
-                             "new_rows": 500_000,
-                             "updated_rows": 500_000}],
+                             "new_rows": 250_000,
+                             "updated_rows": 250_000}],
                     totals={"tables": 1, "rows": 10 ** 9,
-                            "new_rows": 500_000,
-                            "updated_rows": 500_000}),
+                            "new_rows": 250_000,
+                            "updated_rows": 250_000}),
                 r["backup"].update(
                     last_backup_size_bytes=10 * 1024 ** 3)),
+            # Audit36 L4: completed cap 25,000 now.
             lambda r: r.update(jobs={
                 "queued": 0, "running": 0,
-                "done": 50_000, "dead": 0}),
+                "done": 25_000, "dead": 0}),
             lambda r: r.update(
                 tables=[{"name": f"t{i}", "total_rows": 10,
                          "new_rows": 0, "updated_rows": 0}
                         for i in range(200)],
                 totals={"tables": 200, "rows": 2000,
                         "new_rows": 0, "updated_rows": 0},
-                tables_skipped=5),
+                tables_skipped=2),
             lambda r: (
                 r["files"].update(
                     total=256, total_bytes=256_000,

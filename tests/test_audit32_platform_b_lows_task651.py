@@ -290,12 +290,15 @@ class L4ReportCrossFieldTest(unittest.TestCase):
             self.assertIsNotNone(validate_report(ok))
             ok = copy.deepcopy(base)
             ok["tables"] = [{
-                "name": "items", "total_rows": 10 ** 12,
+                "name": "items",
+                "total_rows": 5 * 10 ** 11,
                 "new_rows": 2, "updated_rows": 1}]
-            ok["totals"] = {"tables": 1, "rows": 10 ** 12,
+            ok["totals"] = {"tables": 1,
+                            "rows": 5 * 10 ** 11,
                             "new_rows": 2,
                             "updated_rows": 1}
             # Audit34 L4: plausible backup size.
+            # Audit36 L4: 1 byte/50 rows boundary.
             ok["backup"]["last_backup_size_bytes"] = \
                 10 * 1024 ** 3
             self.assertIsNotNone(validate_report(ok))

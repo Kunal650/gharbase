@@ -304,17 +304,17 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                 totals={"tables": 0, "rows": 0,
                         "new_rows": 0,
                         "updated_rows": 0}),
-            # Skipped 5 beside 200 tables (Audit35
-            # fortieth bound; was 10).
+            # Skipped 2 beside 200 tables (Audit36
+            # eightieth bound; was 5).
             lambda r: r.update(
                 tables=[{"name": f"t{i}", "total_rows": 10,
                          "new_rows": 0, "updated_rows": 0}
                         for i in range(200)],
                 totals={"tables": 200, "rows": 2000,
                         "new_rows": 0, "updated_rows": 0},
-                tables_skipped=5),
-            # Exactly 1 byte per 100 rows (Audit35;
-            # was 1 byte per 1000 rows).
+                tables_skipped=2),
+            # Exactly 1 byte per 50 rows (Audit36;
+            # was 1 byte per 100 rows).
             lambda r: (
                 r.update(
                     tables=[{"name": "t",
@@ -326,37 +326,39 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                             "new_rows": 0,
                             "updated_rows": 0}),
                 r["backup"].update(
-                    last_backup_size_bytes=10_000_000)),
-            # 10 GiB backup beside 1e12 rows.
+                    last_backup_size_bytes=20_000_000)),
+            # 10 GiB backup beside 5e11 rows
+            # (Audit36; was 1e12).
             lambda r: (
                 r.update(
                     tables=[{"name": f"t{i}",
-                             "total_rows": 5 * 10 ** 9,
+                             "total_rows": 25 * 10 ** 8,
                              "new_rows": 0,
                              "updated_rows": 0}
                             for i in range(200)],
                     totals={"tables": 200,
-                            "rows": 10 ** 12,
+                            "rows": 5 * 10 ** 11,
                             "new_rows": 0,
                             "updated_rows": 0},
                     tables_skipped=0),
                 r["backup"].update(
                     last_backup_size_bytes=10 * 1024 ** 3)),
-            # text_hi at the cap (Audit35: 24,576).
-            lambda r: r.update(text_hi="x" * 24576),
+            # text_hi at the cap (Audit36: 22,528).
+            lambda r: r.update(text_hi="x" * 22528),
         ]
         for fn in cases:
             self.assertIsNotNone(
                 validate_report(self._mutated(fn)))
-        # Generated rendering stays under the cap.
+        # Generated rendering stays under the cap
+        # (Audit36 churn caps: 8,750/table weekly).
         report = _base_report()
         report["tables"] = [
             {"name": "t" + "a" * 62,
-             "total_rows": 10 ** 12, "new_rows": 10 ** 6,
-             "updated_rows": 10 ** 6}
+             "total_rows": 10 ** 12, "new_rows": 8750,
+             "updated_rows": 8750}
             for _ in range(200)]
         self.assertLessEqual(
-            len(render_report_hi(report)), 24576)
+            len(render_report_hi(report)), 22528)
 
     def test_generated_round_trips(self):
         now = datetime(2026, 1, 2, tzinfo=timezone.utc)

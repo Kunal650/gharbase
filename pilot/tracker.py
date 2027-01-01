@@ -497,9 +497,32 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # a pilot result.
     fresh = last_day is not None and \
         today <= last_day + timedelta(days=MAX_DAYS)
+    # Audit36 platform L3: the combined assembly --
+    # sparse odd-day recording (14 recorded over a
+    # 27-din span), a started_on gap before the
+    # first recorded din, 10 used / help 2, demos
+    # on the last used din, feedback at grace +7,
+    # verdict at freshness +30 -- read safal. The
+    # recorded count alone hid the unrecorded
+    # calendar: a pilot din that was never recorded
+    # is not evidence of use. Recording must cover
+    # at least two-thirds of the calendar from
+    # started_on to the last recorded din (a
+    # weekday-only pilot, 20 recorded over 28
+    # calendar din, still passes; alternate-day
+    # recording and a long started gap do not),
+    # and regular use below is likewise judged
+    # against that calendar, not only against the
+    # recorded subset.
+    calendar_days = (last_day - started).days + 1 \
+        if last_day is not None and last_day >= started \
+        else 0
+    recording_dense = calendar_days > 0 \
+        and distinct_days * 3 >= calendar_days * 2
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
-        and span_ok and no_future and in_window and fresh,
+        and span_ok and no_future and in_window and fresh
+        and recording_dense,
         # Audit34 platform L3: used-early clustering
         # (10 used of 14, demos on the last used day,
         # final din unused; 20 of 30 likewise) read
@@ -507,7 +530,15 @@ def verdict(data: dict, today: date | None = None) -> dict:
         # end of the recorded window: the last used
         # day is within 2 din of the last recorded
         # day. A longer unused tail is beech-ka.
+        # Audit36 L3: denominator is the calendar
+        # above (unrecorded din count as unused);
+        # it subsumes the recorded-days ratio
+        # whenever recording starts on/after
+        # started_on, and the 10-of-14 / 20-of-30
+        # genuine boundaries still pass exactly.
         "niyammit_istemal": bool(days)
+            and calendar_days > 0
+            and used_days >= (calendar_days * 2 + 2) // 3
             and used_days >= (distinct_days * 2 + 2) // 3
             and bool(used_dates_sorted)
             and last_day is not None

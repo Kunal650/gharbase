@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **448 / 10,000 tasks passed (4.48%) · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **450 / 10,000 tasks passed (4.5%) · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2027-01-01 (IST)
 
 Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED stay visible. Corrections are new entries, never silent edits — and a correction can move the count down.
@@ -480,6 +480,8 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 | 692 | Product engineer | User milestone\: people overview 2 | wave122/task692-people2/ | PASS | 2027-01-01 |
 | 695 | Security engineer | Audit36 Medium fix | wave123/task695-fix/ | PASS | 2027-01-01 |
 | 696 | Product engineer | User milestone\: schema overview 2 | wave123/task696-schema2/ | PASS | 2027-01-01 |
+| 699 | Security engineer | Audit36 Lows fix | wave124/task699-lows/ | PASS | 2027-01-01 |
+| 700 | Security engineer | Fuzzing round 51 | wave124/task700-fuzz51/ | PASS | 2027-01-01 |
 
 ## Entry history (tasks with more than one entry)
 
@@ -2674,8 +2676,18 @@ Rules: a task counts only after boss verification. REWORK, REJECT and BLOCKED st
 - `L-000931` 2027-01-01 · attempt 1 · ASSIGNED
 - `L-000932` 2027-01-01 · attempt 1 · PASS
 
+### Task 699 — standing state: PASS
+
+- `L-000933` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000934` 2027-01-01 · attempt 1 · PASS
+
+### Task 700 — standing state: PASS
+
+- `L-000935` 2027-01-01 · attempt 1 · ASSIGNED
+- `L-000936` 2027-01-01 · attempt 1 · PASS
+
 † corrected — see entry history above; the original entries remain in `ledger.jsonl` unchanged.
 
 
 _Generated from `ledger.jsonl` + `open-books.jsonl` by `build_public.py` — do not hand-edit. Corrections are new ledger/books entries, never silent edits._
-Sources: `ledger.jsonl` (932 entries, head `10e3ef95073d`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)
+Sources: `ledger.jsonl` (936 entries, head `8691938b44a2`) + `open-books.jsonl` (1 entries, head `52bae3bb7347`)

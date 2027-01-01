@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **450 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **452 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -715,7 +715,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 698 | QA engineer | Clean-clone v120 (UNCOUNTED) | wave124/task698-clean-clone/ | DONE-UNCOUNTED (v119, board QA timeout isolated) | 2027-01-01 |
 | 699 | Security engineer | Audit36 Lows fix | wave124/task699-lows/ | Passed (Audit36 Platform Lows 5/8; Auth+Data Lows open) | 2027-01-01 |
 | 700 | Security engineer | Fuzzing round 51 | wave124/task700-fuzz51/ | Passed (fuzz51 reachable, 1 fixed) | 2027-01-01 |
-| 701 | Merge engineer | Merge v121 (UNCOUNTED) | wave125/task701-merge-v121/ | RUNNING | 2027-01-02 |
-| 702 | QA engineer | Clean-clone v121 (UNCOUNTED) | wave125/task702-clean-clone/ | RUNNING | 2027-01-02 |
-| 703 | Security engineer | Security audit 37 | wave125/task703-audit37/ | RUNNING | 2027-01-02 |
-| 704 | Product engineer | User milestone: storage overview 2 | wave125/task704-storage2/ | RUNNING | 2027-01-02 |
+| 701 | Merge engineer | Merge v121 (UNCOUNTED) | wave125/task701-merge-v121/ | DONE-UNCOUNTED (canonical v121 board 450) | 2027-01-02 |
+| 702 | QA engineer | Clean-clone v121 (UNCOUNTED) | wave125/task702-clean-clone/ | DONE-UNCOUNTED (v120, board QA timeout isolated) | 2027-01-02 |
+| 703 | Security engineer | Security audit 37 | wave125/task703-audit37/ | Passed (Audit37 0C/0H/1M/9L) | 2027-01-02 |
+| 704 | Product engineer | User milestone: storage overview 2 | wave125/task704-storage2/ | Passed (storage health overview) | 2027-01-02 |
+| 705 | Merge engineer | Merge v122 (UNCOUNTED) | wave126/task705-merge-v122/ | RUNNING | 2027-01-02 |
+| 706 | QA engineer | Clean-clone v122 (UNCOUNTED) | wave126/task706-clean-clone/ | RUNNING | 2027-01-02 |
+| 707 | Security engineer | Audit37 Medium fix | wave126/task707-fix/ | RUNNING | 2027-01-02 |
+| 708 | Product engineer | User milestone: jobs overview 2 | wave126/task708-jobs2/ | RUNNING | 2027-01-02 |

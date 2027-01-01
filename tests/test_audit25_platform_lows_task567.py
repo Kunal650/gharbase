@@ -219,13 +219,14 @@ class L5PilotTrackerSpanTest(unittest.TestCase):
         self.assertEqual(
             tracker.verdict(legit, today="2026-12-30")["verdict"],
             "safal")
-        # 14 days inside exactly 30 calendar days: safal.
+        # 14 days inside exactly 30 calendar days but sparse
+        # (16-day early gap): beech-ka since Task 699 density.
         span30 = _tracker_data(
             ["2026-12-01"]
             + [f"2026-12-{i:02d}" for i in range(18, 31)])
         self.assertEqual(
             tracker.verdict(span30, today="2026-12-30")["verdict"],
-            "safal")
+            "beech-ka")
         # 31 calendar days: not safal.
         span31 = _tracker_data(
             ["2026-11-30"]

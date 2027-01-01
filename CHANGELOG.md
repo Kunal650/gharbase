@@ -22,6 +22,39 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 124 — Fuzz round 51 (Task 700, 2027-01-01)
+
+### Security
+
+- Search-page / ownership / priority-SLA / workflow-
+  approval / plan-quota / feature-flag / cache-semantic
+  request headers are now typed-refused on every route
+  (hoisted fuzz48/49/50 refusal block) (400
+  `bad_request`) instead of silently ignored:
+  `X-Search` / `X-Page` searched and paged nothing,
+  `X-Owner` / `X-Created-By` assigned nobody (the row
+  still belongs to the session user), `X-Priority` /
+  `X-Deadline` queued and escalated nothing,
+  `X-Approval` / `X-State` approved and transitioned
+  nothing, `X-Plan` / `X-Quota` raised no limit,
+  `X-Feature-Flag` / `X-Variant` enabled no variant,
+  and `X-No-Cache` / `X-Refresh` revalidated nothing.
+  Fuzz registry 303 → 310. Behaviour change for API
+  callers sending those headers; no SDK/dashboard sends
+  any of them. Plain `Cache-Control` / `Pragma` /
+  `Priority` / `X-Timezone` / `X-Locale` stay advisory.
+
+## Wave 124 — Audit36 platform Lows (Task 699, 2027-01-01)
+
+### Security
+
+- Audit36 Platform L1-L5 fixed in branch: backup next secret
+  excludes + restore parity (probe 1/5,090 shipped, notes.txt
+  only); webhook + six SDK next suffix/DDNS/metadata refusals;
+  pilot sparse-recording verdict tightening; report combined
+  aggregate caps tightened; scrub/scanner dense-shape CPU gates.
+  Auth L1 and Data L1-L2 remain open in this branch.
+
 ## Wave 123 — Schema-health overview (Task 696, 2027-01-01)
 
 ### Added

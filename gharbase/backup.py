@@ -596,6 +596,283 @@ def _audit35_secret_excludes() -> tuple:
 
 _AUDIT35_SECRET_EXCLUDES = _audit35_secret_excludes()
 
+# Audit36 platform L1: next secret files. One shared
+# shape table drives the create-side excludes
+# (generated mirror below, appended to
+# DEFAULT_SECRET_EXCLUDES) and is_secret_restore_path,
+# so the two cannot drift (the Library/Wallet/
+# wallet2.db parity gap was exactly that drift).
+# Shapes: next app data.json parents (any root),
+# health/legal/finance doc stems (-report.pdf +
+# .json/.csv/.xlsx/.docx), bare credential stems in
+# next extensions, archive/book/installer/disk-image
+# bases x extensions, Chromium/Firefox/Safari/
+# Messages/Mail/Health/Wallet/Keychain next files
+# (numbered twins), cloud/dev dotfile next forms.
+# Deliberate remainders ship: notes.txt and generic
+# data exports (users/customers/vendors/suppliers
+# .csv/.xlsx/.json, other/data.json,
+# other/account.json, other/wallet2.db,
+# other/profile.json, token.json, id_rsa.pub,
+# client.crt, bare composer.json,
+# .vscode/settings.json).
+_AUDIT36_APP_DATA_PARENTS = frozenset({
+    "adt", "alarmdotcom", "arista", "arlo", "aruba", "asrock", "asustor", "avigilon", "axis",
+    "barracuda", "blink", "bose", "carrier", "control4", "crestron", "dahua", "daikin", "dell",
+    "denon", "ecobee", "eufy", "evga", "ewelink", "fujitsu", "genetec", "gigabyte", "govee",
+    "gree", "haier", "hisense", "honeywell", "hpe", "juniper", "lennox", "lenovo", "lg",
+    "lifx", "loxone", "marantz", "meraki", "midea", "mikrotik", "milestone", "mitsubishi",
+    "mobotix", "msi", "mycloud", "nanoleaf", "nest", "nightowl", "onkyo", "openwrt",
+    "opnsense", "pelco", "pfsense", "pioneer", "powercolor", "reolink", "resideo", "ring",
+    "roku", "ruckus", "sapphire", "savant", "sengled", "shelly", "simplisafe", "smartlife",
+    "sonoff", "sonos", "sophos", "supermicro", "tcl", "trane", "tuya", "vivint", "vivotek",
+    "vizio", "watchguard", "wisenet", "wiz", "wyze", "xfx", "yamaha", "yeelight", "zmodo",
+    "zotac",
+})
+_AUDIT36_DOC_STEMS = frozenset({
+    "abha", "adangal", "adhd", "afp", "albumin", "aldosterone", "alimony", "amh", "amylase",
+    "ana-titer", "anomaly-scan", "anti-ccp", "apache", "apgar", "app-usage", "appointment",
+    "attachment", "ayushman", "background-verification", "backup-code", "bail", "barthel",
+    "beta-hcg", "birth-certificate", "bishop", "blastocyst", "bond", "braf", "brca", "ca125",
+    "ca199", "call-history", "cap-table", "caste", "cea", "cghs", "chadsvasc",
+    "character-certificate", "chargesheet", "chat-history", "child-pugh", "chitta", "cibil",
+    "complement", "cone-beam", "consumer-complaint", "contempt", "cortisol", "credit-report",
+    "credit-score", "curb65", "custody", "dating-scan", "death-certificate", "debenture",
+    "decree", "defamation", "disability", "divorce", "domicile", "dowry", "drt",
+    "due-diligence", "echs", "eeg", "egfr", "eid", "embryo", "emg", "emi", "encumbrance",
+    "enteroscopy", "epworth", "esi-card", "esop", "estradiol", "ews", "experience-letter",
+    "fall-risk", "fasal-bima", "ferritin", "fibrinogen", "fir", "fluoroscopy", "folate",
+    "follicle", "foreclosure", "form12bb", "form16", "framingham", "gad", "ggt", "gift-deed",
+    "glasgow", "gleason", "harmony", "hematocrit", "her2", "host-key", "iccid", "imei",
+    "immunoglobulin", "imsi", "income-certificate", "injunction", "insolvency", "iq", "ivf",
+    "jamabandi", "jan-aadhaar", "keystroke", "keytab", "khasra", "khata", "khatauni", "ki67",
+    "kisan-credit", "kras", "labour-dispute", "ldh", "lease-deed", "legal-heir", "lining",
+    "lipase", "loan-account", "maintenance", "manometry", "marriage-certificate",
+    "master-password", "meid", "meld", "message-history", "mmse", "mnemonic", "moca",
+    "mutation", "news2", "nihss", "notice-period", "npa", "nt-scan", "offer-letter", "pahani",
+    "pain-score", "partition-deed", "patta", "payslip", "pet-ct", "pf-passbook", "phq",
+    "platelet", "pmjay", "pmkisan", "police-verification", "probate", "progesterone",
+    "prolactin", "psa", "pth", "ptsd", "quad-screen", "recovery-code", "relieving", "remand",
+    "renin", "rent-agreement", "rera", "reticulocyte", "rtc", "saat-bara", "salary-slip",
+    "sale-deed", "samagra", "sarfaesi", "scratch-code", "screen-time", "search-history",
+    "seed-phrase", "shareholder", "sim-serial", "sofa", "soil-health", "spect-scan", "stay",
+    "succession", "summons", "survey-number", "term-sheet", "testosterone", "tnm", "totp-seed",
+    "transferrin", "triple-marker", "unlock-code", "valuation", "vesting", "vitamin-b12",
+    "vitamin-d", "wallet-seed", "warrant", "watch-history", "wells",
+})
+_AUDIT36_BARE_SECRET_STEMS = frozenset({
+    "aaguid", "abha", "activation-code", "assertion", "attestation", "backup-code",
+    "call-history", "chat-history", "cibil", "confirmation-code", "cose-key",
+    "credential-public-key", "credit-report", "decryption-key", "eid", "encryption-key", "esn",
+    "euicc", "fingerprint", "fir", "form16", "gleason", "host-key", "hotp-counter", "iccid",
+    "imei", "imsi", "keyfile", "keystore-password", "keytab", "khasra", "master-password",
+    "meid", "mnemonic-phrase", "one-time-code", "payslip", "pin1", "pin2",
+    "platform-authenticator", "recovery-code", "recovery-phrase", "scratch-code",
+    "search-history", "seed-phrase", "signing-key", "sim-serial", "ssh-certificate",
+    "totp-seed", "truststore-password", "unlock-code", "user-handle", "vault-password",
+    "verification-code", "wallet-seed",
+})
+_AUDIT36_BARE_SECRET_EXTS = frozenset({
+    "accdb", "age", "arrow", "asc", "avro", "backup", "bak", "bson", "cache", "ckpt", "db3",
+    "dbf", "dta", "feather", "frm", "gguf", "gpg", "h5", "hdf5", "ibd", "joblib", "journal",
+    "log", "mat", "md5", "mdb", "minisign", "myi", "npy", "npz", "old", "onnx", "orig",
+    "parquet", "pgp", "pickle", "pkl", "pt", "pth", "rdata", "rds", "safetensors", "sas7bdat",
+    "sav", "save", "sha256", "shm", "sig", "sign", "sqlite", "sqlite3", "sum", "swp", "temp",
+    "tmp", "wal",
+})
+_AUDIT36_ARCHIVE_EXTS = (
+    "tar.zst", "tar.xz", "tzst", "txz", "tbz2", "cbz", "cbr", "cb7", "epub", "mobi", "azw3",
+    "fb2", "lit", "chm", "hlp", "msi", "pkg", "deb", "rpm", "apk", "ipa", "dmg", "img", "vmdk",
+    "vdi", "vhd", "vhdx", "qcow2", "ova", "ovf", "wim", "esd", "cab",
+)
+_AUDIT36_SECRET_BASENAMES = frozenset({
+    "pkcs11.txt", "addressbook.sqlitedb",
+    "jupyter_config.json", "gradle2.properties",
+    "cookies3.binarycookies",
+})
+# Path-shaped stores: ancestor dir is part of the
+# shape, so the same basename elsewhere stays
+# ordinary (other/wallet2.db, other/profile.json,
+# other/sms.db ship).
+_AUDIT36_PATH_STORES = (
+    (frozenset({"firefox", ".mozilla", "thunderbird",
+                ".thunderbird"}),
+     frozenset({"pkcs11.txt", "permissions2.sqlite",
+                "content-prefs2.sqlite",
+                "webappsstore2.sqlite",
+                "storage2.sqlite",
+                "protections2.sqlite",
+                "credentialstate2.sqlite",
+                "identity2.sqlite", "logins2.json",
+                "key5.db", "cert9.db",
+                "formhistory.sqlite",
+                "logins.json", "key4.db"})),
+    (frozenset({"safari"}),
+     frozenset({"history2.db", "downloads2.plist",
+                "lastsession2.plist",
+                "topsites2.plist",
+                "bookmarks2.plist",
+                "cloudtabs2.db"})),
+    (frozenset({"messages"}),
+     frozenset({"chat2.db", "sms.db",
+                "call_history.db"})),
+    (frozenset({"addressbook"}),
+     frozenset({"addressbook.sqlitedb"})),
+    (frozenset({"calendars", "calendar"}),
+     frozenset({"calendar2.sqlitedb"})),
+    (frozenset({"photos"}),
+     frozenset({"photos2.sqlite"})),
+    (frozenset({"health"}),
+     frozenset({"healthdb2.sqlite"})),
+    (frozenset({"wallet"}),
+     frozenset({"wallet2.db"})),
+    (frozenset({"chromium", "google-chrome",
+                "brave-browser", "microsoft-edge",
+                "opera", "vivaldi", "arc"}),
+     frozenset({"web_data", "top_sites", "shortcuts",
+                "favicons", "media_history",
+                "network_action_predictor",
+                "quotamanager", "local_state",
+                "secure_preferences",
+                "extension_state", "sync_data",
+                "autofill_states",
+                "feature_engagement_tracker",
+                "site_engagement"})),
+    (frozenset({".gem", "gem"}),
+     frozenset({"credentials2"})),
+    (frozenset({".cargo", "cargo"}),
+     frozenset({"credentials2.toml"})),
+    (frozenset({".m2", "m2"}),
+     frozenset({"settings2.xml"})),
+    (frozenset({".gradle", "gradle"}),
+     frozenset({"gradle2.properties"})),
+    (frozenset({".jupyter", "jupyter",
+                ".ipython", "ipython"}),
+     frozenset({"jupyter_config.json",
+                "profile.json"})),
+    (frozenset({".android", "android"}),
+     frozenset({"adbkey2"})),
+    (frozenset({".fastlane", "fastlane"}),
+     frozenset({"appfile2", "appfile"})),
+    (frozenset({"keepassxc", ".keepassxc"}),
+     frozenset({"keepassxc.ini"})),
+    (frozenset({"bitwarden", ".bitwarden"}),
+     frozenset({"data.json"})),
+    (frozenset({"1password", ".1password"}),
+     frozenset({"settings.json", "data.json"})),
+    (frozenset({"keyrings"}),
+     frozenset({"login.keyring"})),
+    (frozenset({"cookies"}),
+     frozenset({"cookies3.binarycookies"})),
+    (frozenset({"keychains"}),
+     frozenset({"login2.keychain-db",
+                "metadata2.keychain"})),
+    (frozenset({"notes"}),
+     frozenset({"notesv7.storedata"})),
+)
+_AUDIT36_NUMBERED_BASENAME_RE = re.compile(
+    r"(?:logins[0-9]+\.json|credentials[0-9]+"
+    r"(?:\.toml)?|adbkey[0-9]+|appfile[0-9]*"
+    r"|notesv[0-9]+\.storedata"
+    r"|gradle[0-9]+\.properties"
+    r"|cookies[0-9]+\.binarycookies"
+    r"|\.renviron[0-9]+)\Z")
+
+
+def _audit36_core_secret(core: str) -> bool:
+    """Audit36 L1 basename shapes (see table above)."""
+    if core in _AUDIT36_SECRET_BASENAMES:
+        return True
+    if core.endswith(".binarycookies"):
+        return True
+    if _AUDIT36_NUMBERED_BASENAME_RE.match(core):
+        return True
+    if core in _AUDIT36_BARE_SECRET_STEMS:
+        return True
+    stem, dot, ext = core.rpartition(".")
+    if dot and stem in _AUDIT36_BARE_SECRET_STEMS \
+            and ext in _AUDIT36_BARE_SECRET_EXTS:
+        return True
+    if core.endswith("-report.pdf") \
+            and core[:-len("-report.pdf")] \
+            in _AUDIT36_DOC_STEMS:
+        return True
+    if dot and stem in _AUDIT36_DOC_STEMS and ext in (
+            "json", "csv", "xlsx", "docx"):
+        return True
+    for arch_ext in _AUDIT36_ARCHIVE_EXTS:
+        suffix = "." + arch_ext
+        if core.endswith(suffix) and core[:-len(suffix)] \
+                in _AUDIT34_ARCHIVE_BASES:
+            return True
+    return False
+
+
+def _audit36_path_secret(part_cores, cores) -> bool:
+    """Audit36 L1 path-shaped stores (see table)."""
+    ancestors = {c for pc in part_cores[:-1] for c in pc}
+    if "data.json" in cores and ancestors & \
+            _AUDIT36_APP_DATA_PARENTS:
+        return True
+    for anc_set, names in _AUDIT36_PATH_STORES:
+        if ancestors & anc_set and \
+                any(c in names for c in cores):
+            return True
+    return False
+
+
+def _audit36_secret_excludes() -> tuple:
+    """fnmatch mirror of the Audit36 shapes above."""
+    patterns = []
+    for app in sorted(_AUDIT36_APP_DATA_PARENTS):
+        patterns += [f"{app}/data.json",
+                     f"*/{app}/data.json"]
+    for stem in sorted(_AUDIT36_DOC_STEMS):
+        for name in (f"{stem}-report.pdf",
+                     f"{stem}.json", f"{stem}.csv",
+                     f"{stem}.xlsx", f"{stem}.docx"):
+            patterns += [name, f"*/{name}"]
+    for stem in sorted(_AUDIT36_BARE_SECRET_STEMS):
+        patterns += [stem, f"*/{stem}"]
+        for ext in sorted(_AUDIT36_BARE_SECRET_EXTS):
+            patterns += [f"{stem}.{ext}",
+                         f"*/{stem}.{ext}"]
+    for base in sorted(_AUDIT34_ARCHIVE_BASES):
+        for ext in _AUDIT36_ARCHIVE_EXTS:
+            patterns += [f"{base}.{ext}",
+                         f"*/{base}.{ext}"]
+    for name in sorted(_AUDIT36_SECRET_BASENAMES):
+        patterns += [name, f"*/{name}"]
+    for anc_set, names in _AUDIT36_PATH_STORES:
+        for anc in sorted(anc_set):
+            for name in sorted(names):
+                patterns += [f"{anc}/*/{name}",
+                             f"*/{anc}/*/{name}",
+                             f"{anc}/{name}",
+                             f"*/{anc}/{name}"]
+    patterns += ["*.binarycookies", "*/*.binarycookies",
+                 "logins[0-9]*.json",
+                 "*/logins[0-9]*.json",
+                 "credentials[0-9]*",
+                 "*/credentials[0-9]*",
+                 "credentials[0-9]*.toml",
+                 "*/credentials[0-9]*.toml",
+                 "adbkey[0-9]*", "*/adbkey[0-9]*",
+                 "appfile[0-9]*", "*/appfile[0-9]*",
+                 "notesv[0-9]*.storedata",
+                 "*/notesv[0-9]*.storedata",
+                 "gradle[0-9]*.properties",
+                 "*/gradle[0-9]*.properties",
+                 ".renviron[0-9]*",
+                 "*/.renviron[0-9]*"]
+    prior = set(_AUDIT34_SECRET_EXCLUDES) | \
+        set(_AUDIT35_SECRET_EXCLUDES)
+    return tuple(p for p in dict.fromkeys(patterns)
+                 if p not in prior)
+
+
+_AUDIT36_SECRET_EXCLUDES = _audit36_secret_excludes()
+
 # Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
 # config.json holds the generated server secret; WAL/SHM sidecars can hold
 # recent session rows; tmp/extracts are derived data. Only an explicit
@@ -1753,7 +2030,8 @@ DEFAULT_SECRET_EXCLUDES = (
     # bare-secret next extensions, archives, Firefox/
     # Safari/Messages files, Cookies.binarycookies).
 ) + _AUDIT34_SECRET_EXCLUDES \
-    + _AUDIT35_SECRET_EXCLUDES
+    + _AUDIT35_SECRET_EXCLUDES \
+    + _AUDIT36_SECRET_EXCLUDES
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
 # (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
@@ -2438,7 +2716,8 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "premium-receipt", "drug-licen",
                     "chassis"))) \
             or _audit34_core_secret(core) \
-            or _audit35_core_secret(core)
+            or _audit35_core_secret(core) \
+            or _audit36_core_secret(core)
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -2845,6 +3124,13 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # Wallet next files, cloud/dev dotfile next forms;
     # other/data.json and notes.txt ship).
     if _audit35_path_secret(part_cores, cores):
+        return True
+    # Audit36 platform L1 path-shaped stores (next
+    # app data.json parents, browser/Safari/Messages/
+    # Wallet next files incl. wallet2.db parity;
+    # other/data.json, other/wallet2.db and notes.txt
+    # ship).
+    if _audit36_path_secret(part_cores, cores):
         return True
     if _under({".passage", "passage"}, {"identities"}):
         return True

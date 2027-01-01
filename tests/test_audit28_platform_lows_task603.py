@@ -186,7 +186,8 @@ class L2SuffixSslipLdhTest(unittest.TestCase):
         for host in hosts:
             with self.assertRaises(PyValidationError, msg=host):
                 _parse_base_url(f"https://{host}")
-        for host in self.LEGIT + ["localhost", "myserver.local",
+        # Audit36: SDK .local flips to refused.
+        for host in self.LEGIT + ["localhost", "myserver",
                                   "127.0.0.1"]:
             _parse_base_url(f"https://{host}")
 
@@ -307,13 +308,14 @@ class L4PilotWindowAnchorTest(unittest.TestCase):
         self.assertNotEqual(v["verdict"], "safal")
 
     def test_window_boundary_plus_30(self):
-        # Last day started_on+30d (Jan 31) can be safal;
-        # +31d (Feb 1) cannot.
+        # Last day started_on+30d (Jan 31) but sparse
+        # (used only Jan 18-31): beech-ka since Task 699
+        # calendar-density; +31d (Feb 1) cannot be safal.
         days = [f"2026-01-{i:02d}" for i in range(18, 32)]
         v = tracker.verdict(
             _tracker_data(days, self._events("2026-01-31")),
             today="2026-02-05")
-        self.assertEqual(v["verdict"], "safal")
+        self.assertEqual(v["verdict"], "beech-ka")
         days = [f"2026-01-{i:02d}" for i in range(19, 32)] \
             + ["2026-02-01"]
         v = tracker.verdict(
