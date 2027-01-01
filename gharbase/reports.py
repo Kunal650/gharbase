@@ -206,8 +206,36 @@ _MIN_BACKUP_SIZE_BYTES = 256
 # with zero totals stay valid by design (fresh
 # install). build_report normalises the backup-size
 # edge so its own report always round-trips.
-_MAX_TEXT_HI_CHARS = 32768
+_MAX_TEXT_HI_CHARS = 24576  # Audit35: was 32768
 _MIN_BACKUP_BYTES_PER_1000_ROWS = 1
+# Audit35 platform L4: the next combined report sat
+# on every Audit34 boundary (200 tables with
+# tables_skipped=10 = n//20, text_hi exactly 32,768,
+# jobs.queued=999,999 with done/dead/running 0) and
+# validated; individually valid too: backup exactly
+# 1 byte/1000 rows, skipped n//20, text at the cap,
+# queued/running 999,999, queued+running 500k+500k.
+# Each boundary tightens a notch, producer caps to
+# match: skipped <= listed/40 (a fortieth of the
+# registry failing name/shape checks is already a
+# broken registry, not a summary), text_hi <=
+# 24,576 (the longest rendering validate_report can
+# regenerate -- 200 tables x 63-char names, counts
+# at their caps -- measures ~22,081 chars, so the
+# cap sits just above generated text, not 10k past
+# it), backup at least 1 byte per 100 rows (a
+# compressed SQLite row cannot average under that
+# across a whole database; 10 GiB beside 1e12 rows
+# still validates), and pending jobs credible
+# beside completed jobs: queued+running <= 1,000
+# + 10x(done+dead). A dukaan install whose queue
+# holds ~1M jobs with none ever completed is a
+# planted aggregate, not job health; a real backlog
+# beside a real completion history (10x) or a
+# small-install queue (1,000 floor) stays valid.
+_MIN_BACKUP_BYTES_PER_100_ROWS = 1
+_MAX_PENDING_JOBS_FLOOR = 1_000
+_MAX_PENDING_PER_COMPLETED = 10
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -224,7 +252,9 @@ def _max_tables_skipped(table_count: int) -> int:
     # the tenth bound; a twentieth is the bound now.
     # Audit34 L4: the floor of 1 let skipped=1 beside
     # a single listed table validate; no floor now.
-    return table_count // 20
+    # Audit35 L4: skipped=10 beside 200 tables sat on
+    # the twentieth bound; a fortieth is the bound.
+    return table_count // 40
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -487,6 +517,16 @@ def _job_aggregates(data_dir: Path) -> dict:
         out["done"] = min(out["done"], _MAX_COMPLETED_JOBS)
         out["dead"] = min(out["dead"],
                           _MAX_COMPLETED_JOBS - out["done"])
+        # Audit35 L4 producer cap: pending jobs
+        # credible beside completed (validate bound
+        # below); a poisoned/huge queue reads bounded,
+        # never an unvalidatable report.
+        _pending_cap = _MAX_PENDING_JOBS_FLOOR \
+            + _MAX_PENDING_PER_COMPLETED \
+            * (out["done"] + out["dead"])
+        out["running"] = min(out["running"], _pending_cap)
+        out["queued"] = min(
+            out["queued"], _pending_cap - out["running"])
         # Audit30 L4: one total ceiling across statuses
         # (1,000,000 each beside each other is planted).
         remaining = _MAX_JOB_COUNT
@@ -664,9 +704,10 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             < files_agg["total_bytes"]
             # Audit34 L4: backup size vs row magnitude
             # (1024 bytes beside 1e9 rows planted).
-            or last_backup_size * 1000
+            # Audit35 L4: 1 byte per 100 rows now.
+            or last_backup_size * 100
             < sum(t["total_rows"] for t in tables)
-            * _MIN_BACKUP_BYTES_PER_1000_ROWS):
+            * _MIN_BACKUP_BYTES_PER_100_ROWS):
         last_backup_size = None
     if last_backup_age_hours is None \
             or last_backup_size is None:
@@ -1421,6 +1462,14 @@ def validate_report(data) -> dict | None:
         if jobs["done"] + jobs["dead"] \
                 > _MAX_COMPLETED_JOBS:
             return None
+        # Audit35 L4: pending vs completed magnitude
+        # (queued 999,999 / running 999,999 /
+        # 500k+500k beside done=dead=0 planted).
+        if jobs["queued"] + jobs["running"] \
+                > _MAX_PENDING_JOBS_FLOOR \
+                + _MAX_PENDING_PER_COMPLETED \
+                * (jobs["done"] + jobs["dead"]):
+            return None
         if scheduled > _MAX_SCHEDULED_COUNT:
             return None
         if size is not None and (
@@ -1430,8 +1479,9 @@ def validate_report(data) -> dict | None:
                 # Audit33 L4: within 10x of file bytes.
                 or size * 10 < files["total_bytes"]
                 # Audit34 L4: size vs row magnitude.
-                or size * 1000 < totals["rows"]
-                * _MIN_BACKUP_BYTES_PER_1000_ROWS):
+                # Audit35 L4: 1 byte per 100 rows.
+                or size * 100 < totals["rows"]
+                * _MIN_BACKUP_BYTES_PER_100_ROWS):
             return None
         if age is not None:
             epoch_age = max(

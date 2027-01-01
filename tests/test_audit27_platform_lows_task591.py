@@ -130,7 +130,7 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     ]
     # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
-        "notes.txt", ".gitconfig",  # Audit33 L1: credentials.txt now secret
+        "notes.txt",  # Audit35 L1: .gitconfig now secret
         ".vscode/settings.json", "profiles.yml",
         "config.toml", "settings.xml",  # Audit30 L1: bare id.json now secret
         "id_rsa.pub",  # Audit33 L1: history.txt now secret

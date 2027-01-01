@@ -3,7 +3,8 @@
 Audit35 Mediums fix (683) and the Hindi settings-health
 overview (684) were both based on canonical v115; the merge
 lands both on v116. CHANGELOG ordering 684, then 683, above
-Wave 119. Audit35 Mediums fixed canonical, Lows open.
+Wave 119. Audit35 Mediums fixed canonical in v117, Lows fixed
+canonical in v118 (Task 687).
 Dashboard rebuilt sequentially (shared anchors): the
 settings-health section/nav/i18n/clearers sit alongside the
 machine-health ones, 41/41 sections.
@@ -15,9 +16,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV117(unittest.TestCase):
-    def test_board_442(self):
+    def test_board_444(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("442 / 10,000", board)
+        self.assertIn("444 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -31,13 +32,13 @@ class MergeV117(unittest.TestCase):
             log.index("Wave 119 — Machine-health overview"))
         self.assertNotIn("<<<<<<<", log)
 
-    def test_audit35_mediums_fixed_lows_open(self):
+    def test_audit35_mediums_and_lows_fixed(self):
         self.assertTrue(
             (ROOT / "tests/test_audit35_data_task683.py").exists())
         self.assertTrue(
             (ROOT / "tests/test_audit35_platform_task683.py").exists())
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("Mediums fixed Task 683, Lows open", readme)
+        self.assertIn("Mediums fixed Task 683, Lows fixed Task 687", readme)
         security = (ROOT / "SECURITY.md").read_text()
         self.assertIn("Mediums fixed in canonical v117, Task 683",
                       security)

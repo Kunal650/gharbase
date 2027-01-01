@@ -1094,6 +1094,8 @@ test("M3: baseUrl validation table; userinfo never echoed", async () => {
     "https://x.devtunnels.ms", "https://x.dyndns-free.com", "https://metadata.contabo.com",
     "https://metadata.gcp.cloud", "https://instance-data.cloud", "https://127.0.0.1.localho.st",
     "https://x.localho.st",
+    // Audit35 L2: service/DDNS/tunnel/metadata/inlets tails.
+    "https://x.homey", "https://x.wireguard", "https://x.freemyip.com", "https://metadata.gcp.network", "https://metadata.digitalocean.cloud", "https://127.0.0.1.inlets.dev",
   ];
   for (const bad of badUrls) {
     assert.throws(() => new GharBaseClient({ baseUrl: bad }),

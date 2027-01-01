@@ -134,13 +134,15 @@ class L3PilotCombinedNextTest(unittest.TestCase):
                     "beech-ka", (kind, fail_day))
 
     def test_freshness_90_days(self):
+        # Audit35 L3 supersedes the 90-din bound:
+        # freshness is +30 din now.
         days = [_day(i) for i in range(1, 15)]
         last = date(2026, 1, 14)
         self.assertEqual(
             self._v(days, _events(14),
                     today=(last + timedelta(
-                        days=90)).isoformat()), "safal")
-        for extra in (91, 180, 181):
+                        days=30)).isoformat()), "safal")
+        for extra in (31, 90, 91, 180, 181):
             self.assertEqual(
                 self._v(days, _events(14),
                         today=(last + timedelta(
@@ -152,10 +154,11 @@ class L3PilotCombinedNextTest(unittest.TestCase):
         days = [_day(i) for i in range(1, 15)]
         self.assertEqual(self._v(days, _events(14)),
                          "safal")
-        # Help boundary 15 used / 5 help, events last day.
-        days = [_day(i, used=i <= 15, help_needed=i <= 5)
-                for i in range(1, 16)]
-        self.assertEqual(self._v(days, _events(15)),
+        # Help boundary 16 used / 4 help (Audit35
+        # quarter bound), events last used day.
+        days = [_day(i, used=i <= 16, help_needed=i <= 4)
+                for i in range(1, 17)]
+        self.assertEqual(self._v(days, _events(16)),
                          "safal")
         # Audit34 L3 supersedes the used-ratio /
         # near-use pins here: used-early clustering
@@ -164,9 +167,10 @@ class L3PilotCombinedNextTest(unittest.TestCase):
         # now read beech-ka. Genuine forms: events
         # +1 din beside use running to near the
         # recorded end, feedback grace likewise.
+        # Audit35 L3: demo on a used day now.
         days = [_day(i, used=i <= 13)
                 for i in range(1, 15)]
-        self.assertEqual(self._v(days, _events(14)),
+        self.assertEqual(self._v(days, _events(13)),
                          "safal")
         days = [_day(i, used=i <= 28, help_needed=i <= 6)
                 for i in range(1, 31)]
@@ -393,9 +397,10 @@ class L4ReportCombinedNextTest(unittest.TestCase):
 
     def test_deliberate_remainders_still_validate(self):
         cases = [
-            # Queued 1,000,000 alone.
+            # Queued at the pending floor (Audit35;
+            # queued 1,000,000 alone now refuses).
             lambda r: r.update(jobs={
-                "queued": 1_000_000, "running": 0,
+                "queued": 1_000, "running": 0,
                 "done": 0, "dead": 0}),
             # Age 144h / failures=5 alone (Audit31
             # boundary); age boundaries beside 3/4 too.
@@ -463,7 +468,7 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                         for i in range(200)],
                 totals={"tables": 200, "rows": 2000,
                         "new_rows": 0, "updated_rows": 0},
-                tables_skipped=10),
+                tables_skipped=5),
             lambda r: (
                 r["files"].update(
                     total=256, total_bytes=256_000,

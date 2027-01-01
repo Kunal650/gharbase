@@ -182,10 +182,19 @@ class FormulaPrefixTest(unittest.TestCase):
 
     def test_prefixes(self):
         for raw in ("\x0c=cmd", "\u00a0=cmd", "|cmd", "\x0b" + "@cmd",
-                    "\ufeff" + "=cmd", "\x01=cmd", " \t=cmd", "\r\n=cmd",
-                    "|=cmd", "\u00a0+cmd", "\x0c-cmd"):
+                    "\ufeff" + "=cmd", "\x01=cmd", "\r\n=cmd",
+                    "\u00a0+cmd", "\x0c-cmd"):
             self.assertEqual(formula_safe_cell(raw), "'" + raw,
                              msg=repr(raw))
+        # Audit35 data-L4 superseded pin: a tab in the
+        # lead junk is a delimiter under tab-separator
+        # parsing, so the marker now sits after the tab
+        # (" \t'=cmd") -- the old cell-lead marker left
+        # the tab-split segment live.
+        self.assertEqual(formula_safe_cell(" \t=cmd"),
+                         " \t'=cmd")
+        self.assertEqual(formula_safe_cell("|=cmd"),
+                         "'|'=cmd")
 
     def test_real_numbers_stay_numbers(self):
         self.assertEqual(formula_safe_cell(-50), "-50")

@@ -1615,6 +1615,107 @@ _STRUCTURED30_MARKERS = _STRUCTURED_MARKERS + (
     "/session/", "/credential/", "<meta", "xn--")
 
 
+# Audit35 platform L5: dense-repeat anchored
+# evaluation for the gate30 sep/stem/spaced-hex
+# arms. Passkey/name-dense lines paid those gate
+# regexes whole (lookaheads at every '=' and stem
+# occurrence) although every value beside a
+# separator/stem is short. On dense-repeat text
+# each arm runs only anchored at its arm-start
+# occurrences (separator starts, stem occurrences
+# inside tokens, spaced-hex pair starts), deduped
+# by following context like the Audit34 anchored
+# gates. Exact necessary condition: an arm match
+# starts at one of those starts. Varied text
+# keeps the whole-regex search exactly as before.
+_GATE30_SEP_START_RE = re.compile(
+    r"->|=>|[:=\uff1a\uff1d\ufe55\ufe66\u2192"
+    r"\u21d2\u27f6\u21aa\u2794\u279c\u29d6\u2a75]"
+    r"|\.{2,}|[/\[*<>`\u2026\u2014\u2013\ua789"
+    r"\u02f8\u2236\u2982\u205a\u2025]|[,;|]"
+    r"|\s(?=(?:\.\.\.|\.{2,}|[|/\\@#!?~^*+\-_;."
+    r"\u2026\u2014\u2013\u2212\u221d\u221e"
+    r"\u2236-\u224b\u224c-\u2265\u2254-\u225f"
+    r"\u2a75])\s)")
+_GATE30_HEX_PAIR_START_RE = re.compile(
+    r"[0-9a-f]{2}(?= )")
+
+
+def _gate30_dense_tokens(lowered):
+    """Token list when dense-repeat, else None."""
+    if len(lowered) < 1024 or not lowered.isascii():
+        return None
+    tokens = _CANDIDATE35_TOKEN_RE.findall(lowered)
+    if len(tokens) < 64 or len(set(tokens)) > 64 \
+            or len(set(tokens)) * 8 > len(tokens):
+        return None
+    return tokens
+
+
+def _gate30_anchored_arm(regex, starts, lowered):
+    seen_contexts = set()
+    for pos in starts:
+        context = lowered[pos:pos + 256]
+        if context in seen_contexts:
+            continue
+        _crosses = pos + 256 < len(lowered) and (
+            context.count("'") % 2
+            or context.count('"') % 2
+            or len(context) - max(
+                context.rfind(" "), context.rfind("\t"),
+                context.rfind("\n")) > 128
+            or "phrase" in context
+            or "mnemonic" in context)
+        if not _crosses:
+            seen_contexts.add(context)
+        if regex.match(lowered, pos):
+            return True
+    return False
+
+
+def _gate30_sep_may_match(lowered, dense_tokens):
+    if dense_tokens is None:
+        return _GATE30_SEP_VALUE_RE.search(
+            lowered) is not None
+    return _gate30_anchored_arm(
+        _GATE30_SEP_VALUE_RE,
+        (m.start() for m in
+         _GATE30_SEP_START_RE.finditer(lowered)),
+        lowered)
+
+
+def _gate30_stem_may_match(lowered, dense_tokens):
+    if dense_tokens is None:
+        return _STEM30_RE.search(lowered) is not None \
+            and _GATE30_STEM_VALUE_RE.search(
+                lowered) is not None
+    # Stem starts from distinct-token offsets.
+    _offsets = {}
+    starts = []
+    for match in _CANDIDATE35_TOKEN_RE.finditer(lowered):
+        token = match.group(0)
+        if token not in _offsets:
+            _offsets[token] = [
+                m.start()
+                for m in _STEM30_RE.finditer(token)]
+        starts.extend(
+            match.start() + off
+            for off in _offsets[token])
+    return _gate30_anchored_arm(
+        _GATE30_STEM_VALUE_RE, starts, lowered)
+
+
+def _gate30_spaced_hex_may_match(lowered, dense_tokens):
+    if dense_tokens is None:
+        return _GATE30_SPACED_HEX_RE.search(
+            lowered) is not None
+    return _gate30_anchored_arm(
+        _GATE30_SPACED_HEX_RE,
+        (m.start() for m in
+         _GATE30_HEX_PAIR_START_RE.finditer(lowered)),
+        lowered)
+
+
 def _gate30_value_may_match(lowered) -> bool:
     if "<input" in lowered or "!!binary" in lowered \
             or chr(34) * 3 in lowered \
@@ -1638,13 +1739,18 @@ def _gate30_value_may_match(lowered) -> bool:
     alpha8 = _ALPHA8_30_RE.search(lowered) is not None
     strong = digit or quote or alpha8 \
         or _HYPHEN30_RE.search(lowered) is not None
+    # Audit35 L5 dense anchored arms (see above);
+    # tokenised once, only when an arm needs it.
+    _dense35 = _gate30_dense_tokens(lowered) \
+        if strong or digit else None
     return bool(
         (":" in lowered
          and _GATE30_MAC_RE.search(lowered))
         or (" " in lowered and digit
-            and _GATE30_SPACED_HEX_RE.search(lowered))
+            and _gate30_spaced_hex_may_match(
+                lowered, _dense35))
         or (strong
-            and _GATE30_SEP_VALUE_RE.search(lowered))
+            and _gate30_sep_may_match(lowered, _dense35))
         or (any(m in lowered for m in (
                 "phrase", "mnemonic", "words"))
             and _GATE30_PHRASE_RE.search(lowered))
@@ -1652,8 +1758,8 @@ def _gate30_value_may_match(lowered) -> bool:
                 " hai", " batao", " is", " was",
                 " equals", " equal", " set"))
             and _GATE30_WORD_VALUE_RE.search(lowered))
-        or (strong and _STEM30_RE.search(lowered)
-            and _GATE30_STEM_VALUE_RE.search(lowered))
+        or (strong
+            and _gate30_stem_may_match(lowered, _dense35))
         or (("--" in lowered
              or _CLI30_MARKER_RE.search(lowered))
             and _GATE30_CLI_RE.search(lowered)))
@@ -1837,8 +1943,14 @@ def _candidate35_may_match(lowered) -> bool:
         return True
     tokens = _CANDIDATE35_TOKEN_RE.findall(lowered)
     candidates = list(dict.fromkeys(tokens))
-    candidates.extend(dict.fromkeys(
-        f"{a}_{b}" for a, b in zip(tokens, tokens[1:])))
+    # Audit35 L5: distinct pairs by token-id tuple,
+    # joined once each (same candidate set/order).
+    _ids35 = {t: i for i, t in enumerate(candidates)}
+    _word_ids35 = [_ids35[t] for t in tokens]
+    candidates.extend(
+        candidates[a] + "_" + candidates[b]
+        for a, b in dict.fromkeys(
+            zip(_word_ids35, _word_ids35[1:])))
     anchors, anchor_re = _name35_anchors()
     # Audit34 L5: quoted-JSON dense repeats paid the
     # 51.8k-char pattern-35 regex whole although the
@@ -2420,43 +2532,46 @@ def _encoded_prefilter34_may_yield(text):
     the union gap, so union run lengths dominate).
     A per-spec regex search for the shapes cost
     more than the tokenisation it saved on dense
-    text; this pass is linear and shared by specs."""
-    prev = []  # (length, gap_before_is_sep, is_nl)
+    text; this pass is linear and shared by specs.
+    Audit35 L5: the shape list above was far looser
+    than a yielding run -- passkey/name-dense text
+    (passkey_id=abc webauthn_credential_id=def ...)
+    satisfied it with 2-4 short chunks across
+    recognised gaps and paid every spec's
+    tokenisation. A yielding run totals at least
+    the smallest spec minimum (24) across chunks
+    connected by recognised gaps, and the union
+    chunks covering it total at least that (spec
+    chunks are union-alphabet substrings, interior
+    chunks exact, ends possibly longer; recognised
+    gaps contain no union-alphabet character).
+    So: some recognised-gap-connected union-chunk
+    sequence totalling >= 24 is exact necessary.
+    Passkey-dense sequences total at most 23
+    (abc+webauthn+credential+id, broken by '='),
+    name-dense at most 18; grouped/wrapped
+    encodings and prose still pass as before."""
+    total = 0
     prev_end = None
     for match in _B64_CHUNK_RE.finditer(text):
         length = match.end() - match.start()
-        if length >= 24:
-            return True
         if prev_end is None:
-            gap_sep = gap_nl = False
+            total = length
         else:
             gap = text[prev_end:match.start()]
-            gap_sep = len(gap) <= 34 and \
-                _ENCODED_SEP34_RE.match(gap) is not None
-            gap_nl = gap_sep and "\n" in gap and \
-                _ENCODED_NL34_RE.match(gap) is not None
-        if prev and gap_sep:
-            if prev[-1][0] >= 12 and length >= 2:
-                return True
-            if gap_nl and prev[-1][0] >= 2 \
-                    and length >= 12:
-                return True
-            if len(prev) >= 2 and prev[-1][1] \
-                    and prev[-2][0] >= 8 \
-                    and prev[-1][0] >= 8 and length >= 2:
-                return True
-            if len(prev) >= 2 and prev[-1][1] \
-                    and prev[-2][0] >= 4 \
-                    and prev[-1][0] >= 4 and length >= 4:
-                return True
-            if len(prev) >= 3 and prev[-1][1] \
-                    and prev[-2][1] \
-                    and all(2 <= item[0] for item in prev[-3:]) \
-                    and length >= 2:
-                return True
-        prev.append((length, gap_sep))
-        if len(prev) > 3:
-            del prev[0]
+            # Fast path: single-char recognised gaps
+            # (the dense name=value shape) without
+            # the helper call per gap.
+            if gap in (" ", "\t", "\n", "-", ".", ",",
+                       "|", ":", ";", "_"):
+                total += length
+            elif len(gap) == 1 or \
+                    _encoded_gap_kind(gap) is None:
+                total = length
+            else:
+                total += length
+        if total >= 24:
+            return True
         prev_end = match.end()
     return False
 
@@ -5368,6 +5483,56 @@ _AUDIT28_PAT_TRIGGER_RE = re.compile(
     r"|(?-i:MA|AK)(?=[A-Za-z0-9]{29,})"
     r"|(?-i:00D)(?=[A-Za-z0-9]{12,64}!AQ)"
     r"|1/(?=[A-Za-z0-9]{29,}))", re.IGNORECASE)
+# Audit35 platform L5: provider-arm boundary gate.
+# Passkey-dense text (passkey_id=abc ...) paid the
+# whole provider regex because the bare trigger
+# "key_" occurs glued inside passkey_id, although
+# every provider arm starts (?<![A-Za-z0-9_]) at
+# its prefix and a glued trigger can never start a
+# match. A trigger counts only at a boundary,
+# except the three non-initial triggers (-us in
+# the hex-us arm, :fx and !aq in the structured
+# arms), which keep the substring test. Exact
+# necessary condition: a provider match either
+# starts with a boundary trigger, contains a
+# non-initial trigger, or is a pat/AC/MA/AK/00D/1/
+# arm (the pat trigger regex, itself prechecked
+# by its literal substrings). Merge note: a new
+# provider arm whose trigger is not arm-initial
+# must add that trigger to the non-initial tuple;
+# audit_log/board mirrors keep the old substring
+# gate (same verdicts, slower) until union.
+_AUDIT28_PROVIDER_NONINITIAL_TRIGGERS = ("-us", ":fx", "!aq")
+_AUDIT28_PAT_LITERALS = ("pat", "ac", "ma", "ak", "00d", "1/")
+
+
+def _audit28_trigger_present(trigger, lowered, bigrams):
+    # Audit35 L5: a trigger whose first bigram never
+    # occurs cannot occur; skip its substring scan
+    # (exact, as in _pattern_triggered).
+    if bigrams is not None and len(trigger) >= 2 \
+            and trigger[:2] not in bigrams:
+        return False
+    return trigger in lowered
+
+
+def _audit28_provider_may_match(text, lowered, bigrams):
+    for trigger in _AUDIT28_PROVIDER_TRIGGERS:
+        if not _audit28_trigger_present(
+                trigger, lowered, bigrams):
+            continue
+        if trigger in _AUDIT28_PROVIDER_NONINITIAL_TRIGGERS:
+            return True
+        if re.search(r"(?<![A-Za-z0-9_])"
+                     + re.escape(trigger),
+                     text, re.IGNORECASE):
+            return True
+    return any(literal in lowered
+               for literal in _AUDIT28_PAT_LITERALS) \
+        and _AUDIT28_PAT_TRIGGER_RE.search(text) \
+        is not None
+
+
 _AUDIT28_STRUCTURED_TRIGGERS = (
     ("/pass/", "/key/", "/verify/", "/magic/", "/invite/",
      "/token/", "/secret/", "/auth/", "/session/", "/reset/",
@@ -5718,20 +5883,31 @@ def _audit28_matches(text):
         # The FQoG provider arm is the one Audit28 shape
         # whose token may carry no digit.
         return
+    # Audit35 L5: trigger-bigram set for the scans
+    # below (long text only; construction is O(n)).
+    _bigrams35 = {a + b for a, b in zip(
+        lowered, lowered[1:])} if len(lowered) >= 1024 \
+        else None
     patterns = [_AUDIT28_CANDIDATE_RE] \
         if _audit34_candidate_may_yield(text) else []
     if "--" in text:
         patterns.append(_AUDIT28_CLI_RE)
-    if any(name in lowered for name in _AUDIT28_I18N_LATIN) or (
+    if any(_audit28_trigger_present(name, lowered, _bigrams35)
+           for name in _AUDIT28_I18N_LATIN) or (
             not text.isascii() and any(
-                name in lowered for name in _AUDIT28_I18N_ALL)):
+                _audit28_trigger_present(
+                    name, lowered, _bigrams35)
+                for name in _AUDIT28_I18N_ALL)):
         patterns.append(_AUDIT28_I18N_RE)
     for pattern, triggers in zip(
             _AUDIT28_STRUCTURED_RES,
             _AUDIT28_STRUCTURED_TRIGGERS):
-        if any(trigger in text
-               if trigger in ("AUTH", "PASS", "LOGIN")
-               else trigger in lowered for trigger in triggers):
+        if any(_audit28_trigger_present(
+                trigger.lower(), lowered, _bigrams35)
+               and (trigger in text
+                    if trigger in ("AUTH", "PASS", "LOGIN")
+                    else True)
+               for trigger in triggers):
             patterns.append(pattern)
     for pattern in patterns:
         for match in pattern.finditer(text):
@@ -5896,9 +6072,8 @@ def _audit28_matches(text):
             if match.group("value").startswith("data-i18n"):
                 continue
             yield match.start("value"), match.end("value")
-    if any(trigger in lowered
-           for trigger in _AUDIT28_PROVIDER_TRIGGERS) or \
-            _AUDIT28_PAT_TRIGGER_RE.search(text):
+    if _audit28_provider_may_match(
+            text, lowered, _bigrams35):
         for match in _AUDIT28_PROVIDER_RE.finditer(text):
             yield match.start(), match.end()
 def _audit28_hit(text: str):

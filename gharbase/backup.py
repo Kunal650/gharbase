@@ -250,6 +250,352 @@ def _audit34_secret_excludes() -> tuple:
 
 _AUDIT34_SECRET_EXCLUDES = _audit34_secret_excludes()
 
+# Audit35 platform L1: next secret files. One shared
+# shape table drives the create-side excludes
+# (generated mirror below, appended to
+# DEFAULT_SECRET_EXCLUDES) and is_secret_restore_path,
+# so the two cannot drift (the Cookies2.binarycookies
+# parity gap was exactly that drift). Shapes: next app
+# data.json parents (any root), health/legal/finance
+# doc stems (-report.pdf + .json/.csv/.xlsx/.docx),
+# bare passkey/WebAuthn/FIDO/passphrase/vault/safe/
+# locker/ATM/UPI/card/SIM/PUK/PIN/OTP/TOTP/MFA/auth/
+# secret/access/entry/door/gate/alarm code stems in
+# next extensions, archive/mail bases x extensions,
+# Chromium/Firefox/Safari/Mail/Calendar/Notes/Photos/
+# Health/Wallet next files, cloud/dev dotfile next
+# forms (numbered twins included). Deliberate
+# remainders ship: notes.txt and generic data exports
+# (users/customers/... .csv/.xlsx, vendors.csv /
+# suppliers.csv plurals, other/data.json,
+# other/account.json, token.json, id_rsa.pub,
+# client.crt, bare composer.json, .vscode/settings
+# .json). .gitconfig flips to secret (credential
+# helper / fsmonitor / insteadOf can carry a token;
+# supersedes the Audit26/27 legit pin).
+_AUDIT35_APP_DATA_PARENTS = frozenset({
+    "adamaudio", "adata", "aeotec", "airfiber", "airmax",
+    "antelope", "anthem", "apollo", "aqara", "arcam",
+    "archer", "asus", "atc", "audient", "behringer",
+    "blueiris", "bosch", "bowers", "buffalo", "cambium",
+    "cambridge", "caseta", "clash", "cnmaestro", "cnwave",
+    "corsair", "covr", "crucial", "cync", "dali",
+    "deco", "distressor", "dlink", "drobo", "edgerouter",
+    "edgeswitch", "elac", "emotiva", "engenius", "epmp",
+    "esphome", "etherhaul", "fairchild", "feit", "fibaro",
+    "focal", "focusrite", "fortianalyzer", "fortimanager", "frigate",
+    "geeni", "genelec", "gskill", "hanwhatechwin", "harbeth",
+    "hassio", "hikvision", "hitachi", "homeassistant", "homey",
+    "hubitat", "hysteria", "inovelli", "integra", "jvc",
+    "kef", "kenwood", "kingston", "klipsch", "krk",
+    "lacie", "leviton", "lexar", "linksys", "loon",
+    "lutron", "lyra", "mackie", "mihomo", "mikrotik",
+    "monitoraudio", "motu", "multy", "nad", "naiveproxy",
+    "nanostation", "nebula", "netgear", "neve", "nighthawk",
+    "omada", "orbi", "outline", "panasonic", "panorama",
+    "paradigm", "parasound", "pmc", "pny", "polk",
+    "presonus", "prismaaccess", "pritunl", "proac", "pultec",
+    "qacoustics", "qnap", "quantumult", "radwin", "readynas",
+    "rme", "rog", "rotel", "routeros", "samsung",
+    "sandisk", "seagate", "shadowrocket", "shadowsocks", "shinobi",
+    "siklu", "singbox", "smartthings", "sony", "spendor",
+    "ssl", "stash", "surge", "svs", "synology",
+    "tannoy", "tasmota", "teamgroup", "terramaster", "toshiba",
+    "tplink", "trojan", "tuic", "ubiquiti", "unifi",
+    "universalaudio", "v2ray", "velop", "vera", "vigi",
+    "westerndigital", "wharfedale", "wilkins", "wireguard", "xray",
+    "zenwifi", "zoneminder", "zooz", "zyxel",
+})
+_AUDIT35_DOC_STEMS = frozenset({
+    "accused", "admission-fee", "advisor", "affidavit", "airway-bill",
+    "allergen-panel", "allergy-history", "alzheimer", "amfi", "ancestry",
+    "angiogram", "appeal", "apprentice", "arbitration", "arn",
+    "arthroscopy", "assignee", "attendant", "attestation", "authenticator",
+    "ballistic", "bank-guarantee", "beneficiary", "bill-of-entry", "bill-of-lading",
+    "blood-bank", "bnp", "bone-density", "brain-mapping", "brokerage",
+    "bronchoscopy", "browser-history", "brucella", "call-transcript", "card-expiry",
+    "card-limit", "caregiver", "cash-limit", "caution-deposit", "cd4",
+    "cd8", "cgst", "challan", "chat-transcript", "cheque",
+    "cif", "circle-rate", "claim-amount", "clinic-registration", "clipboard-history",
+    "coldcard", "colonoscopy", "commission", "complainant", "confession",
+    "constituency", "consultant", "convict", "copyright", "counsellor",
+    "credit-card", "crp", "csr", "customs-duty", "cystogram",
+    "cystoscopy", "d-dimer", "dealer", "debit-card", "demand-draft",
+    "dementia", "dengue", "dental-history", "depression-score", "dexa",
+    "diet-history", "discharge-summary", "distributor", "doppler", "download-history",
+    "duty-drawback", "dying-declaration", "e-shram", "earnest-money", "electoral-roll",
+    "encashment", "epf", "esi", "esr", "euin",
+    "exome", "export-incentive", "eye-history", "factory-license", "fastag",
+    "fcra", "fellowship", "fetal-weight", "fido", "fitness-certificate",
+    "fixed-asset", "fleet-card", "forensic", "frailty", "franchise-fee",
+    "franchisor", "fssai", "fuel-card", "gait-speed", "gastroscopy",
+    "genome", "goodwill", "gratuity", "grip-strength", "gst-notice",
+    "guarantor", "handwriting", "haplogroup", "hardware-token", "hbsag",
+    "hbv", "hcv", "hiv-viral-load", "homocysteine", "honorarium",
+    "hospital-registration", "hostel-fee", "household", "hra", "hysteroscopy",
+    "iban", "ifsc", "igst", "insomnia-score", "insurance-claim",
+    "intangible", "intern", "inventory", "job-card", "karyotype",
+    "lab-history", "lactate", "laparoscopy", "ledger-device", "letter-of-credit",
+    "licensee", "licensor", "liquor-license", "location-history", "lpg",
+    "lta", "malaria", "mandate", "mania-score", "meal-voucher",
+    "medication-history", "meeting-transcript", "mentor", "mess-fee", "metabolomics",
+    "mgnrega", "micr", "microbiome", "migraine", "model-weights",
+    "mood-history", "muscle-mass", "myelogram", "nach", "narco",
+    "nominee", "notice-pay", "nps", "ocd-score", "ovarian-reserve",
+    "overdraft", "passkey", "patent", "pay-order", "payable",
+    "pension", "pet-scan", "physiotherapist", "pmay", "polling-station",
+    "polygraph", "postmortem", "pran", "prepaid-card", "prescription",
+    "prompt-history", "property-tax", "proteomics", "psychiatrist", "psychologist",
+    "psychosis-score", "ration-card", "receivable", "referral", "remittance",
+    "retailer", "ria", "routing", "royalty", "sale-consideration",
+    "scholarship", "sebi", "security-deposit", "security-key", "seizure",
+    "severance", "sgst", "shipping-bill", "sleep-history", "smart-card",
+    "sort-code", "source-code", "sperm-morphology", "stamp-duty", "stipend",
+    "stock-statement", "subcontractor", "sum-assured", "supplier", "surety",
+    "surgery-history", "swift", "symptom-history", "tax-notice", "tb-culture",
+    "telomere", "trade-license", "trade-secret", "trademark", "trainee",
+    "training-data", "transport-fee", "tremor", "trezor", "tribunal",
+    "troponin", "tuition-fee", "uan", "udyam", "ujjwala",
+    "urogram", "vaccination-history", "vakalatnama", "vdrl", "vendor",
+    "venogram", "virtual-card", "viscera", "vo2-max", "voice-transcript",
+    "voter-serial", "ward", "webauthn", "wholesaler", "widal",
+    "witness", "workout-history", "yubikey",
+})
+_AUDIT35_BARE_SECRET_STEMS = frozenset({
+    "access-code", "alarm-code", "atm-pin", "attestation", "auth-code",
+    "authenticator", "backup-phrase", "card-pin", "coldcard", "combination-code",
+    "door-code", "entry-code", "fido", "gate-code", "hardware-token",
+    "ledger", "locker-code", "locker-password", "master-password", "mfa-code",
+    "mnemonic-phrase", "otp-code", "padlock-code", "passkey", "passphrase",
+    "pin-code", "puk-code", "recovery-phrase", "safe-code", "safe-password",
+    "secret-code", "security-key", "seed-phrase", "sim-pin", "smart-card",
+    "totp-code", "trezor", "upi-pin", "vault-code", "vault-password",
+    "webauthn", "yubikey",
+})
+_AUDIT35_BARE_SECRET_EXTS = frozenset({
+    "properties", "envrc", "txt", "text", "data",
+    "bin", "dat", "key", "pem", "crt",
+    "cer", "der", "p12", "pfx", "jks",
+    "keystore", "truststore", "kdbx", "agilekeychain", "opvault",
+    "1pux", "bitwarden", "keepass", "vault", "safe",
+    "locker",
+})
+_AUDIT35_ARCHIVE_EXTS = (
+    "tar.lz4", "tar.br", "tar.lz", "tar.lzo", "tar.z",
+    "tar.7z", "zipx", "rar5", "ace", "arj",
+    "lha", "lzh", "sit", "sitx", "sea",
+    "hqx", "binhex", "uue", "xxencode", "mime",
+    "eml", "msg", "pst", "ost", "mbox",
+    "maildir",
+)
+_AUDIT35_SECRET_BASENAMES = frozenset({
+    ".gitconfig", "cookies2.binarycookies",
+    "azureprofile.json", "calendar.sqlitedb",
+    "healthdb.sqlite", "cloudtabs.db",
+    "topsites.plist", "lastsession.plist",
+    "usernotificationpermissions.plist",
+})
+# Path-shaped stores: ancestor dir is part of the
+# shape, so the same basename elsewhere stays
+# ordinary (other/times.json, other/user.js,
+# other/bookmarks.plist, other/wallet.db ship).
+_AUDIT35_PATH_STORES = (
+    (frozenset({"firefox", ".mozilla", "thunderbird",
+                ".thunderbird"}),
+     frozenset({"sessioncheckpoints.json", "times.json",
+                "compatibility.ini", "user.js",
+                "search.json.mozlz4", "handlers.json",
+                "content-prefs.sqlite",
+                "permissions.sqlite", "prefs.js",
+                "extensions.json", "addons.json"})),
+    (frozenset({"safari"}),
+     frozenset({"bookmarks.plist", "topsites.plist",
+                "cloudtabs.db", "downloads.plist",
+                "lastsession.plist",
+                "usernotificationpermissions.plist",
+                "history.db"})),
+    (frozenset({"mail"}),
+     frozenset({"envelope_index"})),
+    (frozenset({"calendars", "calendar"}),
+     frozenset({"calendar.sqlitedb"})),
+    (frozenset({"reminders"}),
+     frozenset({"reminders.db"})),
+    (frozenset({"notes"}),
+     frozenset({"notes.sqlite"})),
+    (frozenset({"photos"}),
+     frozenset({"photos.sqlite"})),
+    (frozenset({"health"}),
+     frozenset({"healthdb.sqlite"})),
+    (frozenset({"wallet"}),
+     frozenset({"wallet.db"})),
+    (frozenset({".azure", "azure"}),
+     frozenset({"azureprofile.json",
+                "msal_token_cache.json"})),
+    (frozenset({"containers"}),
+     frozenset({"policy.json"})),
+    (frozenset({"helm", ".helm"}),
+     frozenset({"config.json"})),
+    (frozenset({".terraform.d", "terraform.d"}),
+     frozenset({"lock.json"})),
+    (frozenset({"keyrings"}),
+     frozenset({"user.keystore"})),
+    (frozenset({"git", ".git"}),
+     frozenset({"config"})),
+    (frozenset({".gem", "gem"}),
+     frozenset({"gemrc"})),
+    (frozenset({".ivy2", "ivy2"}),
+     frozenset({"ivysettings.xml"})),
+    (frozenset({".sbt", "sbt"}),
+     frozenset({"repositories"})),
+    (frozenset({"composer", ".composer"}),
+     frozenset({"composer.json"})),
+    (frozenset({".pub-cache", "pub-cache"}),
+     frozenset({"index.json"})),
+    (frozenset({".android", "android"}),
+     frozenset({"adb_usb.ini"})),
+    (frozenset({"keychains"}),
+     frozenset({"metadata.keychain-db"})),
+    (frozenset({"cookies"}),
+     frozenset({"cookies2.binarycookies",
+                "cookies.binarycookies"})),
+)
+_AUDIT35_NUMBERED_DOTFILE_RE = re.compile(
+    r"\.(?:netrc|curlrc|wgetrc|npmrc|yarnrc|pnpmrc|"
+    r"pypirc|condarc|vault-token|consul-token|"
+    r"nomad-token|boundary-token)[0-9]+\Z")
+_AUDIT35_NUMBERED_BASENAME_RE = re.compile(
+    r"(?:\.bunfig\.toml|gradle\.properties|"
+    r"nuget[0-9]*\.config|kdewallet[0-9]*\.kwl)"
+    r"[0-9]*\Z")
+
+
+def _audit35_core_secret(core: str) -> bool:
+    """Audit35 L1 basename shapes (see table above)."""
+    if core in _AUDIT35_SECRET_BASENAMES:
+        return True
+    if core.endswith((".binarycookies",
+                      ".keychain-db")):
+        return True
+    if _AUDIT35_NUMBERED_DOTFILE_RE.match(core) \
+            or _AUDIT35_NUMBERED_BASENAME_RE.match(core):
+        return True
+    if core in _AUDIT35_BARE_SECRET_STEMS:
+        return True
+    stem, dot, ext = core.rpartition(".")
+    if dot and stem in _AUDIT35_BARE_SECRET_STEMS \
+            and ext in _AUDIT35_BARE_SECRET_EXTS:
+        return True
+    if core.endswith("-report.pdf") \
+            and core[:-len("-report.pdf")] \
+            in _AUDIT35_DOC_STEMS:
+        return True
+    if dot and stem in _AUDIT35_DOC_STEMS and ext in (
+            "json", "csv", "xlsx", "docx"):
+        return True
+    for arch_ext in _AUDIT35_ARCHIVE_EXTS:
+        suffix = "." + arch_ext
+        if core.endswith(suffix) and core[:-len(suffix)] \
+                in _AUDIT34_ARCHIVE_BASES:
+            return True
+    return False
+
+
+def _audit35_path_secret(part_cores, cores) -> bool:
+    """Audit35 L1 path-shaped stores (see table)."""
+    ancestors = {c for pc in part_cores[:-1] for c in pc}
+    if "data.json" in cores and ancestors & \
+            _AUDIT35_APP_DATA_PARENTS:
+        return True
+    for anc_set, names in _AUDIT35_PATH_STORES:
+        if ancestors & anc_set and \
+                any(c in names for c in cores):
+            return True
+    # Numbered config/credentials twins under their
+    # tool dirs (.aws/credentials2, .kube/config2,
+    # .docker/config2.json, .config/op/config2,
+    # .pulumi/credentials2.json,
+    # .gradle/gradle.properties2).
+    if ancestors & {".aws", "aws", ".pulumi", "pulumi"} \
+            and any(re.fullmatch(
+                r"credentials[0-9]+(\.json)?", c)
+                for c in cores):
+        return True
+    if ancestors & {".kube", "kube", ".docker",
+                     "docker", "op", ".op"} \
+            and any(re.fullmatch(
+                r"config[0-9]+(\.json)?", c)
+                for c in cores):
+        return True
+    if ancestors & {".gradle", "gradle"} and any(
+            re.fullmatch(r"gradle\.properties[0-9]+", c)
+            for c in cores):
+        return True
+    # Android emulator config (.android/avd/*.avd/).
+    if "config.ini" in cores and any(
+            a.endswith(".avd") for a in ancestors):
+        return True
+    return False
+
+
+def _audit35_secret_excludes() -> tuple:
+    """fnmatch mirror of the Audit35 shapes above."""
+    patterns = []
+    for app in sorted(_AUDIT35_APP_DATA_PARENTS
+                      - _AUDIT34_APP_DATA_PARENTS):
+        patterns += [f"{app}/data.json",
+                     f"*/{app}/data.json"]
+    for stem in sorted(_AUDIT35_DOC_STEMS):
+        for name in (f"{stem}-report.pdf",
+                     f"{stem}.json", f"{stem}.csv",
+                     f"{stem}.xlsx", f"{stem}.docx"):
+            patterns += [name, f"*/{name}"]
+    for stem in sorted(_AUDIT35_BARE_SECRET_STEMS):
+        patterns += [stem, f"*/{stem}"]
+        for ext in sorted(_AUDIT35_BARE_SECRET_EXTS):
+            patterns += [f"{stem}.{ext}",
+                         f"*/{stem}.{ext}"]
+    for base in sorted(_AUDIT34_ARCHIVE_BASES):
+        for ext in _AUDIT35_ARCHIVE_EXTS:
+            patterns += [f"{base}.{ext}",
+                         f"*/{base}.{ext}"]
+    for name in sorted(_AUDIT35_SECRET_BASENAMES):
+        patterns += [name, f"*/{name}"]
+    for anc_set, names in _AUDIT35_PATH_STORES:
+        for anc in sorted(anc_set):
+            for name in sorted(names):
+                patterns += [f"{anc}/*/{name}",
+                             f"*/{anc}/*/{name}",
+                             f"{anc}/{name}",
+                             f"*/{anc}/{name}"]
+    patterns += ["*.binarycookies", "*/*.binarycookies",
+                 "*.keychain-db", "*/*.keychain-db",
+                 ".netrc[0-9]*", "*/.netrc[0-9]*",
+                 ".curlrc[0-9]*", "*/.curlrc[0-9]*",
+                 ".wgetrc[0-9]*", "*/.wgetrc[0-9]*",
+                 ".npmrc[0-9]*", "*/.npmrc[0-9]*",
+                 ".yarnrc[0-9]*", "*/.yarnrc[0-9]*",
+                 ".pnpmrc[0-9]*", "*/.pnpmrc[0-9]*",
+                 ".pypirc[0-9]*", "*/.pypirc[0-9]*",
+                 ".condarc[0-9]*", "*/.condarc[0-9]*",
+                 ".vault-token[0-9]*",
+                 "*/.vault-token[0-9]*",
+                 ".consul-token[0-9]*",
+                 "*/.consul-token[0-9]*",
+                 ".nomad-token[0-9]*",
+                 "*/.nomad-token[0-9]*",
+                 ".bunfig.toml[0-9]*",
+                 "*/.bunfig.toml[0-9]*",
+                 "gradle.properties[0-9]*",
+                 "*/gradle.properties[0-9]*",
+                 "nuget[0-9]*.config",
+                 "*/nuget[0-9]*.config",
+                 "kdewallet[0-9]*.kwl",
+                 "*/kdewallet[0-9]*.kwl"]
+    return tuple(patterns)
+
+
+_AUDIT35_SECRET_EXCLUDES = _audit35_secret_excludes()
+
 # Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
 # config.json holds the generated server secret; WAL/SHM sidecars can hold
 # recent session rows; tmp/extracts are derived data. Only an explicit
@@ -1406,7 +1752,8 @@ DEFAULT_SECRET_EXCLUDES = (
     # the shared table above (app data.json, doc stems,
     # bare-secret next extensions, archives, Firefox/
     # Safari/Messages files, Cookies.binarycookies).
-) + _AUDIT34_SECRET_EXCLUDES
+) + _AUDIT34_SECRET_EXCLUDES \
+    + _AUDIT35_SECRET_EXCLUDES
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
 # (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
@@ -2090,7 +2437,8 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "loan-sanction", "mandate",
                     "premium-receipt", "drug-licen",
                     "chassis"))) \
-            or _audit34_core_secret(core)
+            or _audit34_core_secret(core) \
+            or _audit35_core_secret(core)
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -2491,6 +2839,12 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     if _under({"safari"}, {"history.db"}):
         return True
     if _under({"messages"}, {"chat.db"}):
+        return True
+    # Audit35 platform L1 path-shaped stores (next app
+    # data.json parents, browser/Safari/Mail/Health/
+    # Wallet next files, cloud/dev dotfile next forms;
+    # other/data.json and notes.txt ship).
+    if _audit35_path_secret(part_cores, cores):
         return True
     if _under({".passage", "passage"}, {"identities"}):
         return True

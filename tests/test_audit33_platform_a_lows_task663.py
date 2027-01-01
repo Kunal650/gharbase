@@ -210,7 +210,7 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
 
 class L2SuffixDdnsMetadataTest(unittest.TestCase):
     SUFFIXES = (
-        "snmptrap cast miracast bluetooth thread ifttt zapier nodered jeedom fhem iobroker "
+        "outline snmptrap cast miracast bluetooth thread ifttt zapier nodered jeedom fhem iobroker "
         "technitium blocky dnsmasq squid privoxy jabber irc znc mumble murmur teamspeak "
         "mattermost rocket zulip bacnet modbus opcua profinet ethercat canopen knx dali enocean "
         "insteon lutron crestron control4 aqara mijia roomba irobot ecovacs roborock dreame "
@@ -242,7 +242,7 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
     # CMS/brand pattern).
     LEGAL = (
         "ghost hugo jekyll gatsby nextjs nuxt svelte astro eleventy hexo pelican mkdocs "
-        "docusaurus gitbook mediawiki dokuwiki bookstack outline wikijs xwiki redmine mantis "
+        "docusaurus gitbook mediawiki dokuwiki bookstack wikijs xwiki redmine mantis "
         "bugzilla xiaomi daikin mitsubishi panasonic toshiba sharp hitachi fujitsu gree midea "
         "bosch siemens miele electrolux frigidaire kenmore haier hisense zoom webex whereby "
     ).split()
@@ -259,9 +259,9 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
                 + self.EMBEDDED + ["x.i2p"])
 
     def test_counts(self):
-        self.assertEqual(len(self.SUFFIXES), 158)
+        self.assertEqual(len(self.SUFFIXES), 159)
         self.assertEqual(len(self.RESOLVER), 44)
-        self.assertEqual(len(self.LEGAL), 44)
+        self.assertEqual(len(self.LEGAL), 43)
         self.assertEqual(len(self.EMBEDDED), 4)
 
     def test_webhook(self):

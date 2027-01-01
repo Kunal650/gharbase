@@ -388,7 +388,10 @@ class L3PilotCombinedTest(unittest.TestCase):
 
     def test_help_over_third_fails(self):
         base = [_day(f"2026-01-{i:02d}") for i in range(1, 15)]
-        for help_days, want in ((4, "safal"), (5, "beech-ka"),
+        # Audit35 L3 quarter bound: 14 used allows
+        # 3 help days (was third: 4).
+        for help_days, want in ((3, "safal"), (4, "beech-ka"),
+                                (5, "beech-ka"),
                                 (6, "beech-ka")):
             days = [_day(f"2026-01-{i:02d}",
                          help_needed=i <= help_days)
@@ -563,7 +566,9 @@ class L4ReportBoundaryTest(unittest.TestCase):
             # Single job status at ceiling, age 8d daily,
             # scheduled 100, size 10 GiB stay valid.
             ok = copy.deepcopy(base)
-            ok["jobs"] = {"queued": 1_000_000, "running": 0,
+            # Audit35 L4: pending floor (queued
+            # 1,000,000 alone now refuses).
+            ok["jobs"] = {"queued": 1000, "running": 0,
                           "done": 0, "dead": 0}
             ok["backup"]["last_backup_age_hours"] = 24 * 8
             ok["backup"]["scheduled_count"] = 100

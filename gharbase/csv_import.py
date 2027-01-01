@@ -1622,6 +1622,70 @@ def cell_is_formula(text: Any) -> bool:
     return not _REAL_RE.match(_ascii_digits(stripped))
 
 
+# Audit35 data-L4: a formula segment embedded after a
+# semicolon / tab / pipe inside one cell (``x;=2+2``,
+# ``x\t=2+2``) exported unquoted -- the comma writer does
+# not quote those delimiters, so opening the export with
+# ``;`` (semicolon-locale Excel) or tab/pipe as the
+# separator (LibreOffice import dialog, TSV paste) made
+# ``=2+2`` a live formula cell, while the upload judge
+# already refused the unquoted twins. A single quote at
+# the cell lead cannot protect the second segment, so
+# each embedded formula segment is quote-prefixed right
+# after its delimiter (``x;'=2+2``), exactly the marker
+# the lead rule uses. Comma/CR/LF segments need no
+# marker: the writer CSV-quotes a cell carrying them.
+# Candidates are anchored on the delimiter + lead shape
+# in C; the segment (to the next delimiter of any kind)
+# is then judged by cell_is_formula, so a signed number
+# segment (``x;-5``) and ordinary ``;``/tab text stay
+# byte-identical.
+_EMBEDDED_FORMULA_DELIM_RE = re.compile(
+    r"[;\t|](?=[\"']?" + FORMULA_LEAD_JUNK + r"*[\"']?[=@|+-])")
+_SEGMENT_END_RE = re.compile(r"[,;\t|\r\n]")
+
+
+def _segment_is_formula(segment: str) -> bool:
+    """One delimiter-embedded segment, judged as the
+    upload regex judges it: an optional quote around the
+    lead junk, then the shared predicate. A segment
+    already carrying the single-quote text marker is
+    neutralised, as at the cell lead."""
+    stripped = _FORMULA_LEAD_RE.sub("", segment, count=1)
+    if stripped.startswith("'"):
+        return False
+    if stripped.startswith('"'):
+        stripped = _FORMULA_LEAD_RE.sub(
+            "", stripped[1:], count=1)
+        if stripped[:1] in ("'", '"'):
+            stripped = stripped[1:]
+    return cell_is_formula(stripped)
+
+
+def _embedded_formula_safe(text: str) -> str:
+    if not any(c in text for c in ";\t|") or not any(
+            c in text for c in "=@|+-"):
+        return text
+    inserts = []
+    for match in _EMBEDDED_FORMULA_DELIM_RE.finditer(text):
+        start = match.end()
+        end_match = _SEGMENT_END_RE.search(text, start)
+        segment = text[start:end_match.start()
+                       if end_match else len(text)]
+        if _segment_is_formula(segment):
+            inserts.append(start)
+    if not inserts:
+        return text
+    parts = []
+    prev = 0
+    for pos in inserts:
+        parts.append(text[prev:pos])
+        parts.append("'")
+        prev = pos
+    parts.append(text[prev:])
+    return "".join(parts)
+
+
 def _cell_expansion_within_budget(value: Any) -> bool:
     """True iff ``value``'s JSON expansion fits the cell budget.
 
@@ -1715,6 +1779,10 @@ def formula_safe_cell(value: Any) -> str:
     # U+FFFD-per-surrogate cleaning via C re.sub.
     if _SURROGATE_RE.search(text):
         text = _SURROGATE_RE.sub("\ufffd", text)
+    # Audit35 data-L4: embedded ;/tab/pipe formula
+    # segments are quote-marked after their delimiter;
+    # the cell-lead rule below is unchanged.
+    text = _embedded_formula_safe(text)
     if cell_is_formula(text):
         return "'" + text
     return text

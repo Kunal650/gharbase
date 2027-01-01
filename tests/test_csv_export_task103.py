@@ -51,7 +51,9 @@ class RenderCsvTest(unittest.TestCase):
         self.assertEqual(parsed[2][1], "'  @cmd")
         self.assertEqual(parsed[3], ["3", "'-2+3", ""])
         self.assertEqual(parsed[4][1], "'+2+3")
-        self.assertEqual(parsed[5][1], "'\t=HYPERLINK(x)")
+        # Audit35 data-L4: marker after the tab delimiter
+        # (tab-separator parsing), not only at cell lead.
+        self.assertEqual(parsed[5][1], "\t'=HYPERLINK(x)")
         # Comma/quote/newline cell round-trips as ONE cell.
         self.assertEqual(parsed[6][1], "मोहल्ला, \"चाय\"\nदुकान")
         self.assertEqual(len(parsed), 7)

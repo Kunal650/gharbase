@@ -269,7 +269,9 @@ class L4ReportCrossFieldTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             base = self._base(td)
             ok = copy.deepcopy(base)
-            ok["jobs"] = {"queued": 10 ** 6, "running": 0,
+            # Audit35 L4: pending floor beside done=0
+            # (queued 10**6 alone now refuses).
+            ok["jobs"] = {"queued": 1000, "running": 0,
                           "done": 0, "dead": 0}
             self.assertIsNotNone(validate_report(ok))
             ok = copy.deepcopy(base)

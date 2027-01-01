@@ -100,7 +100,7 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     ]
     # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
-        "notes.txt", ".gitconfig", ".vscode/settings.json",
+        "notes.txt", ".vscode/settings.json",  # Audit35 L1: .gitconfig now secret
         "profiles.yml", "config.toml",  # Audit30 L1: bare id.json now secret
         # Audit27 L1 supersedes: bare gradle.properties /
         # NuGet.Config carry cleartext credentials and now

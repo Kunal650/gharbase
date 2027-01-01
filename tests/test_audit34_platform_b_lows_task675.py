@@ -10,6 +10,11 @@ near the recorded end, freshness exactly +90 din;
 report empty tables with zero totals, skipped=10
 beside 200 tables, 10 GiB backup beside 1e12 rows;
 IDNA pure-RTL and xn-- hosts stay legal.
+Audit35 (Task 687) superseded those remainders to
+stronger bounds; pins below updated to match
+(demo on a used day, freshness +30 din, help
+quarter, skipped=5, text cap 24,576, backup
+1 byte/100 rows). See test_audit35_platform_b.
 """
 
 import base64
@@ -148,19 +153,24 @@ class L3PilotCombinedNextTest(unittest.TestCase):
         self.assertEqual(
             self._v(list(reversed(days)), _events(14)),
             "safal")
-        # Help boundary 15 used / 5 help.
-        days = [_day(i, used=i <= 15, help_needed=i <= 5)
-                for i in range(1, 16)]
-        self.assertEqual(self._v(days, _events(15)),
+        # Help boundary 16 used / 4 help (Audit35
+        # quarter bound; was 15 used / 5 help).
+        days = [_day(i, used=i <= 16, help_needed=i <= 4)
+                for i in range(1, 17)]
+        self.assertEqual(self._v(days, _events(16)),
                          "safal")
-        # Demo/feedback +1 din beside use (deliberate
-        # remainder), use runs to near recorded end.
+        # Demo/feedback on a used day, use runs to
+        # near recorded end (Audit35; +1 din beside
+        # use was the Audit34 remainder, now beech-ka).
         days = [_day(i, used=i <= 13) for i in range(1, 15)]
-        self.assertEqual(self._v(days, _events(14)),
+        self.assertEqual(self._v(days, _events(13)),
                          "safal")
+        self.assertEqual(self._v(days, _events(14)),
+                         "beech-ka")
         # Feedback grace +7 while use ran to near the
-        # recorded end, help boundary 28 used / 9 help.
-        days = [_day(i, used=i <= 28, help_needed=i <= 9)
+        # recorded end, help boundary 28 used / 7 help
+        # (Audit35 quarter bound; was 9 help).
+        days = [_day(i, used=i <= 28, help_needed=i <= 7)
                 for i in range(1, 31)]
         events = _events(28, ("restore-demo",
                               "export-demo")) \
@@ -168,10 +178,11 @@ class L3PilotCombinedNextTest(unittest.TestCase):
         self.assertEqual(
             self._v(days, events, today=_dstr(40)),
             "safal")
-        # Freshness exactly +90 din (deliberate).
+        # Freshness exactly +30 din (Audit35 bound;
+        # was +90 din).
         days = [_day(i) for i in range(1, 15)]
         today = (date(2026, 1, 14)
-                 + timedelta(days=90)).isoformat()
+                 + timedelta(days=30)).isoformat()
         self.assertEqual(
             self._v(days, _events(14), today=today),
             "safal")
@@ -293,15 +304,17 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                 totals={"tables": 0, "rows": 0,
                         "new_rows": 0,
                         "updated_rows": 0}),
-            # Skipped 10 beside 200 tables.
+            # Skipped 5 beside 200 tables (Audit35
+            # fortieth bound; was 10).
             lambda r: r.update(
                 tables=[{"name": f"t{i}", "total_rows": 10,
                          "new_rows": 0, "updated_rows": 0}
                         for i in range(200)],
                 totals={"tables": 200, "rows": 2000,
                         "new_rows": 0, "updated_rows": 0},
-                tables_skipped=10),
-            # Exactly 1 byte per 1000 rows.
+                tables_skipped=5),
+            # Exactly 1 byte per 100 rows (Audit35;
+            # was 1 byte per 1000 rows).
             lambda r: (
                 r.update(
                     tables=[{"name": "t",
@@ -313,7 +326,7 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                             "new_rows": 0,
                             "updated_rows": 0}),
                 r["backup"].update(
-                    last_backup_size_bytes=1_000_000)),
+                    last_backup_size_bytes=10_000_000)),
             # 10 GiB backup beside 1e12 rows.
             lambda r: (
                 r.update(
@@ -329,8 +342,8 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                     tables_skipped=0),
                 r["backup"].update(
                     last_backup_size_bytes=10 * 1024 ** 3)),
-            # text_hi at the cap.
-            lambda r: r.update(text_hi="x" * 32768),
+            # text_hi at the cap (Audit35: 24,576).
+            lambda r: r.update(text_hi="x" * 24576),
         ]
         for fn in cases:
             self.assertIsNotNone(
@@ -343,7 +356,7 @@ class L4ReportCombinedNextTest(unittest.TestCase):
              "updated_rows": 10 ** 6}
             for _ in range(200)]
         self.assertLessEqual(
-            len(render_report_hi(report)), 32768)
+            len(render_report_hi(report)), 24576)
 
     def test_generated_round_trips(self):
         now = datetime(2026, 1, 2, tzinfo=timezone.utc)

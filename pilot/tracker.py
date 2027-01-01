@@ -370,9 +370,17 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # the din beside one (within 1 din); feedback
     # keeps its grace-week arm below. Demo/feedback
     # +1 din beside use stays safal by design.
+    # Audit35 platform L3: the +1 din remainder was
+    # the combined assembly (used days 3-16 of 18,
+    # demos+feedback day 17 on an unused day). A
+    # demo demonstrates unaided use only on a day
+    # the dukaan actually used it: on a used day,
+    # not beside one. Feedback inside the recorded
+    # window likewise counts only on a used day;
+    # its grace arm below is only for feedback
+    # after the recorded window closes.
     def _near_used(latest_date):
-        return any(abs((latest_date - d).days) <= 1
-                   for d in used_dates_sorted)
+        return latest_date in used_dates_sorted
 
     def _latest_ok(kind):
         same = [e for e in done_events if e["kind"] == kind]
@@ -390,6 +398,7 @@ def verdict(data: dict, today: date | None = None) -> dict:
                 and used_dates_sorted \
                 and used_dates_sorted[-1] >= \
                     last_day - timedelta(days=6) \
+                and last_day < latest_date \
                 and latest_date <= \
                     last_day + timedelta(days=7)
             if not _near_used(latest_date) and not grace_ok:
@@ -434,6 +443,20 @@ def verdict(data: dict, today: date | None = None) -> dict:
         if any(e["kind"] == kind and e["ok"] is False
                for e in done_events):
             return False
+        # Audit35 platform L3: a failed demo/feedback
+        # dated before the first used day was ignored
+        # whole (failed restore day 1 / failed
+        # feedback day 2, use from day 3, ok events
+        # later read safal). A failure is the record
+        # whenever it lands inside the pilot, before
+        # first use included -- same decision as
+        # Audit34 for fail-then-ok after first use.
+        # (Pre-started_on / future events already
+        # fail in_window / no_future above.)
+        if any(e["kind"] == kind and e["ok"] is False
+               and date.fromisoformat(e["date"]) <= today
+               for e in events):
+            return False
         return _latest_ok(kind)
 
     def _latest_event_date(kind):
@@ -465,8 +488,15 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # safal in the combined assembly. 90 din (a quarter:
     # window + grace + reporting lag fit easily) is the
     # freshness bound now.
+    # Audit35 platform L3: +60/+89/+90 din still read
+    # safal. A pilot result is read when the pilot
+    # ends: within one maximum pilot window (30 din,
+    # which already covers the 7-din feedback grace
+    # plus reporting lag) after the last recorded
+    # day. Older than that is a stale assembly, not
+    # a pilot result.
     fresh = last_day is not None and \
-        today <= last_day + timedelta(days=90)
+        today <= last_day + timedelta(days=MAX_DAYS)
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window and fresh,
@@ -489,9 +519,14 @@ def verdict(data: dict, today: date | None = None) -> dict:
         # of used days is not "basic kaam bina madad"
         # (4/10 used days with help read safal beside
         # the grace-week events above).
+        # Audit35 platform L3: the third boundary itself
+        # was the assembly (14 used/4 help, 20 used/6
+        # help read safal). Basic kaam bina madad means
+        # help on at most a quarter of used days --
+        # early learning help, then unaided.
         "bina_madad_basic_kaam": bool(used_day_rows)
             and used_day_rows[-1]["help_needed"] is False
-            and help_total * 3 <= len(used_day_rows),
+            and help_total * 4 <= len(used_day_rows),
         "restore_dikhaya": _kind_ok("restore-demo"),
         "export_dikhaya": _kind_ok("export-demo"),
         "feedback_mila": _kind_ok("feedback")

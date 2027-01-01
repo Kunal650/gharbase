@@ -1700,6 +1700,28 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".cs",
     ".tf", ".hcl", ".nix", ".bzl", ".mk", ".cmake",
     ".gradle",
+    # Audit35 data-L2: the next twins -- notebook code
+    # cells (.ipynb), web fonts (.woff/.woff2/.eot;
+    # .ttf/.otf refused above), flat-ODF (.fods/.fodp/
+    # .fodg/.fodc; .fodt refused), ebook/comic containers
+    # (.fb2/.cba/.cb7), installable packages (.xpi/.mar/
+    # .apkm/.tipa/.wgt), model files (.ckpt/.tflite/
+    # .mlmodel/.pb), nested archives (.br/.lz4/.z/.lzma),
+    # mail stores (.mbox/.dbx), macOS automation
+    # (.alias/.tool/.automator), source twins (.pyi/.pyx/
+    # .jl/.r/.ex/.erl/.clj/.hs/.cpp/.c/.m/.pm/.vb/.fs/
+    # .scala), layered-image project files (.xcf/.kra)
+    # and disk images (.sparseimage/.hdd). The
+    # execution-by-position basenames/paths are in
+    # _DANGEROUS_INNER_NAMES / _is_dangerous_inner_name.
+    ".ipynb", ".woff", ".woff2", ".eot", ".fods", ".fodp",
+    ".fodg", ".fodc", ".fb2", ".cba", ".cb7", ".xpi",
+    ".mar", ".apkm", ".tipa", ".wgt", ".ckpt", ".tflite",
+    ".mlmodel", ".pb", ".br", ".lz4", ".z", ".lzma",
+    ".mbox", ".dbx", ".alias", ".tool", ".automator",
+    ".pyi", ".pyx", ".jl", ".r", ".ex", ".erl", ".clj",
+    ".hs", ".cpp", ".c", ".m", ".pm", ".vb", ".fs",
+    ".scala", ".xcf", ".kra", ".sparseimage", ".hdd",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1763,6 +1785,35 @@ _DANGEROUS_INNER_NAMES = {
     "cmakelists.txt", "jenkinsfile", "vagrantfile",
     "gemfile", "rakefile", "procfile", ".gitlab-ci.yml",
     "cargo.toml", "composer.json",
+    # Audit35 data-L2: execution-by-position basenames --
+    # shell/editor startup files a downstream shell or
+    # editor runs on open (.bashrc/.zshrc/.profile/
+    # .bash_profile/.vimrc/.tmux.conf, plus the
+    # .zshenv/.zprofile/.bash_login startup twins), git
+    # config a downstream git operation executes
+    # (.gitconfig fsmonitor, .gitmodules, .gitattributes
+    # filter drivers), CI/build instructions
+    # (azure-pipelines, .pre-commit-config, justfile,
+    # Taskfile, Earthfile, PKGBUILD, flake/shell.nix,
+    # snapcraft) and credential/identity files
+    # (authorized_keys, known_hosts, .devcontainer.json;
+    # the path-shaped .husky/, .github/workflows/,
+    # .circleci/, .vscode/tasks.json,
+    # .devcontainer/devcontainer.json and
+    # .docker/config.json shapes are judged in
+    # _is_dangerous_inner_name). A dotfiles/source
+    # archive is refused fail-closed like the build
+    # basenames above.
+    ".bashrc", ".zshrc", ".profile", ".bash_profile",
+    ".vimrc", ".tmux.conf", ".zshenv", ".zprofile",
+    ".bash_login", ".gitconfig", ".gitmodules",
+    ".gitattributes", "azure-pipelines.yml",
+    "azure-pipelines.yaml", ".pre-commit-config.yaml",
+    ".pre-commit-config.yml", "justfile", ".justfile",
+    "taskfile.yml", "taskfile.yaml", "earthfile",
+    "pkgbuild", "flake.nix", "shell.nix",
+    "snapcraft.yaml", "snapcraft.yml", "authorized_keys",
+    "known_hosts", ".devcontainer.json",
 }
 # Renamed spellings of the SSH key basenames refuse by
 # prefix, like id_rsa since Audit23 (id_ed25519_old,
@@ -1844,6 +1895,20 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
     if any(parts[i] == ".git" and parts[i + 1] == "hooks"
            for i in range(len(parts) - 2)):
         return True
+    # Audit35 data-L2: the path-shaped twins -- any file
+    # under .husky/ (git hooks by position, like
+    # .git/hooks/), and a workflow definition under
+    # .github/workflows/ (only .yml/.yaml runs there; a
+    # README in that directory stays ordinary).
+    if any(".husky" in part_cores[i]
+           for i in range(len(parts) - 1)):
+        return True
+    if any(".github" in part_cores[i]
+           and "workflows" in part_cores[i + 1]
+           for i in range(len(parts) - 2)) and any(
+               core.endswith((".yml", ".yaml"))
+               for core in cores):
+        return True
     parent = part_cores[-2] if len(parts) >= 2 else []
     grandparent = part_cores[-3] if len(parts) >= 3 else []
 
@@ -1860,6 +1925,17 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
     if _under({".m2"}, {"settings.xml"}):
         return True
     if _under({"gh"}, {"hosts.yml", "hosts.yaml"}):
+        return True
+    # Audit35 data-L2: CI/editor/container config by
+    # parent directory -- the same basename elsewhere
+    # (a generic config.json, tasks.json) stays ordinary.
+    if _under({".circleci"}, {"config.yml", "config.yaml"}):
+        return True
+    if _under({".vscode"}, {"tasks.json"}):
+        return True
+    if _under({".devcontainer"}, {"devcontainer.json"}):
+        return True
+    if _under({".docker"}, {"config.json"}):
         return True
     if any(p == "gcloud" for p in parent) \
             and any(g == ".config" for g in grandparent) \
@@ -3658,6 +3734,25 @@ _PDF_NUMBER_OBJ_RE = re.compile(
 _PDF_BOX_NAME_RE = re.compile(
     rb"/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
     rb"(?![A-Za-z0-9])")
+# Audit35 data-L3: escaped-spelling twin of the box-name
+# anchor (also matches the literal spelling), for the
+# unjudged-box fail-closed check in
+# _pdf_geometry_too_large.
+_PDF_BOX_NAME_ESCAPED_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"MediaBox", b"CropBox", b"TrimBox", b"BleedBox",
+        b"ArtBox"))
+    + rb")" + _PDF_NOT_ALNUM)
+# A direct box array that does not close within this
+# many bytes of its "[" is refused fail-closed: a real
+# box is four numbers (tens of bytes), so the bound is
+# generous, and a coordinate digit run past it can no
+# longer evade judgement by never matching whole in any
+# scan window. The name-to-"[" separator gap is bounded
+# the same way (the _PDF_GAP_CAP trade).
+_PDF_BOX_ARRAY_CAP = 8192
+_PDF_BOX_GAP_CAP = 4096
 _PDF_SAFE_BOX_RE = re.compile(
     rb"/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
     rb"(?![A-Za-z0-9])" + _PDF_SEP_STAR + rb"\["
@@ -3801,9 +3896,103 @@ def _pdf_image_geometry_too_large(window: bytes,
     return False
 
 
-def _pdf_geometry_too_large(window: bytes) -> bool:
+_PDF_BOX_SEP = (rb"(?:[ \x00\t\n\r\f\v]"
+                rb"|#(?:00|09|0[AaBbCcDd]|20)|"
+                + _PDF_COMMENT + rb")")
+_PDF_BOX_ARRAY_CONTENT_RE = re.compile(
+    _PDF_BOX_SEP + rb"*(" + _PDF_NUMBER + rb")"
+    + _PDF_BOX_SEP + rb"+(" + _PDF_NUMBER + rb")"
+    + _PDF_BOX_SEP + rb"+(" + _PDF_NUMBER + rb")"
+    + _PDF_BOX_SEP + rb"+(" + _PDF_NUMBER + rb")"
+    + _PDF_BOX_SEP + rb"*")
+
+
+def _pdf_box_too_large(raw, unit: float) -> bool:
+    x0, y0, x1, y1 = (_pdf_number_value(value)
+                      for value in raw)
+    width, height = abs(x1 - x0), abs(y1 - y0)
+    return (width > MAX_PDF_PAGE_POINTS
+            or height > MAX_PDF_PAGE_POINTS
+            or width * height > MAX_PDF_PAGE_AREA
+            or width * unit > MAX_PDF_PAGE_POINTS
+            or height * unit > MAX_PDF_PAGE_POINTS
+            or width * height * unit * unit
+            > MAX_PDF_PAGE_AREA)
+
+
+def _pdf_unjudged_box(window: bytes, escaped: bool,
+                      judged_starts, unit: float,
+                      final: bool) -> bool:
+    """Audit35 data-L3: a box name whose direct array
+    the box regex did not judge. A coordinate digit run
+    past the scan window (262,144 digits) never matched
+    whole in any window, so the absurd box stored while
+    its 200,000-digit twin refused. Fail closed at the
+    anchor: a name followed (separator gap bounded) by
+    "[" whose array does not close within
+    _PDF_BOX_ARRAY_CAP, or closes in a shape that is
+    not exactly four numbers (indirect refs / names /
+    extra tokens inside the array), refuses. A name
+    with no direct array (a text mention, an indirect
+    whole-box reference -- the documented limit) is
+    ignored, and an array cut by the window end defers
+    to the overlap tail / next window unless ``final``
+    (EOF: the truncated array never closes)."""
+    name_re = (_PDF_BOX_NAME_ESCAPED_RE if escaped
+               else _PDF_BOX_NAME_RE)
+    for match in name_re.finditer(window):
+        if match.start() in judged_starts:
+            continue
+        pos = match.end()
+        limit = min(len(window), pos + _PDF_BOX_GAP_CAP)
+        bracket = None
+        i = pos
+        while i < limit:
+            byte = window[i]
+            if byte in b" \x00\t\n\r\f\v":
+                i += 1
+            elif byte == 0x25:  # % comment separator
+                end = i + 1
+                while end < limit and window[end] \
+                        not in b"\r\n":
+                    end += 1
+                i = end
+            elif byte == 0x23 and i + 2 < limit \
+                    and window[i + 1:i + 3].lower() in (
+                        b"00", b"09", b"0a", b"0c", b"0d",
+                        b"20"):
+                i += 3  # escaped whitespace separator
+            elif byte == 0x5B:  # [
+                bracket = i
+                break
+            else:
+                break
+        if bracket is None:
+            if i >= limit and limit < len(window):
+                return True  # separator gap past the cap
+            continue  # no direct array, or window cut it
+        close = window.find(
+            b"]", bracket + 1,
+            bracket + 1 + _PDF_BOX_ARRAY_CAP)
+        if close < 0:
+            if final or len(window) - bracket \
+                    > _PDF_BOX_ARRAY_CAP:
+                return True
+            continue  # defer: tail re-judges it whole
+        content = _PDF_BOX_ARRAY_CONTENT_RE.fullmatch(
+            window[bracket + 1:close])
+        if content is None:
+            return True  # closed but unjudged shape
+        if _pdf_box_too_large(content.groups(), unit):
+            return True
+    return False
+
+
+def _pdf_geometry_too_large(window: bytes,
+                            final: bool = False) -> bool:
     """Absurd declared page geometry in one scan window
-    (Audit19 data-L4, digit shapes Audit33 data-L3), and
+    (Audit19 data-L4, digit shapes Audit33 data-L3,
+    unjudged-box anchor Audit35 data-L3), and
     embedded-image geometry (Audit34 data-L1)."""
     has_image_keys = b"Width" in window \
         or b"Height" in window or b"/W" in window \
@@ -3830,25 +4019,689 @@ def _pdf_geometry_too_large(window: bytes) -> bool:
     unit = max(units, default=1.0)
     if unit > MAX_PDF_USER_UNIT or unit <= 0:
         return True
-    boxes = _PDF_BOX_RE.findall(window)
+    judged = {}
+    for match in _PDF_BOX_RE.finditer(window):
+        judged[match.start()] = match.groups()
     if escaped:
-        boxes += _PDF_BOX_ESCAPED_RE.findall(window)
-    for raw in boxes:
-        x0, y0, x1, y1 = (_pdf_number_value(value)
-                          for value in raw)
-        width, height = abs(x1 - x0), abs(y1 - y0)
-        if width > MAX_PDF_PAGE_POINTS \
-                or height > MAX_PDF_PAGE_POINTS \
-                or width * height > MAX_PDF_PAGE_AREA \
-                or width * unit > MAX_PDF_PAGE_POINTS \
-                or height * unit > MAX_PDF_PAGE_POINTS \
-                or width * height * unit * unit \
-                > MAX_PDF_PAGE_AREA:
+        for match in _PDF_BOX_ESCAPED_RE.finditer(window):
+            judged.setdefault(match.start(), match.groups())
+    for raw in judged.values():
+        if _pdf_box_too_large(raw, unit):
             return True
+    if (b"Box" in window or escaped) and _pdf_unjudged_box(
+            window, bool(escaped), judged.keys(), unit,
+            final):
+        return True
     if has_image_keys and _pdf_image_geometry_too_large(
             window, bool(escaped)):
         return True
     return False
+# Audit35 data-L1: PDF Flate stream amplification. No
+# stream was decompression-judged, so a content / ICC /
+# FontFile2 / Metadata stream decompressing to 50 MiB
+# stored in a ~51 KB file (20 x 5 MiB = 100 MiB in
+# 103 KB), while the zip ratio and PNG ancillary twins
+# refuse. Streams are now bounded-decompressed during
+# validation, streaming with capped output (never
+# materialised past a cap, never scan-skipped): refuse
+# past 16 MiB decompressed per stream / 64 MiB per file
+# in aggregate -- generous for real content/font/image
+# streams in a 10 MiB upload, in the family of the zip
+# uncompressed cap and the PNG ancillary caps, whose
+# legit payloads are far smaller. A dense-shape bound
+# (16,384 judged streams) keeps per-stream zlib work
+# bounded like the PNG ancillary chunk cap.
+# The judge is a state machine fed raw chunks beside
+# the window scan: it finds stream keywords after a
+# dict close, reads /Filter + /Length from the dict
+# region, and consumes exactly /Length bytes when the
+# length is a direct integer (so a fake endstream
+# inside the data cannot resync it past a later bomb).
+# Without a direct length it decompresses to the zlib
+# stream end, or skips to endstream for a non-Flate
+# stream. Filter chains are decoded in order
+# (ASCII85/ASCIIHex/RunLength stages included, double
+# Flate included); a chain stage this judge cannot
+# decode (LZW/Crypt) falls back to judging the raw
+# bytes as Flate, which errors and counts only the
+# produced prefix -- the documented limit, like
+# dictionaries in compressed object streams (whose
+# Flate payload is still size-judged here, just not
+# content-scanned). Inline-image (BI/ID/EI) data is
+# not a stream object and is not judged. A corrupt
+# stream expands to nothing a renderer can use past
+# the produced prefix, which is still counted.
+MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES = 16 * 1024 * 1024
+MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES = 64 * 1024 * 1024
+MAX_PDF_FLATE_STREAMS = 16384
+_PDF_STREAM_LOOKBACK = 64 * 1024
+_PDF_FLATE_NAME_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"FlateDecode")
+    + _PDF_NOT_ALNUM)
+_PDF_FILTER_NAME_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"Filter")
+    + _PDF_NOT_ALNUM)
+_PDF_LENGTH_NAME_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"Length")
+    + _PDF_NOT_ALNUM)
+_PDF_NAME_TOKEN_RE = re.compile(rb"/([^\s<>\[\]{}/%]+)")
+
+
+class _PdfDecodeError(Exception):
+    pass
+
+
+class _PdfFlateTooLarge(Exception):
+    pass
+
+
+def _pdf_skip_sep_bounded(data: bytes, i: int, limit: int) -> int:
+    """Skip PDF separators (whitespace, comments,
+    escaped whitespace) from i, bounded by limit."""
+    while i < limit:
+        byte = data[i]
+        if byte in b" \x00\t\n\r\f\v":
+            i += 1
+        elif byte == 0x25:  # % comment
+            while i < limit and data[i] not in b"\r\n":
+                i += 1
+        elif byte == 0x23 and i + 2 < limit \
+                and data[i + 1:i + 3].lower() in (
+                    b"00", b"09", b"0a", b"0c", b"0d", b"20"):
+            i += 3
+        else:
+            break
+    return i
+
+
+def _pdf_name_value(raw: bytes) -> str:
+    """A PDF name token with #XX escapes resolved."""
+    return re.sub(
+        rb"#([0-9A-Fa-f]{2})",
+        lambda m: bytes([int(m.group(1), 16)]),
+        raw).decode("latin-1")
+
+
+class _Ascii85Stage:
+    """Streaming ASCII85. Complete groups decode in
+    bulk (stride slices + one comprehension + array
+    pack): base64.a85decode's per-group Python loop
+    made a multi-MiB ASCII85 stream a validation CPU
+    sink. A ``z`` zero-group is exactly the group
+    ``!!!!!`` in a valid stream (``z`` only sits at a
+    group boundary there), so it is expanded before
+    grouping; an invalid mid-group ``z`` is counted
+    approximately and can only fail closed."""
+
+    _DIGITS = bytes((i - 0x21) % 256 for i in range(256))
+    _NEEDS_SWAP = array("I", [1]).tobytes()[0] == 1
+
+    def __init__(self):
+        self._group = bytearray()
+        self._started = False
+        self._ended = False
+
+    def feed(self, data: bytes) -> bytes:
+        if self._ended:
+            return b""
+        if not self._started:
+            stripped = data.lstrip(b" \x00\t\n\r\f\v")
+            if stripped.startswith(b"<~"):
+                data = stripped[2:]
+            elif stripped[:1] == b"<" and len(stripped) < 2:
+                return b""  # opener split across slices
+            self._started = True
+        end = data.find(b"~>")
+        if end >= 0:
+            data = data[:end]
+            self._ended = True
+        data = bytes(self._group) + data.translate(
+            None, b" \x00\t\n\r\f\v").replace(b"z", b"!!!!!")
+        self._group.clear()
+        whole = len(data) - len(data) % 5
+        self._group += data[whole:]
+        if not whole:
+            return b""
+        block = data[:whole]
+        if min(block) < 0x21 or max(block) > 0x75:
+            raise _PdfDecodeError("ascii85")
+        digits = block.translate(self._DIGITS)
+        streams = [digits[i::5] for i in range(5)]
+        try:
+            values = array("I", [
+                (((a * 85 + b) * 85 + c) * 85 + d) * 85 + e
+                for a, b, c, d, e in zip(*streams)])
+        except OverflowError:
+            raise _PdfDecodeError("ascii85") from None
+        if self._NEEDS_SWAP:
+            values.byteswap()
+        return values.tobytes()
+
+    def flush(self) -> bytes:
+        if len(self._group) < 2:
+            self._group.clear()
+            return b""
+        count = len(self._group)
+        group = bytes(self._group) + b"u" * (5 - count)
+        self._group.clear()
+        if min(group) < 0x21 or max(group) > 0x75:
+            raise _PdfDecodeError("ascii85")
+        value = 0
+        for digit in group:
+            value = value * 85 + (digit - 0x21)
+        if value > 0xFFFFFFFF:
+            raise _PdfDecodeError("ascii85")
+        return value.to_bytes(4, "big")[:count - 1]
+
+
+class _AsciiHexStage:
+    """Streaming ASCIIHex, bulk via binascii."""
+
+    def __init__(self):
+        self._nibble = b""
+        self._ended = False
+
+    def feed(self, data: bytes) -> bytes:
+        if self._ended:
+            return b""
+        end = data.find(b">")
+        if end >= 0:
+            data = data[:end]
+            self._ended = True
+        data = self._nibble + data.translate(
+            None, b" \x00\t\n\r\f\v")
+        if len(data) % 2:
+            self._nibble = data[-1:]
+            data = data[:-1]
+        else:
+            self._nibble = b""
+        if not data:
+            return b""
+        try:
+            return binascii.unhexlify(data)
+        except (binascii.Error, ValueError):
+            raise _PdfDecodeError("asciihex") from None
+
+    def flush(self) -> bytes:
+        if not self._nibble:
+            return b""
+        value = binascii.unhexlify(self._nibble + b"0")
+        self._nibble = b""
+        return value
+
+
+class _RunLengthStage:
+    def __init__(self):
+        self._pending = None  # ("copy", n) / ("repeat", n)
+        self._ended = False
+
+    def feed(self, data: bytes) -> bytes:
+        if self._ended:
+            return b""
+        out = bytearray()
+        i = 0
+        while i < len(data):
+            if self._pending is None:
+                length = data[i]
+                i += 1
+                if length == 128:
+                    self._ended = True
+                    break
+                if length < 128:
+                    self._pending = ("copy", length + 1)
+                else:
+                    self._pending = ("repeat", 257 - length)
+            elif self._pending[0] == "copy":
+                take = min(self._pending[1], len(data) - i)
+                out += data[i:i + take]
+                i += take
+                left = self._pending[1] - take
+                self._pending = ("copy", left) if left \
+                    else None
+            else:
+                out += bytes([data[i]]) * self._pending[1]
+                i += 1
+                self._pending = None
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        self._pending = None
+        return b""
+
+
+class _ZlibStage:
+    def __init__(self):
+        self._decomp = zlib.decompressobj()
+        self.produced = 0
+        self.eof = False
+        self.unused = b""
+
+    def feed(self, data: bytes) -> bytes:
+        if self.eof:
+            self.unused += data
+            return b""
+        out = bytearray()
+        while True:
+            allowance = (
+                MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES
+                + 1 - self.produced - len(out))
+            if allowance <= 0:
+                raise _PdfFlateTooLarge()
+            try:
+                piece = self._decomp.decompress(
+                    data, allowance)
+            except zlib.error:
+                raise _PdfDecodeError("flate") from None
+            out += piece
+            if self._decomp.eof:
+                self.eof = True
+                self.unused = self._decomp.unused_data
+                break
+            data = self._decomp.unconsumed_tail
+            if not data:
+                break
+        self.produced += len(out)
+        if self.produced > \
+                MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES:
+            raise _PdfFlateTooLarge()
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        return self.feed(b"") if not self.eof else b""
+
+
+_PDF_FILTER_STAGES = {
+    "FlateDecode": _ZlibStage, "Fl": _ZlibStage,
+    "ASCII85Decode": _Ascii85Stage, "A85": _Ascii85Stage,
+    "ASCIIHexDecode": _AsciiHexStage,
+    "AHx": _AsciiHexStage,
+    "RunLengthDecode": _RunLengthStage,
+    "RL": _RunLengthStage,
+}
+_PDF_FLATE_FILTERS = ("FlateDecode", "Fl")
+
+
+class _PdfFlateJudge:
+    """Streaming bounded-decompress judge (above).
+    feed() each raw chunk in order; True = refuse."""
+
+    def __init__(self):
+        self._buf = bytearray()
+        self._state = "seek"  # seek / stream / skip_end
+        self._remaining = None
+        self._pipeline = None
+        self._pending_flate = False
+        self._streams = 0
+        self._stream_final = 0
+        self._total_final = 0
+        self._stream_flate = 0
+        self._total_flate = 0
+
+    # -- pipeline -------------------------------------------------
+    def _push(self, index: int, data: bytes) -> None:
+        if not data:
+            return
+        stage = self._pipeline[index]
+        out = stage.feed(data)
+        if isinstance(stage, _ZlibStage):
+            self._stream_flate += len(out)
+            self._total_flate += len(out)
+            if self._stream_flate > \
+                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
+                    or self._total_flate > \
+                    MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
+                raise _PdfFlateTooLarge()
+        if index == len(self._pipeline) - 1:
+            self._stream_final += len(out)
+            self._total_final += len(out)
+            if self._stream_final > \
+                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
+                    or self._total_final > \
+                    MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
+                raise _PdfFlateTooLarge()
+            return
+        for start in range(0, len(out), 65536):
+            self._push(index + 1, out[start:start + 65536])
+
+    def _push_data(self, data: bytes) -> None:
+        for start in range(0, len(data), 65536):
+            self._push(0, data[start:start + 65536])
+
+    def _flush_pipeline(self) -> None:
+        if not self._pipeline:
+            return
+        pipeline, self._pipeline = self._pipeline, None
+        try:
+            for index, stage in enumerate(pipeline):
+                out = stage.flush()
+                if isinstance(stage, _ZlibStage):
+                    self._stream_flate += len(out)
+                    self._total_flate += len(out)
+                if index == len(pipeline) - 1:
+                    self._stream_final += len(out)
+                    self._total_final += len(out)
+                elif out:
+                    # Flush output still owes the later
+                    # stages; judge it through them.
+                    saved = self._pipeline
+                    self._pipeline = pipeline
+                    try:
+                        for start in range(
+                                0, len(out), 8192):
+                            self._push(
+                                index + 1,
+                                out[start:start + 8192])
+                    finally:
+                        self._pipeline = saved
+            if self._stream_final > \
+                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
+                    or self._total_final > \
+                    MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES \
+                    or self._stream_flate > \
+                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
+                    or self._total_flate > \
+                    MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
+                raise _PdfFlateTooLarge()
+        except _PdfDecodeError:
+            pass  # truncated tail: prefix already counted
+
+    # -- dict parsing ---------------------------------------------
+    def _dict_filters_length(self, region: bytes):
+        filters = None
+        matches = list(_PDF_FILTER_NAME_RE.finditer(region))
+        if matches:
+            i = _pdf_skip_sep_bounded(
+                region, matches[-1].end(), len(region))
+            if i < len(region) and region[i] == 0x5B:  # [
+                close = region.find(b"]", i, i + 4096)
+                if close >= 0:
+                    filters = [
+                        _pdf_name_value(name)
+                        for name in _PDF_NAME_TOKEN_RE.findall(
+                            region[i:close])]
+            elif i < len(region) and region[i] == 0x2F:
+                token = _PDF_NAME_TOKEN_RE.match(region, i)
+                if token:
+                    filters = [_pdf_name_value(token.group(1))]
+            # else: indirect/other value -> unknown (None
+            # with a /Filter present, judged as Flate)
+            if filters is None:
+                filters = []
+        length = None
+        matches = list(_PDF_LENGTH_NAME_RE.finditer(region))
+        if matches:
+            i = _pdf_skip_sep_bounded(
+                region, matches[-1].end(), len(region))
+            start = i
+            while i < len(region) \
+                    and 0x30 <= region[i] <= 0x39:
+                i += 1
+            if i > start:
+                digits = region[start:i]
+                j = _pdf_skip_sep_bounded(region, i, len(region))
+                k = j
+                while k < len(region) \
+                        and 0x30 <= region[k] <= 0x39:
+                    k += 1
+                indirect = False
+                if k > j:
+                    m = _pdf_skip_sep_bounded(region, k, len(region))
+                    indirect = m < len(region) \
+                        and region[m:m + 1] == b"R" and (
+                            m + 1 >= len(region)
+                            or not chr(region[m + 1])
+                            .isalnum())
+                if not indirect:
+                    length = int(digits) \
+                        if len(digits) <= 12 else 10 ** 12
+        return filters, length
+
+    def _start_stream(self, region: bytes) -> None:
+        filters, length = self._dict_filters_length(region)
+        self._remaining = length
+        self._stream_final = 0
+        self._stream_flate = 0
+        pipeline = None
+        if filters is None:
+            # No /Filter declared: judge only when a
+            # FlateDecode token was seen in a dict region
+            # that scrolled out of the lookback.
+            if self._pending_flate:
+                pipeline = [_ZlibStage()]
+        elif not filters:
+            # /Filter with an indirect/unreadable value:
+            # judge the bytes as Flate (a non-Flate
+            # stream errors and counts only its prefix).
+            pipeline = [_ZlibStage()]
+        elif any(name in _PDF_FLATE_FILTERS
+                 for name in filters):
+            if all(name in _PDF_FILTER_STAGES
+                   for name in filters):
+                pipeline = [_PDF_FILTER_STAGES[name]()
+                            for name in filters]
+            else:
+                pipeline = [_ZlibStage()]
+        self._pending_flate = False
+        self._pipeline = pipeline
+        if pipeline is not None:
+            self._streams += 1
+            if self._streams > MAX_PDF_FLATE_STREAMS:
+                raise _PdfFlateTooLarge()
+        self._state = "stream"
+
+    # -- state machine --------------------------------------------
+    def feed(self, chunk: bytes) -> bool:
+        if not isinstance(chunk, (bytes, bytearray)):
+            return True  # fail closed, as the other judges
+        self._buf += chunk
+        try:
+            self._process(final=False)
+        except _PdfFlateTooLarge:
+            return True
+        return False
+
+    def finish(self) -> bool:
+        try:
+            self._process(final=True)
+            if self._state == "stream":
+                self._flush_pipeline()
+        except _PdfFlateTooLarge:
+            return True
+        return False
+
+    def _process(self, final: bool) -> None:
+        while True:
+            if self._state == "stream":
+                if not self._consume_stream(final):
+                    return
+                continue
+            if self._state == "skip_end":
+                if not self._consume_skip_end(final):
+                    return
+                continue
+            if not self._consume_seek(final):
+                return
+
+    def _consume_stream(self, final: bool) -> bool:
+        """True = state changed, keep processing."""
+        if self._remaining is not None:
+            if not self._buf:
+                return False
+            take = min(len(self._buf), self._remaining)
+            data = bytes(self._buf[:take])
+            del self._buf[:take]
+            self._remaining -= take
+            if self._pipeline is not None:
+                try:
+                    self._push_data(data)
+                except _PdfDecodeError:
+                    # Corrupt stream: prefix counted, the
+                    # rest of the declared length is
+                    # skipped exactly.
+                    self._pipeline = None
+            if self._remaining == 0:
+                self._flush_pipeline()
+                self._state = "seek"
+                return True
+            return False
+        # No direct length.
+        if self._pipeline is None:
+            self._state = "skip_end"
+            return True
+        if not self._buf:
+            return False
+        data = bytes(self._buf)
+        self._buf.clear()
+        # Feed in slices so a decode error leaves the
+        # unprocessed tail for the endstream resync.
+        for start in range(0, len(data), 8192):
+            piece = data[start:start + 8192]
+            try:
+                self._push(0, piece)
+            except _PdfDecodeError:
+                self._pipeline = None
+                self._buf += data[start + len(piece):]
+                self._state = "skip_end"
+                return True
+            zlib_stages = [
+                stage for stage in self._pipeline
+                if isinstance(stage, _ZlibStage)]
+            if zlib_stages and zlib_stages[0].eof:
+                unused = zlib_stages[0].unused
+                first_zlib = isinstance(
+                    self._pipeline[0], _ZlibStage)
+                self._flush_pipeline()
+                rest = data[start + len(piece):]
+                if first_zlib:
+                    # Bytes after the zlib stream belong
+                    # to the file again (endstream / the
+                    # next dict).
+                    self._buf = bytearray(unused + rest) \
+                        + self._buf
+                    self._state = "seek"
+                else:
+                    # Unused bytes here are pre-stage
+                    # output, not file bytes; resync on
+                    # the endstream keyword in the rest.
+                    self._buf = bytearray(rest) + self._buf
+                    self._state = "skip_end"
+                return True
+        return False
+
+    def _consume_skip_end(self, final: bool) -> bool:
+        index = self._buf.find(b"endstream")
+        if index < 0:
+            if final:
+                self._buf.clear()
+                self._state = "seek"
+                return True
+            # Keep a partial keyword tail.
+            if len(self._buf) > 16:
+                del self._buf[:-16]
+            return False
+        del self._buf[:index + len(b"endstream")]
+        self._state = "seek"
+        return True
+
+    def _consume_seek(self, final: bool) -> bool:
+        search = 0
+        while True:
+            index = self._buf.find(b"stream", search)
+            if index < 0:
+                self._trim_seek(final)
+                return False
+            # endstream is not a stream start.
+            if index >= 3 and bytes(
+                    self._buf[index - 3:index]) == b"end":
+                search = index + 6
+                continue
+            # A real stream keyword follows its dict
+            # close (whitespace between is allowed).
+            j = index - 1
+            skipped = 0
+            while j >= 0 and self._buf[j] in \
+                    b" \x00\t\n\r\f\v" and skipped < 4096:
+                j -= 1
+                skipped += 1
+            if j < 1 or bytes(self._buf[j - 1:j + 1]) != b">>":
+                search = index + 6
+                continue
+            after = index + 6
+            if after >= len(self._buf):
+                if final:
+                    self._trim_seek(final)
+                    return False
+                self._trim_before(index)
+                return False
+            byte = self._buf[after]
+            if byte == 0x0A:  # LF
+                data_start = after + 1
+            elif byte == 0x0D:  # CR or CRLF
+                if after + 1 >= len(self._buf) and not final:
+                    self._trim_before(index)
+                    return False
+                data_start = after + 2 if (
+                    after + 1 < len(self._buf)
+                    and self._buf[after + 1] == 0x0A) \
+                    else after + 1
+            else:
+                search = index + 6
+                continue
+            region = bytes(self._buf[:index])
+            boundary = max(region.rfind(b"endobj"),
+                           region.rfind(b"endstream"))
+            if boundary >= 0:
+                region = region[boundary:]
+            if len(region) > _PDF_STREAM_LOOKBACK:
+                # A dict padded past the lookback: the
+                # /Filter declaration may sit in the part
+                # that scrolls out, so arm the pending
+                # flag from it before trimming (the
+                # chunk-fed twin of _note_dropped).
+                self._note_dropped(
+                    region[:-_PDF_STREAM_LOOKBACK])
+                region = region[-_PDF_STREAM_LOOKBACK:]
+            del self._buf[:data_start]
+            self._start_stream(region)
+            return True
+
+    def _trim_before(self, index: int) -> None:
+        keep_from = max(0, index - _PDF_STREAM_LOOKBACK)
+        if keep_from:
+            self._note_dropped(bytes(self._buf[:keep_from]))
+            del self._buf[:keep_from]
+
+    def _trim_seek(self, final: bool) -> None:
+        if final:
+            self._buf.clear()
+            return
+        keep = _PDF_STREAM_LOOKBACK + 16
+        if len(self._buf) > keep:
+            dropped = bytes(self._buf[:-keep])
+            self._note_dropped(dropped)
+            del self._buf[:-keep]
+
+    def _note_dropped(self, dropped: bytes) -> None:
+        """A FlateDecode token in a dict region that
+        scrolled out of the lookback still arms the
+        next stream; an endobj after it disarms."""
+        flate_at = -1
+        # Gate: a literal token needs the word, an
+        # escaped spelling needs a #. Dense slash-token
+        # shapes (40,000 /Next dicts) otherwise pay the
+        # escaped-name regex over every dropped chunk.
+        if b"FlateDecode" in dropped or b"#" in dropped:
+            for match in _PDF_FLATE_NAME_RE.finditer(
+                    dropped):
+                flate_at = match.start()
+        boundary = max(dropped.rfind(b"endobj"),
+                       dropped.rfind(b"endstream"))
+        if flate_at > boundary:
+            self._pending_flate = True
+        elif boundary >= 0:
+            self._pending_flate = False
+
+
 # Audit10 data-M3: XML character/named references in .rels
 # attribute values (TargetMode="Exter&#110;al" is valid XML and
 # Word decodes it), decoded before the external check.
@@ -9773,6 +10626,53 @@ def _ooxml_dense_content_bulk_verdict(text: str, lowered):
     return False
 
 
+# Audit35 data-L5: form-control macro assignment. A
+# ctrlProps <formControlPr macro="[0]!EvilMacro"/>, a
+# drawing shape <xdr:sp macro="EvilMacro"/> and a VML
+# <x:FmlaMacro>[0]!EvilMacro</x:FmlaMacro> all stored --
+# the macro lives in another workbook and runs on click,
+# so no macro code need ship in this file (the
+# MACROBUTTON / vbaProject twins already refused). The
+# assignment is refused in any XML part, like the
+# refuse-tag vocabulary, so a renamed ctrlProps/drawing/
+# VML part cannot dodge it; a ctrlProps/drawing part
+# without a macro assignment stays allowed (a declared
+# ctrlProp content type still refuses upstream). The
+# attribute must sit inside a tag (the last "<" before
+# it, within one tag bound, after the last ">"), so
+# cell text spelling macro="x" stays ordinary; every
+# occurrence is judged (Audit31 duplicate rule) and an
+# empty assignment names no macro. Namespace-prefixed
+# and case-variant spellings match; an entity-spelled
+# attribute name is not well-formed XML and no OOXML
+# parser reads it as the attribute.
+_OOXML_MACRO_ATTR_RE = re.compile(
+    r"\s(?:" + _XML_PREFIX + r":)?macro\s*=\s*"
+    r"(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE)
+_OOXML_FMLA_MACRO_RE = re.compile(
+    r"<(?:" + _XML_PREFIX + r":)?fmlamacro\b[^<>]{0,16384}>"
+    r"([^<]{1,4096})</(?:" + _XML_PREFIX + r":)?fmlamacro\s*>",
+    re.IGNORECASE)
+
+
+def _ooxml_macro_assignment_has_active(text: str) -> bool:
+    for match in _OOXML_MACRO_ATTR_RE.finditer(text):
+        value = match.group(1)
+        if value is None:
+            value = match.group(2)
+        if not _xml_unescape_value(value).strip():
+            continue  # empty assignment: no macro named
+        start = match.start()
+        window_start = max(0, start - _MAX_OOXML_TAG_CHARS)
+        if text.rfind("<", window_start, start) > \
+                text.rfind(">", window_start, start):
+            return True
+    for match in _OOXML_FMLA_MACRO_RE.finditer(text):
+        if _xml_unescape_value(match.group(1)).strip():
+            return True
+    return False
+
+
 def _ooxml_xml_has_active(text: str) -> bool:
     """Active formula/field content in one OOXML XML part
     (Audit11 data-L3). Bounded, linear walk: each opening tag is
@@ -9796,6 +10696,9 @@ def _ooxml_xml_has_active(text: str) -> bool:
     # cell markup carries none of them and no longer pays
     # four alternation scans at every "<".
     lowered = _ooxml_lowered_gate_text(text)
+    if "macro" in lowered and \
+            _ooxml_macro_assignment_has_active(text):
+        return True  # Audit35 data-L5
     if "<!" in text and _ooxml_dtd_has_active(text):
         return True
     if "include" in lowered \
@@ -10377,6 +11280,9 @@ def _ooxml_marker_text_has_active(text: str) -> bool:
     # _ooxml_xml_has_active; the relationship-marker walk
     # at the end still runs when no content tag is present.
     lowered = _ooxml_lowered_gate_text(text)
+    if "macro" in lowered and \
+            _ooxml_macro_assignment_has_active(text):
+        return True  # Audit35 data-L5
     if "<!" in text and _ooxml_dtd_has_active(text):
         return True
     if "include" in lowered \
@@ -11782,7 +12688,8 @@ class UploadJail:
                     raise ValidationError(
                         "PDF contains JavaScript, auto-action, "
                         "form-submit, embedded-file or external-"
-                        "stream actions, or absurd page geometry; "
+                        "stream actions, absurd page geometry, "
+                        "or an oversized compressed stream; "
                         "active PDFs are not allowed")
         elif extension in _TEXT_EXTENSIONS:
             self._validate_text(path)
@@ -13904,11 +14811,23 @@ class UploadJail:
         in different chunks still meet."""
         tail = b""
         graph = _PdfActionGraph()
+        # Audit35 data-L1/L3: Flate streams are
+        # bounded-decompressed beside the window scan,
+        # and the last window is re-judged at EOF so a
+        # truncated box array cannot defer forever.
+        flate = _PdfFlateJudge()
+        last_window = b""
         while True:
             chunk = handle.read(_CHUNK)
             if not chunk:
-                return False
+                return flate.finish() or (
+                    bool(last_window)
+                    and _pdf_geometry_too_large(
+                        last_window, final=True))
+            if flate.feed(chunk):
+                return True
             window = tail + chunk
+            last_window = window
             if _pdf_window_has_active(window, graph):
                 return True
             tail = window[-_PDF_SCAN_TAIL:]
@@ -14240,6 +15159,8 @@ class UploadJail:
         overlap = b""
         first = True
         graph = _PdfActionGraph()  # Audit13 data-L1, as direct
+        flate = _PdfFlateJudge()  # Audit35 data-L1, as direct
+        last_window = b""
         try:
             with _open_entry_bounded(archive, entry) as handle:
                 while True:
@@ -14253,7 +15174,12 @@ class UploadJail:
                                 f".pdf extension inside archive: "
                                 f"{entry.filename!r}")
                         first = False
+                    if flate.feed(chunk):
+                        raise UnsafeArchiveError(
+                            "active-action PDF inside archive: "
+                            f"{entry.filename!r}")
                     window = overlap + chunk
+                    last_window = window
                     if _pdf_window_has_active(window, graph):
                         raise UnsafeArchiveError(
                             "active-action PDF inside archive: "
@@ -14266,6 +15192,12 @@ class UploadJail:
             raise UnsafeArchiveError(
                 f"unreadable PDF inside archive: "
                 f"{entry.filename!r}") from None
+        if flate.finish() or (last_window
+                               and _pdf_geometry_too_large(
+                                   last_window, final=True)):
+            raise UnsafeArchiveError(
+                "active-action PDF inside archive: "
+                f"{entry.filename!r}")
         if first or b"%%EOF" not in tail:
             raise UnsafeArchiveError(
                 f"truncated PDF inside archive (no %%EOF): "

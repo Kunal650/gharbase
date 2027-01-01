@@ -4693,116 +4693,189 @@ def _make_handler(app: GharBaseApp):
                             "API keys work on table routes "
                             "only; login session chahiye "
                             "yahan.")
-                    # Fuzz round 48 (Task 664): version /
-                    # signature / representation-metadata /
-                    # negotiation / preflight headers were
-                    # silently ignored too -- X-API-Version:
-                    # 999 still got the v1 shape, a junk
-                    # Signature / Proxy-Authorization /
-                    # X-CSRFToken beside a session was never
-                    # checked (caller believed it was),
-                    # Content-Location/-Language/-Disposition
-                    # declared a representation that was not
-                    # stored, Accept-Datetime asked for a
-                    # past version and got the present, and
-                    # CORS-preflight / WebSocket-handshake
-                    # headers on a plain request negotiated
-                    # nothing. Underscore header names
-                    # (X_Api_Key) too: proxies/CGI layers
-                    # drop or hyphen-normalise them, so the
-                    # app and the layer in front disagree on
-                    # which credential/proof was sent.
-                    # Refuse the shapes instead of ignoring
-                    # them. Accept/-Encoding/-Language stay
-                    # advisory (browsers send them).
-                    for _name in ("X-API-Version",
-                                  "API-Version",
-                                  "Accept-Version",
-                                  "X-Version",
-                                  "Content-Version", "Version",
-                                  "Signature",
-                                  "Signature-Input",
-                                  "Proxy-Authorization",
-                                  "X-Authorization",
-                                  "X-CSRFToken",
-                                  "X-XSRF-Token",
-                                  "Content-Language",
-                                  "Content-Location",
-                                  "Content-Disposition",
-                                  "Accept-Datetime",
-                                  "Accept-Patch",
-                                  "Accept-Post",
-                                  "A-IM", "IM", "Delta-Base",
-                                  "Access-Control-Request-Method",
-                                  "Access-Control-Request-Headers",
-                                  "Sec-WebSocket-Key",
-                                  "Sec-WebSocket-Version",
-                                  "Sec-WebSocket-Protocol",
-                                  "Sec-WebSocket-Extensions"):
-                        if self.headers.get_all(_name):
-                            raise _err(
-                                400, "bad_request",
-                                f"{_name} header nahi chalta.")
-                    for _name in self.headers.keys():
-                        if "_" in _name:
-                            raise _err(
-                                400, "bad_request",
-                                "Underscore wala header naam "
-                                "nahi chalta; hyphen use karo.")
-                    # Fuzz round 49 (Task 676): dry-run /
-                    # tenant-scope / identity-assertion /
-                    # alternate-token / field-filter /
-                    # transfer-semantic headers were
-                    # silently ignored too -- X-Dry-Run:
-                    # true still landed the row (caller
-                    # believed nothing was written),
-                    # X-Tenant-Id scoped nothing, a junk
-                    # X-Remote-User / X-On-Behalf-Of /
-                    # X-User-Role identity claim was
-                    # dropped, apikey / X-Access-Token /
-                    # DPoP / X-Signature beside a session
-                    # was never checked, X-Filter /
-                    # X-Limit / X-Fields / X-Format
-                    # filtered/paginated/shaped nothing,
-                    # and Content-Transfer-Encoding:
-                    # base64 on a plain body was parsed
-                    # as-is (a gateway that decodes
-                    # disagrees on the same bytes) while
-                    # Early-Data marked a replayable
-                    # 0-RTT write. Refuse the shapes
-                    # instead of ignoring them.
-                    for _name in ("X-Dry-Run", "Dry-Run",
-                                  "X-Validate-Only",
-                                  "X-Test-Mode", "X-Sandbox",
-                                  "X-Tenant-Id", "X-Tenant",
-                                  "X-Workspace-Id",
-                                  "X-Org-Id", "X-Project-Id",
-                                  "X-App-Id",
-                                  "X-Application-Id",
-                                  "X-Remote-User",
-                                  "X-Auth-Request-User",
-                                  "X-Authenticated-User",
-                                  "X-On-Behalf-Of",
-                                  "On-Behalf-Of",
-                                  "X-Impersonate-User",
-                                  "X-User-Role", "X-Role",
-                                  "apikey", "X-Access-Token",
-                                  "X-Session-Token",
-                                  "X-Api-Token", "DPoP",
-                                  "X-Signature",
-                                  "X-Hub-Signature-256",
-                                  "X-Filter", "X-Sort",
-                                  "X-Limit", "X-Offset",
-                                  "X-Cursor", "X-Fields",
-                                  "Field-Mask", "X-Format",
-                                  "Content-Transfer-Encoding",
-                                  "MIME-Version", "Early-Data",
-                                  "X-Early-Data", "Cookie2",
-                                  "Set-Cookie"):
-                        if self.headers.get_all(_name):
-                            raise _err(
-                                400, "bad_request",
-                                f"{_name} header nahi chalta.")
+                # Audit35 auth-L1: the fuzz48/49 refusal
+                # (fuzz50 joined it at merge v118)
+                # below used to sit inside the /api/v1
+                # dispatch, so GET /health and the static
+                # shell returned 200 with the same headers
+                # silently ignored -- admin /health served
+                # full detail under a Signature header the
+                # caller believed was checked. The refusal
+                # now runs above the static/health/public
+                # dispatch, so a refused header is 400 on
+                # every route (an unknown path with one is
+                # 400 too; a plain unknown path stays 404,
+                # and OPTIONS / wrong-method refusals above
+                # keep their 405 -- no route answers 200
+                # ignoring these headers). The refused set
+                # is exactly fuzz48+49+50: normal browser
+                # headers (Accept/-Encoding/-Language,
+                # If-None-Match revalidation, SSE
+                # Last-Event-ID) are not in it and keep
+                # working on the shell and the API alike.
+                # Fuzz round 48 (Task 664): version /
+                # signature / representation-metadata /
+                # negotiation / preflight headers were
+                # silently ignored too -- X-API-Version:
+                # 999 still got the v1 shape, a junk
+                # Signature / Proxy-Authorization /
+                # X-CSRFToken beside a session was never
+                # checked (caller believed it was),
+                # Content-Location/-Language/-Disposition
+                # declared a representation that was not
+                # stored, Accept-Datetime asked for a
+                # past version and got the present, and
+                # CORS-preflight / WebSocket-handshake
+                # headers on a plain request negotiated
+                # nothing. Underscore header names
+                # (X_Api_Key) too: proxies/CGI layers
+                # drop or hyphen-normalise them, so the
+                # app and the layer in front disagree on
+                # which credential/proof was sent.
+                # Refuse the shapes instead of ignoring
+                # them. Accept/-Encoding/-Language stay
+                # advisory (browsers send them).
+                for _name in ("X-API-Version",
+                              "API-Version",
+                              "Accept-Version",
+                              "X-Version",
+                              "Content-Version", "Version",
+                              "Signature",
+                              "Signature-Input",
+                              "Proxy-Authorization",
+                              "X-Authorization",
+                              "X-CSRFToken",
+                              "X-XSRF-Token",
+                              "Content-Language",
+                              "Content-Location",
+                              "Content-Disposition",
+                              "Accept-Datetime",
+                              "Accept-Patch",
+                              "Accept-Post",
+                              "A-IM", "IM", "Delta-Base",
+                              "Access-Control-Request-Method",
+                              "Access-Control-Request-Headers",
+                              "Sec-WebSocket-Key",
+                              "Sec-WebSocket-Version",
+                              "Sec-WebSocket-Protocol",
+                              "Sec-WebSocket-Extensions"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                for _name in self.headers.keys():
+                    if "_" in _name:
+                        raise _err(
+                            400, "bad_request",
+                            "Underscore wala header naam "
+                            "nahi chalta; hyphen use karo.")
+                # Fuzz round 49 (Task 676): dry-run /
+                # tenant-scope / identity-assertion /
+                # alternate-token / field-filter /
+                # transfer-semantic headers were
+                # silently ignored too -- X-Dry-Run:
+                # true still landed the row (caller
+                # believed nothing was written),
+                # X-Tenant-Id scoped nothing, a junk
+                # X-Remote-User / X-On-Behalf-Of /
+                # X-User-Role identity claim was
+                # dropped, apikey / X-Access-Token /
+                # DPoP / X-Signature beside a session
+                # was never checked, X-Filter /
+                # X-Limit / X-Fields / X-Format
+                # filtered/paginated/shaped nothing,
+                # and Content-Transfer-Encoding:
+                # base64 on a plain body was parsed
+                # as-is (a gateway that decodes
+                # disagrees on the same bytes) while
+                # Early-Data marked a replayable
+                # 0-RTT write. Refuse the shapes
+                # instead of ignoring them.
+                for _name in ("X-Dry-Run", "Dry-Run",
+                              "X-Validate-Only",
+                              "X-Test-Mode", "X-Sandbox",
+                              "X-Tenant-Id", "X-Tenant",
+                              "X-Workspace-Id",
+                              "X-Org-Id", "X-Project-Id",
+                              "X-App-Id",
+                              "X-Application-Id",
+                              "X-Remote-User",
+                              "X-Auth-Request-User",
+                              "X-Authenticated-User",
+                              "X-On-Behalf-Of",
+                              "On-Behalf-Of",
+                              "X-Impersonate-User",
+                              "X-User-Role", "X-Role",
+                              "apikey", "X-Access-Token",
+                              "X-Session-Token",
+                              "X-Api-Token", "DPoP",
+                              "X-Signature",
+                              "X-Hub-Signature-256",
+                              "X-Filter", "X-Sort",
+                              "X-Limit", "X-Offset",
+                              "X-Cursor", "X-Fields",
+                              "Field-Mask", "X-Format",
+                              "Content-Transfer-Encoding",
+                              "MIME-Version", "Early-Data",
+                              "X-Early-Data", "Cookie2",
+                              "Set-Cookie"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                # Fuzz round 50 (Task 688): async-schedule /
+                # retention-TTL / privacy-encrypt /
+                # callback-notify / concurrency-lock /
+                # audit-reason-consistency / force-bypass
+                # headers were silently ignored too --
+                # X-Async / X-Run-At still landed the row
+                # immediately (caller believed it was
+                # deferred), X-TTL / X-Auto-Delete never
+                # expired anything, X-Encrypt / X-Redact
+                # stored the plain value, X-Callback-Url
+                # was never called, X-Expected-Version
+                # checked nothing, X-Audit-Reason was
+                # recorded nowhere, X-Consistency /
+                # X-Region pinned nothing, and
+                # X-Soft-Delete / X-Skip-Validation /
+                # X-Force changed no semantics. Refuse
+                # the shapes instead of ignoring them.
+                # Cache-Control / Pragma / Priority /
+                # X-Timezone / X-Locale stay advisory
+                # (browsers and proxies send them).
+                for _name in ("X-Async", "X-Background",
+                              "X-Queue", "X-Delay",
+                              "X-Schedule", "X-Run-At",
+                              "X-Process-At",
+                              "X-TTL", "X-Expires",
+                              "X-Retention", "X-Auto-Delete",
+                              "X-Expire-After",
+                              "X-Encrypt", "X-Encrypted",
+                              "X-Privacy", "X-Redact",
+                              "X-Anonymize", "X-Private",
+                              "X-Notify", "X-Webhook-Url",
+                              "X-Callback-Url", "X-Callback",
+                              "X-Notify-Url",
+                              "X-Lock", "X-If-Version",
+                              "X-Expected-Version",
+                              "X-Row-Version",
+                              "X-Optimistic-Lock",
+                              "X-Reason", "X-Audit-Reason",
+                              "X-Change-Reason", "X-Comment",
+                              "X-Note", "X-Consistency",
+                              "X-Read-Concern",
+                              "X-Write-Concern",
+                              "X-Transaction-Id", "X-Atomic",
+                              "X-Region",
+                              "X-Force", "X-Force-Delete",
+                              "X-Soft-Delete",
+                              "X-Hard-Delete", "X-Confirm",
+                              "X-Skip-Validation", "X-Bypass",
+                              "X-Admin-Override", "X-Sudo"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

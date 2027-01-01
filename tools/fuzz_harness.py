@@ -1011,6 +1011,13 @@ SEEDS: dict[str, list[bytes]] = {
     "alt_token_header": [b"ok", b"apikey", b"dpop", b""],
     "field_filter_header": [b"ok", b"filter", b"limit", b""],
     "transfer_semantic_header": [b"ok", b"base64", b"early", b""],
+    "async_schedule_header": [b"ok", b"async", b"later", b""],
+    "retention_ttl_header": [b"ok", b"ttl", b"expire", b""],
+    "privacy_encrypt_header": [b"ok", b"encrypt", b"redact", b""],
+    "callback_notify_header": [b"ok", b"callback", b"notify", b""],
+    "concurrency_lock_header": [b"ok", b"lock", b"version", b""],
+    "audit_reason_header": [b"ok", b"reason", b"region", b""],
+    "force_bypass_header": [b"ok", b"force", b"skip", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10916,6 +10923,105 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "transfer-semantic")
 
+    def async_schedule(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Async": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Run-At": "2999-01-01T00:00:00Z"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Delay": "3600", "X-Queue": "slow"}),
+        ]
+        return self._check(cases, data, "async-schedule")
+
+    def retention_ttl(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-TTL": "60"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Auto-Delete": "true"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Retention": "1d", "X-Expires": "2999-01-01"}),
+        ]
+        return self._check(cases, data, "retention-ttl")
+
+    def privacy_encrypt(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Encrypt": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Redact": "title"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Anonymize": "true", "X-Private": "true"}),
+        ]
+        return self._check(cases, data, "privacy-encrypt")
+
+    def callback_notify(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Callback-Url": "https://example.com/cb"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Webhook" + "-Url": "https://example.com/hook"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Notify": "true"}),
+        ]
+        return self._check(cases, data, "callback-notify")
+
+    def concurrency_lock(self, data: bytes) -> str:
+        cases = [
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Expected-Version": "999"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Lock": "junk"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Row-Version": "1",
+              "X-Optimistic-Lock": "true"}),
+        ]
+        return self._check(cases, data, "concurrency-lock")
+
+    def audit_reason(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Audit-Reason": "month-end"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Consistency": "strong", "X-Region": "in"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Transaction-Id": "junk", "X-Atomic": "true"}),
+        ]
+        return self._check(cases, data, "audit-reason")
+
+    def force_bypass(self, data: bytes) -> str:
+        cases = [
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Soft-Delete": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Skip-Validation": "true"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Force": "true", "X-Sudo": "true"}),
+        ]
+        return self._check(cases, data, "force-bypass")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11819,7 +11925,14 @@ def _build_targets(names):
                     "identity_assertion_header",
                     "alt_token_header",
                     "field_filter_header",
-                    "transfer_semantic_header")
+                    "transfer_semantic_header",
+                    "async_schedule_header",
+                    "retention_ttl_header",
+                    "privacy_encrypt_header",
+                    "callback_notify_header",
+                    "concurrency_lock_header",
+                    "audit_reason_header",
+                    "force_bypass_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -12019,6 +12132,27 @@ def _build_targets(names):
         if "transfer_semantic_header" in names:
             targets["transfer_semantic_header"] = (
                 admin_target.transfer_semantic, ())
+        if "async_schedule_header" in names:
+            targets["async_schedule_header"] = (
+                admin_target.async_schedule, ())
+        if "retention_ttl_header" in names:
+            targets["retention_ttl_header"] = (
+                admin_target.retention_ttl, ())
+        if "privacy_encrypt_header" in names:
+            targets["privacy_encrypt_header"] = (
+                admin_target.privacy_encrypt, ())
+        if "callback_notify_header" in names:
+            targets["callback_notify_header"] = (
+                admin_target.callback_notify, ())
+        if "concurrency_lock_header" in names:
+            targets["concurrency_lock_header"] = (
+                admin_target.concurrency_lock, ())
+        if "audit_reason_header" in names:
+            targets["audit_reason_header"] = (
+                admin_target.audit_reason, ())
+        if "force_bypass_header" in names:
+            targets["force_bypass_header"] = (
+                admin_target.force_bypass, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

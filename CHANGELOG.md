@@ -22,6 +22,53 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 121 — Fuzz round 50 (Task 688, 2027-01-01)
+
+### Security
+
+- Async-schedule / retention-TTL / privacy-encrypt /
+  callback-notify / concurrency-lock / audit-reason /
+  force-bypass request headers are now
+  typed-refused on every route (landed in the hoisted
+  fuzz48/49 refusal block at merge v118, Task 689) (400 `bad_request`) instead of silently
+  ignored: `X-Async` / `X-Run-At` still landed the row
+  immediately, `X-TTL` / `X-Auto-Delete` never expired
+  anything, `X-Encrypt` / `X-Redact` stored the plain
+  value, `X-Callback-Url` was never called,
+  `X-Expected-Version` checked nothing, `X-Audit-Reason`
+  was recorded nowhere, `X-Consistency` / `X-Region`
+  pinned nothing, and `X-Soft-Delete` /
+  `X-Skip-Validation` / `X-Force` changed no semantics.
+  Fuzz registry 296 → 303. Behaviour change for API
+  callers sending those headers; no SDK/dashboard sends
+  any of them. `Cache-Control` / `Pragma` / `Priority` /
+  `X-Timezone` / `X-Locale` stay advisory.
+
+## Wave 121 — Audit35 Lows fix (Task 687, 2027-01-01)
+
+### Security
+
+- Audit35 Lows 11/11 fixed in branch (Task 687): fuzz48/49
+  header refusal hoisted above static/health/public dispatch
+  (admin `/health` no longer serves detail under an unchecked
+  `Signature` header); PDF FlateDecode streams bounded-
+  decompressed (16 MiB/stream, 64 MiB/file), zip-inner
+  execution-by-position basenames/paths/extensions refused,
+  PDF page-box digit-run scan-window evasion fails closed,
+  CSV export delimiter-embedded formula segments quote-marked,
+  XLSX form-control `macro=`/`FmlaMacro` refused; backup next
+  secret files excluded with restore parity (probe shipped
+  3,114/3,635 → 1/3,635, only notes.txt), webhook/SDK next
+  suffix/DDNS/metadata refused across all six SDKs (suffix
+  121/157 → 4/157 appliance remainders, DDNS 77/108 → 0,
+  metadata 418/635 → 0 accept-both); pilot combined-next
+  assembly no longer `safal`, report cross-field validation
+  tightened (jobs pending vs done/dead magnitude), jobs/
+  scanner passkey-dense scrub CPU gated (differential 0
+  diffs). Audit35 Mediums fixed canonical in v117;
+  with these Lows, Audit35 is fully fixed canonical
+  in v118. Gate still BLOCKED 17/24.
+
 ## Wave 120 — Settings-health overview (Task 684, 2027-01-01)
 
 ### Added
