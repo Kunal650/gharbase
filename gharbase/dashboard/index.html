@@ -67,6 +67,7 @@
   <a href="#/settings-health-overview" data-nav="settings-health-overview" data-i18n="nav_shhov" hidden>सेटिंग की सेहत</a>
   <a href="#/people-health-overview" data-nav="people-health-overview" data-i18n="nav_phov" hidden>लोगों की सेहत</a>
   <a href="#/schema-health-overview" data-nav="schema-health-overview" data-i18n="nav_schhov" hidden>ढाँचे की सेहत</a>
+  <a href="#/storage-health-overview" data-nav="storage-health-overview" data-i18n="nav_sthov" hidden>जगह की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1349,6 +1350,27 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/schema-overview" data-i18n="schhov_open_schema">ढाँचे का हाल page खोलो</a>
         <button type="button" id="schhov-refresh-btn" class="btn ghost" data-i18n="schhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Storage-health overview (Task 704, admin, counts/rates):
+       quota cap fill, largest-table concentration, empty-table
+       share, file size/age shape (first 100), backup safety and
+       report freshness from existing aggregates. Table, file and
+       backup names never rendered. Distinct from Task 636
+       #/storage-overview (totals/posture). Non-admins: note, no
+       fetch. -->
+  <section id="view-storage-health-overview" class="view" aria-labelledby="sthov-title" hidden>
+    <h2 id="sthov-title" tabindex="-1" data-i18n="sthov_title">जगह की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="sthov_note">जगह कितनी सेहतमंद है: सीमा कितनी भरी है, सबसे बड़ी तालिका का हिस्सा, फ़ाइलों की उम्र और आकार का आकार, backup कितना सुरक्षित है और रिपोर्ट कितनी ताज़ा है। सिर्फ़ गिनती, आकार और समय दिखता है — किसी तालिका, फ़ाइल या backup का नाम नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="sthov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="sthov-main" hidden>
+      <p class="note" id="sthov-verdict" aria-live="polite"></p>
+      <ul id="sthov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/storage-overview" data-i18n="sthov_open_storage">जगह का हाल page खोलो</a>
+        <button type="button" id="sthov-refresh-btn" class="btn ghost" data-i18n="sthov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

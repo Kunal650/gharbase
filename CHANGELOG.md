@@ -22,6 +22,38 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 125 — Storage-health overview (Task 704, 2027-01-02)
+
+### Added
+
+- Hindi storage-health overview (`#/storage-health-overview`,
+  admin-only, counts/rates-only) over the existing aggregates:
+  quota, own file list (first 100), backup aggregate, admin
+  health disk state and latest report file totals. Shows cap
+  fill, largest-table concentration, empty-table share, file
+  size/age shape, backup safety shares and report freshness,
+  with plain-language warnings. Table, file and backup names
+  are never stored or rendered; missing data says so honestly.
+  Distinct from the Task 636 storage overview (totals/posture).
+  Zero backend changes.
+
+## Wave 125 — Audit37 recorded (Task 703, 2027-01-02)
+
+### Security
+- Audit37 recorded open: 0 Critical / 0 High / 1 Medium /
+  9 Low (see `docs/audits/AUDIT37.md`). Medium: next leak
+  shapes across the shared scrub table (names, IPA/Hebrew/
+  Arabic/Syriac/Tibetan combining separators, phrasings,
+  paths, query/headers, CLI, commands, distinct provider
+  prefixes, i18n hint/answer/access labels; live jobs stored
+  next payloads verbatim). Lows include identity-assertion
+  header next-next set, PDF decompression next chains,
+  zip-inner next set, CSV pipe-formula, backup/webhook/SDK
+  next candidates, pilot/report combined-next assemblies,
+  credential-dense scrub CPU. Findings open; fixes follow
+  in later waves. Audit36 Medium + Platform Lows fixed
+  canonical; Auth+Data Lows (3) remain open.
+
 ## Wave 124 — Fuzz round 51 (Task 700, 2027-01-01)
 
 ### Security
