@@ -66,6 +66,7 @@
   <a href="#/machine-health-overview" data-nav="machine-health-overview" data-i18n="nav_mhov" hidden>Machine की सेहत</a>
   <a href="#/settings-health-overview" data-nav="settings-health-overview" data-i18n="nav_shhov" hidden>सेटिंग की सेहत</a>
   <a href="#/people-health-overview" data-nav="people-health-overview" data-i18n="nav_phov" hidden>लोगों की सेहत</a>
+  <a href="#/schema-health-overview" data-nav="schema-health-overview" data-i18n="nav_schhov" hidden>ढाँचे की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1326,6 +1327,28 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/users-overview" data-i18n="phov_open_users">लोगों का हाल page खोलो</a>
         <button type="button" id="phov-refresh-btn" class="btn ghost" data-i18n="phov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 696: schema-health overview (admin, counts/rates-only)
+       over table list + describe (first 50) + quota + latest
+       report totals: coverage, required/unique/indexed/
+       searchable/hidden shares, linked and set-null shares,
+       warning density, table-limit use, report freshness.
+       Table/column names and row data never rendered. Distinct
+       from Task 632 #/schema-overview. Non-admins: note, no
+       fetch. -->
+  <section id="view-schema-health-overview" class="view" aria-labelledby="schhov-title" hidden>
+    <h2 id="schhov-title" tabindex="-1" data-i18n="schhov_title">ढाँचे की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="schhov_note">तालिका-ढाँचा कितना सेहतमंद है: कितनी तालिकाएँ जाँची गईं, column कितने ज़रूरी/अलग/indexed/searchable हैं, तालिकाएँ आपस में कितनी जुड़ी हैं और चेतावनी कितनी हैं। सिर्फ़ गिनती और दर दिखती है — किसी तालिका या column का नाम और row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="schhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="schhov-main" hidden>
+      <p class="note" id="schhov-verdict" aria-live="polite"></p>
+      <ul id="schhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/schema-overview" data-i18n="schhov_open_schema">ढाँचे का हाल page खोलो</a>
+        <button type="button" id="schhov-refresh-btn" class="btn ghost" data-i18n="schhov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **448 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **450 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -711,7 +711,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 694 | QA engineer | Clean-clone v119 (UNCOUNTED) | wave123/task694-clean-clone/ | DONE-UNCOUNTED (v118, board QA timeout isolated) | 2027-01-01 |
 | 695 | Security engineer | Audit36 Medium fix | wave123/task695-fix/ | Passed (Audit36 Medium 1/1) | 2027-01-01 |
 | 696 | Product engineer | User milestone: schema overview 2 | wave123/task696-schema2/ | Passed (schema health overview) | 2027-01-01 |
-| 697 | Merge engineer | Merge v120 (UNCOUNTED) | wave124/task697-merge-v120/ | RUNNING | 2027-01-01 |
-| 698 | QA engineer | Clean-clone v120 (UNCOUNTED) | wave124/task698-clean-clone/ | RUNNING | 2027-01-01 |
-| 699 | Security engineer | Audit36 Lows fix | wave124/task699-lows/ | RUNNING | 2027-01-01 |
-| 700 | Security engineer | Fuzzing round 51 | wave124/task700-fuzz51/ | RUNNING | 2027-01-01 |
+| 697 | Merge engineer | Merge v120 (UNCOUNTED) | wave124/task697-merge-v120/ | DONE-UNCOUNTED (canonical v120 board 448) | 2027-01-01 |
+| 698 | QA engineer | Clean-clone v120 (UNCOUNTED) | wave124/task698-clean-clone/ | DONE-UNCOUNTED (v119, board QA timeout isolated) | 2027-01-01 |
+| 699 | Security engineer | Audit36 Lows fix | wave124/task699-lows/ | Passed (Audit36 Platform Lows 5/8; Auth+Data Lows open) | 2027-01-01 |
+| 700 | Security engineer | Fuzzing round 51 | wave124/task700-fuzz51/ | Passed (fuzz51 reachable, 1 fixed) | 2027-01-01 |
+| 701 | Merge engineer | Merge v121 (UNCOUNTED) | wave125/task701-merge-v121/ | RUNNING | 2027-01-02 |
+| 702 | QA engineer | Clean-clone v121 (UNCOUNTED) | wave125/task702-clean-clone/ | RUNNING | 2027-01-02 |
+| 703 | Security engineer | Security audit 37 | wave125/task703-audit37/ | RUNNING | 2027-01-02 |
+| 704 | Product engineer | User milestone: storage overview 2 | wave125/task704-storage2/ | RUNNING | 2027-01-02 |

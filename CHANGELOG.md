@@ -22,6 +22,60 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 123 — Schema-health overview (Task 696, 2027-01-01)
+
+### Added
+
+- Hindi schema-health overview (`#/schema-health-overview`,
+  admin-only, counts/rates-only) over the existing aggregates:
+  table list, per-table describe (first 50), quota aggregate
+  and latest report totals. Shows checked coverage,
+  required/unique/indexed/searchable/hidden shares, linked-table
+  and set-null shares, warning density, wide/narrow shares,
+  table-limit use and report freshness, with plain-language
+  warnings. Table and column names and row data are never
+  stored or rendered; missing data says so honestly. Distinct
+  from the Task 632 schema overview (kind/posture totals).
+  Zero backend changes.
+
+## Wave 123 — Audit36 platform Medium M1 fix (Task 695, 2027-01-01)
+
+### Security
+
+- Audit36 platform Medium M1 next leak shapes fixed in
+  the shared audit/scanner/board/jobs shape table:
+  cone-beam/fluoroscopy/endoscopy-next, pathology/
+  oncology markers, neuro scores, lab-next, ABHA/
+  PMJAY/land-record, CIBIL/ESOP/cap-table, FIR/bail/
+  custody, payslip and Form-16 certificates, search/call/
+  chat history and TOTP-seed/recovery/unlock/seed-
+  phrase/ICCID/IMEI names (353 probe names, 223
+  imperfect / 154 all-leak → 1/1, survey_number only,
+  a public land-parcel id), combining/enclosing/CJK-
+  symbol/fullwidth/pictograph/emoticon/transport/
+  supplemental/VS-supplement separators (500 → 0),
+  your-code/unlock-with/PIN phrasings (43 → 0),
+  gleason/cibil-class URL paths (141 → 0) plus query/
+  header/CLI forms (94/94/141 → 0), next command
+  forms (80 → 0), distinct provider prefixes (xAI/
+  Groq/Replicate/Fly/DigitalOcean/Notion/Linear/Jira/
+  Sentry/PostHog/Infisical/1Password/Pinecone/E2B/
+  Firecrawl/Tavily/Docker-PAT class; 59 → 1, the bare
+  discord token.token.token shape only, no distinct
+  prefix), next i18n PIN/login/verification labels
+  (972 → 0) and held-name pin/ticket/shape emoji
+  tails (2,261 → 0). Live jobs: 21/38 next payloads
+  accepted, 20 stored verbatim → 37/38 refused at
+  enqueue, innocent accepted, result screened,
+  scheduler refused. Deliberate exclusions unchanged
+  (router/modem/set_top_box/dth, emp_id/badge_number,
+  library_fine/meter_reading, utility bills,
+  sb_publishable_, metadata tails, boarding_pass,
+  generic supplier/vendor/mentor/intern-class,
+  public-geography and court/judge labels). Audit36
+  Lows (8) untouched. Worker branch only; boss
+  verification and merge owed, board unchanged.
+
 ## Wave 122 — People-health overview (Task 692, 2027-01-01)
 
 ### Added

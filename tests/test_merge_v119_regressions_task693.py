@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV119(unittest.TestCase):
-    def test_board_446(self):
+    def test_board_448(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("446 / 10,000", board)
+        self.assertIn("448 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -34,8 +34,8 @@ class MergeV119(unittest.TestCase):
         app = (ROOT / "gharbase/dashboard/app.js").read_text()
         self.assertNotIn("<<<<<<<", html)
         self.assertNotIn("<<<<<<<", app)
-        self.assertEqual(html.count("<section"), 42)
-        self.assertEqual(html.count("</section>"), 42)
+        self.assertEqual(html.count("<section"), 43)
+        self.assertEqual(html.count("</section>"), 43)
         self.assertIn("people-health-overview", html)
         # clearPhOv wired into clearPerUserState alongside the
         # earlier overview clearers.
@@ -53,7 +53,7 @@ class MergeV119(unittest.TestCase):
             (ROOT / "tests/test_phov_task692.py").exists())
         readme = (ROOT / "README.md").read_text()
         self.assertIn("Wave 122 Task 691 Audit36", readme)
-        self.assertIn("findings open", readme)
+        self.assertIn("Medium fixed Task 695, Lows open", readme)
         security = (ROOT / "SECURITY.md").read_text()
         self.assertIn("Wave 122 Task 691 Audit36", security)
 
