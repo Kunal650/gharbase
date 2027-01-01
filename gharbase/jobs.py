@@ -2446,6 +2446,118 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
 _AUDIT28_VALUE_PRESENT_RE = re.compile(_AUDIT28_VALUE)
 
 
+
+# Audit34 platform L5: dense candidate-run gate.
+# Name-dense/camel/quoted-JSON repeats (mri_scan=abc
+# blood_pressure=def ..., heartRate=abc ..., quoted
+# JSON) paid the candidate regex at every word even
+# though no candidate match can yield: the values
+# beside known names are short and the only matches
+# are near-miss names swallowing the next assignment
+# as a value. On dense-repeat text (long, many
+# tokens, few distinct) the candidate arm runs only
+# when an anchored candidate match at a known-name
+# token/phrase occurrence (or a segment start inside
+# one) itself satisfies the yield condition (name
+# hit, or nested name=value hit). Shape-gated, not
+# name-table-gated: the hit test is the existing
+# _audit28_name_hit, so names added by parallel work
+# are covered automatically. Varied text, non-ASCII
+# text, long tokens and digit-led hit names bypass
+# (candidate runs exactly as before); CLI/i18n/
+# structured/provider arms are never gated here.
+_AUDIT34_TOKEN_RE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9@$._-]*")
+_AUDIT28_VALUE_FULL_RE = re.compile(_AUDIT28_VALUE)
+
+
+def _audit34_segment_starts(token, start):
+    starts = [start]
+    for i in range(1, len(token)):
+        prev, ch = token[i - 1], token[i]
+        if ch.isalpha() and (
+                not prev.isalnum()
+                or (prev.islower() and ch.isupper())
+                or (prev.isupper() and ch.isupper()
+                    and i + 1 < len(token)
+                    and token[i + 1].islower())):
+            starts.append(start + i)
+    return starts
+
+
+def _audit34_candidate_may_yield(text) -> bool:
+    if len(text) < 1024 or not text.isascii():
+        return True
+    tokens = [(m.group(0), m.start())
+              for m in _AUDIT34_TOKEN_RE.finditer(text)]
+    if len(tokens) < 64:
+        return True
+    distinct = list(dict.fromkeys(t for t, _ in tokens))
+    if len(distinct) > 64 \
+            or len(distinct) * 8 > len(tokens):
+        return True
+    if any(len(t) > 64 for t in distinct):
+        return True
+    words = [t for t, _ in tokens]
+    hit_tokens = {t for t in distinct
+                  if _audit28_name_hit(t)}
+    # Distinct n-grams by token-id tuple (joining
+    # every occurrence paid more than the gate saved
+    # on dense repeats).
+    ids = {t: i for i, t in enumerate(distinct)}
+    word_ids = [ids[t] for t in words]
+    hit_ngram_ids = set()
+    for width in (2, 3, 4):
+        for gram_ids in set(zip(*(
+                word_ids[i:] for i in range(width)))):
+            gram = " ".join(distinct[i] for i in gram_ids)
+            if _audit28_name_hit(gram):
+                hit_ngram_ids.add(gram_ids)
+    if any(t[0].isdigit() for t in hit_tokens) or any(
+            distinct[g[0]][0].isdigit()
+            for g in hit_ngram_ids):
+        return True
+    seg_offsets = {
+        t: [pos - 0 for pos in
+            _audit34_segment_starts(t, 0)]
+        for t in hit_tokens}
+    starts = []
+    for token, pos in tokens:
+        if token in hit_tokens:
+            starts.extend(pos + off
+                          for off in seg_offsets[token])
+    for width in (2, 3, 4):
+        if not any(len(g) == width
+                   for g in hit_ngram_ids):
+            continue
+        for i in range(len(words) - width + 1):
+            if tuple(word_ids[i:i + width]) \
+                    in hit_ngram_ids:
+                starts.append(tokens[i][1])
+    if not starts:
+        return False
+    seen_contexts = set()
+    for pos in starts:
+        context = text[pos:pos + 512]
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
+        match = _AUDIT28_CANDIDATE_RE.match(text, pos)
+        if match is None:
+            continue
+        name = match.groupdict().get("name")
+        if name is not None and _audit28_name_hit(name):
+            return True
+        nested = match.group("value")
+        eq = nested.find("=")
+        if eq > 0:
+            tail = nested[eq + 1:].rstrip("\"'")
+            if _audit28_name_hit(nested[:eq]) and \
+                    _AUDIT28_VALUE_FULL_RE.fullmatch(tail):
+                return True
+    return False
+
+
 def _audit28_matches(text):
     """Yield (value_start, value_end) for Audit28 shapes.
 
@@ -2465,7 +2577,8 @@ def _audit28_matches(text):
         # The FQoG provider arm is the one Audit28 shape
         # whose token may carry no digit.
         return
-    patterns = [_AUDIT28_CANDIDATE_RE]
+    patterns = [_AUDIT28_CANDIDATE_RE] \
+        if _audit34_candidate_may_yield(text) else []
     if "--" in text:
         patterns.append(_AUDIT28_CLI_RE)
     if any(name in lowered for name in _AUDIT28_I18N_LATIN) or (
@@ -4503,6 +4616,7 @@ def _pattern46_may_match(folded, ctx) -> bool:
 # text bypasses (i18n names). Verdict-identical:
 # differential-tested gated vs ungated.
 _CANDIDATE_TOKEN_RE = re.compile(r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
+_CANDIDATE_VERDICT_CACHE = {}
 _NAME_RES = {}
 
 
@@ -4576,7 +4690,49 @@ def _name_anchors(index):
     return _NAME_ANCHORS[index]
 
 
-def _candidate_name_may_match(index, folded, ctx) -> bool:
+
+def _audit34_anchored_pattern_may_match(
+        pattern, text, folded, hit_candidates) -> bool:
+    """Audit34 L5 anchored gate (see caller).
+
+    Hit candidates are distinct tokens / adjacent
+    token pairs from the candidate gate; anchored
+    attempts run at their occurrence starts and at
+    segment starts inside hit tokens, deduped by
+    following context on dense repeats."""
+    hit_set = set(hit_candidates)
+    positions = [(m.group(0), m.start())
+                 for m in _CANDIDATE_TOKEN_RE.finditer(
+                     folded)]
+    starts = []
+    for i, (token, pos) in enumerate(positions):
+        if token in hit_set:
+            starts.append(pos)
+            offset = 0
+            for segment in token.split("_"):
+                for part in segment.split("-"):
+                    if offset:
+                        starts.append(pos + offset)
+                    offset += len(part) + 1
+                offset -= 1
+                offset += 1
+        if i + 1 < len(positions) and \
+                token + "_" + positions[i + 1][0] \
+                in hit_set:
+            starts.append(pos)
+    seen_contexts = set()
+    for pos in starts:
+        context = text[pos:pos + 512]
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
+        if pattern.match(text, pos):
+            return True
+    return False
+
+
+def _candidate_name_may_match(index, folded, ctx,
+                              text=None) -> bool:
     key = f"candidate{index}"
     if key in ctx:
         return ctx[key]
@@ -4587,7 +4743,12 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
     if name_re is None:
         ctx[key] = True
         return True
-    cache = ctx.setdefault("candidate_cache", {})
+    # Audit34 L5: candidate verdicts are a pure
+    # function of (pattern index, candidate) for the
+    # process; memoize across scrub passes like the
+    # scanner candidate cache (dense repeats paid
+    # the name-alternation windows per result).
+    cache = _CANDIDATE_VERDICT_CACHE
     # Audit33 L5: the candidate gates (5/48/52/54/55)
     # each re-tokenized the whole text and rebuilt the
     # adjacent-pair candidates; share both via ctx.
@@ -4613,6 +4774,28 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
         ctx[width_key] = candidates
     candidates = ctx[width_key]
     seg_cache = ctx.setdefault("candidate_segments", {})
+    # Audit34 L5: quoted-JSON dense repeats paid the
+    # pattern-54 regex whole although the value beside
+    # every known name is short. On dense-repeat text
+    # pattern 54 runs only when an anchored pattern
+    # match at a known-name occurrence exists (shape
+    # gate; structural markers bypass to the old
+    # path). Other candidate patterns keep the
+    # boolean gate exactly as before.
+    _anchored34 = (
+        index == 54 and len(folded) >= 1024
+        and len(tokens) >= 64
+        and len(set(tokens)) <= 64
+        and len(set(tokens)) * 8 <= len(tokens)
+        and "<" not in folded and "--" not in folded
+        and "://" not in folded
+        and not any(marker in folded for marker in (
+            "/password/", "/secret/", "/token/",
+            "/api-key/", "/api_key/", "/apikey/",
+            "/auth/", "/otp/", "/pin/", "/cvv/",
+            "/session/", "/credential/",
+            "content-disposition")))
+    _hit_candidates34 = []
     result = False
     for candidate in candidates:
         verdict = cache.get((index, candidate))
@@ -4707,10 +4890,21 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
                         break
                 if verdict:
                     break
+            if len(cache) >= 8192:
+                cache.clear()
             cache[(index, candidate)] = verdict
         if verdict:
             result = True
+            if _anchored34:
+                _hit_candidates34.append(candidate)
+                continue
             break
+    if result and _anchored34:
+        result = _audit34_anchored_pattern_may_match(
+            _RESULT_STRING_PATTERNS[54][0],
+            text if text is not None
+            and len(text) == len(folded) else folded,
+            folded, _hit_candidates34)
     ctx[key] = result
     return result
 
@@ -5003,7 +5197,8 @@ def _pattern_triggered(groups, folded: str,
                     break
             elif trigger in _CANDIDATE_GATES:
                 if _candidate_name_may_match(
-                        _CANDIDATE_GATES[trigger], folded, ctx):
+                        _CANDIDATE_GATES[trigger], folded,
+                        ctx, text):
                     break
             elif trigger is _VALUE_GATE_RE and (
                     "[REDACTED]" in text
@@ -5313,7 +5508,9 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
         # refold whenever a pattern rewrites the text.
         # Audit28 shapes first: older arms rewrite some
         # of them (bracketed-is) past recognition.
+        _before28 = text
         text = _audit28_scrub(text)
+        _audit28_clean = text == _before28
         folded = _scrub_fold(text)
         bigrams = _fold_bigrams(folded)
         ctx = {}
@@ -5331,7 +5528,12 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
                 bigrams = _fold_bigrams(folded)
                 ctx = {}
         text = _REDACTED_TAIL_RE.sub(r"\1", text)
-        text = _audit28_scrub(text)
+        # Audit34 L5: the second audit28 pass on a
+        # text nothing rewrote is the same pure pass
+        # on the same input (dense near-miss shapes
+        # paid it twice); skip only then.
+        if not (_audit28_clean and text == _before28):
+            text = _audit28_scrub(text)
         text = _audit27_csv_redact(text)
         if bare_tokens and any(c.isdigit() for c in text) \
                 and any(c.isalpha() for c in text):

@@ -188,6 +188,33 @@ _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 MAX_IMAGE_DIMENSION = 32768
 MAX_IMAGE_PIXELS = 100_000_000
 _IMAGE_HEAD_BYTES = 256 * 1024
+# Audit34 data-L2: PNG compressed ancillary chunks (iCCP,
+# zTXt, compressed iTXt) were never size-judged, so a 51 KB
+# PNG whose iCCP profile decompresses to 50 MiB stored --
+# ~1000x amplification handed to any decoder/previewer that
+# expands ancillary chunks, while the zip route refuses a
+# 100x ratio bomb. The PNG walk now bounded-decompresses
+# those payloads (streaming, output capped, never
+# materialised past the cap) and refuses past 1 MiB
+# decompressed per chunk / 4 MiB per file in aggregate.
+# Real ICC profiles and text chunks sit far below both.
+MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES = 1024 * 1024
+MAX_PNG_ANCILLARY_TOTAL_DECOMPRESSED_BYTES = 4 * 1024 * 1024
+# Dense-shape bound for the same walk: exact aggregate
+# judgement is per chunk, so a file of nothing but tiny
+# compressed ancillary chunks would pay Python+zlib per
+# unit at the file/scanned-inner caps. The PNG spec
+# allows one iCCP; 256 compressed ancillary chunks in
+# total is far past any real profile/text set, and past
+# it the file refuses fail-closed like the other
+# density trades.
+MAX_PNG_ANCILLARY_CHUNKS = 256
+# Audit34 data-L1 dense bound, same shape: APP1 segments
+# are scanned for an EXIF thumbnail SOF, so an APP1-dense
+# JPEG would pay the scan per unit at the caps. Real
+# files carry a handful (EXIF, XMP, XMP extension); past
+# 64 APP1 segments the file refuses fail-closed.
+MAX_JPEG_APP1_SEGMENTS = 64
 
 
 def _image_dimensions(extension: str, head: bytes):
@@ -430,6 +457,24 @@ def _png_geometries(data: bytes):
     return canvas, frames, malformed
 
 
+def _sniffed_image_extension(head: bytes):
+    """Raster-image extension by magic bytes, or None
+    (Audit34 data-L1: OOXML media judged by sniffed magic,
+    not part name). Mirrors _magic_matches' image set."""
+    if not isinstance(head, (bytes, bytearray, memoryview)):
+        return None
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    if len(head) >= 12 and head[:4] == b"RIFF" \
+            and head[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
 def _image_dimensions_too_large(extension: str,
                                 head: bytes) -> bool:
     if extension in (".png", ".gif", ".webp", ".jpg", ".jpeg") \
@@ -500,12 +545,25 @@ _SOF_MARKERS = frozenset((
 # JPEG: ordinary length-bearing markers only -- all except
 # fill 0xFF, standalone 0x01/0xD0-0xD8, SOS 0xDA and the
 # SOF set above -- with length 2-33 (payload 0-31 bytes).
+# Audit34 data-L1: APP1 (0xE1) is excluded from the plain
+# run -- an EXIF APP1 can embed a thumbnail JPEG whose SOF
+# declares its own geometry -- and joins only in the
+# no-SOI form below: a small APP1 whose payload contains
+# no FF D8 cannot carry a thumbnail stream, so it stays a
+# C-speed no-op; any other APP1 takes the slow step, which
+# scans the payload for a thumbnail SOF.
 _JPEG_SMALL_SEGMENT_RUN = re.compile(
-    rb"(?:\xff[\x00\x02-\xbf\xc4\xc8\xcc\xd9\xdb-\xfe](?:"
+    rb"(?:\xff[\x00\x02-\xbf\xc4\xc8\xcc\xd9\xdb-\xe0\xe2-\xfe](?:"
     + b"|".join(
         rb"\x00\x%02x" % length
         + (b".{%d}" % (length - 2) if length > 3
            else b"." * (length - 2))
+        for length in range(2, 34))
+    + rb")|\xff\xe1(?:"
+    + b"|".join(
+        rb"\x00\x%02x" % length
+        + (rb"(?:[^\xff]|\xff(?!\xd8)){%d}+" % (length - 2)
+           if length > 2 else b"")
         for length in range(2, 34))
     + rb"))++",
     re.DOTALL)
@@ -711,10 +769,14 @@ def _webp_anmf_run(canvas) -> re.Pattern:
 # (the documented second-IHDR limit). A fcTL/IEND chunk, a
 # larger chunk, or a chunk crossing the buffer end ends
 # the run for the per-chunk walk at the same verdicts.
+# Audit34 data-L2: compressed ancillary chunks (iCCP/zTXt/
+# iTXt) also end the run -- their decompressed size is
+# judged per chunk (see MAX_PNG_ANCILLARY_* above), and a
+# run-skipped chunk would escape the aggregate cap.
 _PNG_SMALL_CHUNK_RUN = re.compile(
     rb"(?:\x00\x00\x00(?:"
     + b"|".join(
-        rb"\x%02x(?!(?:fcTL|IEND))...." % size
+        rb"\x%02x(?!(?:fcTL|IEND|iCCP|zTXt|iTXt))...." % size
         + (b".{%d}" % (size + 4) if size + 4 > 1
            else b"." * (size + 4))
         for size in range(0, 64))
@@ -760,6 +822,80 @@ def _png_fctl_run(canvas) -> re.Pattern:
         _PNG_FCTL_RUN_CACHE.clear()
     _PNG_FCTL_RUN_CACHE[canvas] = run
     return run
+
+
+def _png_ancillary_stream(chunk: bytes, piece: bytes):
+    """Compressed stream inside one iCCP/zTXt/iTXt payload
+    held whole, or None when the header declares nothing
+    compressed to judge (malformed header, unknown
+    compression method, uncompressed iTXt text). Mirrors
+    the streaming header stages in the PNG walk."""
+    cut = piece.find(b"\x00")
+    if cut < 0 or cut + 2 > len(piece):
+        return None
+    if chunk == b"iTXt":
+        if piece[cut + 1] != 1 or piece[cut + 2] != 0:
+            return None
+        rest = piece[cut + 3:]
+        for _ in range(2):
+            cut = rest.find(b"\x00")
+            if cut < 0:
+                return None
+            rest = rest[cut + 1:]
+        return rest
+    if piece[cut + 1] != 0:
+        return None
+    return piece[cut + 2:]
+
+
+def _jpeg_embedded_too_large(payload: bytes, depth: int = 0) -> bool:
+    """Audit34 data-L1: geometry of a JPEG stream embedded
+    in an APP1 segment (the EXIF thumbnail). The main SOF
+    was judged, but a 10x10 main image carrying a
+    65535x65535 thumbnail SOF stored. Every SOI in the
+    payload is walked segment by segment to its SOF
+    (nested APP1s recurse, depth-capped); truncation or
+    non-segment bytes end that candidate, as in the main
+    walk's magic-only limit. Payload is one segment, so
+    at most 65533 bytes -- the scan is linear in it."""
+    start = 0
+    while True:
+        soi = payload.find(b"\xff\xd8", start)
+        if soi < 0:
+            return False
+        pos = soi + 2
+        while pos + 4 <= len(payload):
+            if payload[pos] != 0xFF:
+                break
+            marker = payload[pos + 1]
+            if marker == 0xFF:  # fill byte
+                pos += 1
+                continue
+            if marker in (0xD8, 0x01) \
+                    or 0xD0 <= marker <= 0xD7:
+                pos += 2
+                continue
+            if marker in (0xDA, 0xD9):  # scan data / EOI
+                break
+            length = (payload[pos + 2] << 8) | payload[pos + 3]
+            if length < 2:
+                break
+            if marker in _SOF_MARKERS:
+                if length >= 7 and pos + 9 <= len(payload) \
+                        and _geometry_too_large(
+                            (payload[pos + 7] << 8)
+                            | payload[pos + 8],
+                            (payload[pos + 5] << 8)
+                            | payload[pos + 6]):
+                    return True
+                break
+            if marker == 0xE1 and depth < 8 \
+                    and _jpeg_embedded_too_large(
+                        payload[pos + 4:pos + 2 + length],
+                        depth + 1):
+                return True
+            pos += 2 + length
+        start = soi + 2
 
 
 def _image_stream_too_large(extension: str, handle) -> bool:
@@ -827,6 +963,7 @@ def _image_stream_too_large(extension: str, handle) -> bool:
         if extension in (".jpg", ".jpeg"):
             if take(2) != b"\xff\xd8":
                 return False
+            app1_segments = 0
             while True:
                 run = _JPEG_SMALL_SEGMENT_RUN.match(buf, pos)
                 if run is not None:
@@ -843,11 +980,15 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                     if b[p] != 0xFF:
                         return False
                     marker = b[p + 1]
-                    if marker == 0xFF or (marker < 0xE0 and (
-                            marker == 0xDA
-                            or marker in _SOF_MARKERS
-                            or marker in (0xD8, 0x01)
-                            or 0xD0 <= marker <= 0xD7)):
+                    if marker == 0xFF or marker == 0xE1 or (
+                            marker < 0xE0 and (
+                                marker == 0xDA
+                                or marker in _SOF_MARKERS
+                                or marker in (0xD8, 0x01)
+                                or 0xD0 <= marker <= 0xD7)):
+                        # APP1 breaks too (Audit34 data-L1):
+                        # its payload is scanned for an EXIF
+                        # thumbnail SOF in the slow step.
                         break
                     length = (b[p + 2] << 8) | b[p + 3]
                     if length < 2:
@@ -890,9 +1031,26 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                         refill(5)
                         if len(buf) - pos < 5:
                             return False
-                    return _geometry_too_large(
-                        (buf[pos + 3] << 8) | buf[pos + 4],
-                        (buf[pos + 1] << 8) | buf[pos + 2])
+                    if _geometry_too_large(
+                            (buf[pos + 3] << 8) | buf[pos + 4],
+                            (buf[pos + 1] << 8) | buf[pos + 2]):
+                        return True
+                    # Audit34 data-L1: a fitting main SOF no
+                    # longer ends the walk -- an APP1 after
+                    # it can still carry an oversized EXIF
+                    # thumbnail. Fall through to the payload
+                    # skip and keep walking to SOS.
+                elif marker == 0xE1:
+                    # APP1 (EXIF/XMP): scan the payload for
+                    # an embedded thumbnail SOF. One segment
+                    # is at most 65533 payload bytes.
+                    app1_segments += 1
+                    if app1_segments > MAX_JPEG_APP1_SEGMENTS:
+                        return True
+                    if _jpeg_embedded_too_large(
+                            take(length - 2)):
+                        return True
+                    continue
                 payload = length - 2
                 if pos + payload <= len(buf):
                     pos += payload
@@ -1167,6 +1325,152 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                 return False
             canvas = None
             first = True
+            # Audit34 data-L2 aggregate decompressed
+            # ancillary bytes, counted exactly so the
+            # many-chunks boundary judges true.
+            ancillary_total = 0
+            ancillary_chunks = 0
+
+            def png_ancillary(chunk: bytes, length: int):
+                """Judge one iCCP/zTXt/iTXt payload (pos is
+                at the payload; consumes payload + CRC).
+                True = decompressed past a cap, False =
+                within caps, None = truncated (walk over,
+                as elsewhere). Decompression is streaming
+                with capped output: at most cap+1 bytes are
+                ever produced, however large the expansion.
+                A malformed header/compression method or a
+                corrupt zlib stream expands to nothing a
+                decoder can use, so it keeps the magic-only
+                limit -- but output produced before the
+                corruption is still counted."""
+                nonlocal ancillary_total, ancillary_chunks
+                ancillary_chunks += 1
+                if ancillary_chunks > MAX_PNG_ANCILLARY_CHUNKS:
+                    return True
+                if length <= 1024:
+                    # Fast path: the whole payload is one
+                    # take, and zlib.decompress materialises
+                    # at most ~1032x it (about 1 MiB at this
+                    # length bound) -- bounded, exact, and
+                    # far cheaper per chunk than a
+                    # decompressobj on dense tiny chunks. A
+                    # corrupt stream falls through to the
+                    # streaming judge below via a rewind of
+                    # the taken bytes is not possible, so
+                    # count its produced prefix exactly here.
+                    piece = take(length)
+                    if len(piece) < length:
+                        return None
+                    stream = _png_ancillary_stream(chunk, piece)
+                    if stream is None:
+                        return False if skip(4) else None
+                    try:
+                        produced = len(zlib.decompress(stream))
+                    except zlib.error:
+                        # Count the produced prefix exactly,
+                        # feeding small slices so the error
+                        # cannot hide output already made.
+                        decompressor = zlib.decompressobj()
+                        produced = 0
+                        try:
+                            for start in range(
+                                    0, len(stream), 64):
+                                produced += len(
+                                    decompressor.decompress(
+                                        stream[start:start + 64],
+                                        MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES
+                                        + 1 - produced))
+                                if produced > \
+                                        MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES:
+                                    break
+                        except zlib.error:
+                            pass
+                    ancillary_total += produced
+                    if produced > \
+                            MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES \
+                            or ancillary_total > \
+                            MAX_PNG_ANCILLARY_TOTAL_DECOMPRESSED_BYTES:
+                        return True
+                    return False if skip(4) else None
+                # Header stages: iCCP/zTXt are keyword NUL,
+                # method byte, zlib stream. iTXt is keyword
+                # NUL, compression flag, method, language
+                # NUL, translated keyword NUL, text (zlib
+                # only when the flag is 1; uncompressed
+                # text is file-size bounded, not judged).
+                nuls_left = 1
+                stage = "keyword"
+                decompressor = None
+                produced = 0
+                remaining = length
+                while remaining > 0:
+                    piece = take(min(remaining, _WALK_CHUNK))
+                    if not piece:
+                        return None
+                    remaining -= len(piece)
+                    while piece:
+                        if decompressor is not None:
+                            allowance = min(
+                                MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES
+                                - produced,
+                                MAX_PNG_ANCILLARY_TOTAL_DECOMPRESSED_BYTES
+                                - ancillary_total - produced)
+                            try:
+                                out = decompressor.decompress(
+                                    piece, allowance + 1)
+                            except zlib.error:
+                                ancillary_total += produced
+                                return False if skip(
+                                    remaining + 4) else None
+                            produced += len(out)
+                            if produced > \
+                                    MAX_PNG_ANCILLARY_DECOMPRESSED_BYTES \
+                                    or ancillary_total + produced > \
+                                    MAX_PNG_ANCILLARY_TOTAL_DECOMPRESSED_BYTES:
+                                return True
+                            piece = b""
+                        elif stage == "keyword" or (
+                                stage == "itxt_tail"
+                                and nuls_left > 0):
+                            cut = piece.find(b"\x00")
+                            if cut < 0:
+                                piece = b""
+                            else:
+                                piece = piece[cut + 1:]
+                                if stage == "keyword":
+                                    stage = ("itxt_flag"
+                                             if chunk == b"iTXt"
+                                             else "method")
+                                else:
+                                    nuls_left -= 1
+                                    if nuls_left == 0:
+                                        decompressor = \
+                                            zlib.decompressobj()
+                        elif stage == "itxt_flag":
+                            flag, piece = piece[0], piece[1:]
+                            if flag == 0:
+                                ancillary_total += produced
+                                return False if skip(
+                                    remaining + 4) else None
+                            if flag != 1:
+                                return False if skip(
+                                    remaining + 4) else None
+                            stage = "method"
+                        else:  # compression method byte
+                            method, piece = piece[0], piece[1:]
+                            if method != 0:
+                                return False if skip(
+                                    remaining + 4) else None
+                            if chunk == b"iTXt":
+                                stage = "itxt_tail"
+                                nuls_left = 2
+                            else:
+                                decompressor = \
+                                    zlib.decompressobj()
+                ancillary_total += produced
+                return False if skip(4) else None
+
             while True:
                 if not first and pos < len(buf):
                     if canvas is not None and buf[pos:pos + 8] \
@@ -1213,6 +1517,12 @@ def _image_stream_too_large(extension: str, handle) -> bool:
                         return False  # truncated frame, judged
                     if not skip(4):  # CRC
                         return False
+                elif chunk in (b"iCCP", b"zTXt", b"iTXt"):
+                    verdict = png_ancillary(chunk, length)
+                    if verdict is None:
+                        return False  # truncated
+                    if verdict:
+                        return True
                 elif not skip(length + 4):
                     return False
                 first = False
@@ -1364,6 +1674,32 @@ _DANGEROUS_INNER_EXTENSIONS = {
     # shell code a downstream direnv runs on cd).
     ".flatpakref", ".appxbundle", ".aab", ".tfstate",
     ".tfvars", ".ppk", ".p8", ".keytab", ".envrc",
+    # Audit34 data-L3: the next twins of the refused
+    # classes -- ODF templates/flat XML (.ott/.ots/.otp/
+    # .otg/.fodt; .odt/.ods/.odp refused above), iWork
+    # bundles (.pages/.numbers; .key refused), comic/nested
+    # archives (.cbz/.cbr), import-executes packages
+    # (.blend/.unitypackage), Android packages (.aar/
+    # .apks/.xapk; .apk refused), ebooks (.mobi/.azw3;
+    # .epub refused), VM images (.qcow/.box; .qcow2/.ova
+    # refused), .sqlite3 (.sqlite/.db refused), mail
+    # stores (.pst/.ost; .msg refused), and build/source
+    # execution files (.ts/.tsx/.jsx/.go/.rs/.java/.kt/
+    # .swift/.cs/.tf/.hcl/.nix/.bzl/.mk/.cmake/.gradle;
+    # .js/.py/.sh refused). Build/source archives are
+    # refused fail-closed like the script twins -- a
+    # shared zip is a document/photo archive here, not a
+    # source tarball (the basename twins are in
+    # _DANGEROUS_INNER_NAMES below). .ts also names an
+    # MPEG transport stream; it is refused like the
+    # disk-image trade above.
+    ".ott", ".ots", ".otp", ".otg", ".fodt", ".pages",
+    ".numbers", ".cbz", ".cbr", ".blend", ".unitypackage",
+    ".aar", ".apks", ".xapk", ".mobi", ".azw3", ".qcow",
+    ".box", ".sqlite3", ".pst", ".ost", ".ts", ".tsx",
+    ".jsx", ".go", ".rs", ".java", ".kt", ".swift", ".cs",
+    ".tf", ".hcl", ".nix", ".bzl", ".mk", ".cmake",
+    ".gradle",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1414,6 +1750,19 @@ _DANGEROUS_INNER_NAMES = {
     "application_default_credentials.json", "secring.gpg",
     "wireguard.conf", "key.der", "secret.der",
     "private-key.der", "private_key.der",
+    # Audit34 data-L3: build/CI files refused by basename
+    # like .htaccess -- each is instructions a downstream
+    # build/CI/container tool executes on import/open
+    # (make/docker/npm/cmake/CI/vagrant/bundler/rake/
+    # foreman/cargo/composer), and several are
+    # extensionless or text-shaped, so the extension set
+    # alone never judged them. Decided explicitly:
+    # refused, consistent with the .js/.py/.sh source
+    # twins; a source archive is not a supported upload.
+    "makefile", "dockerfile", "package.json",
+    "cmakelists.txt", "jenkinsfile", "vagrantfile",
+    "gemfile", "rakefile", "procfile", ".gitlab-ci.yml",
+    "cargo.toml", "composer.json",
 }
 # Renamed spellings of the SSH key basenames refuse by
 # prefix, like id_rsa since Audit23 (id_ed25519_old,
@@ -3115,6 +3464,73 @@ _PDF_USER_UNIT_RE = re.compile(
 _PDF_USER_UNIT_ESCAPED_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"UserUnit") + _PDF_NOT_ALNUM
     + _PDF_WS + rb"(" + _PDF_NUMBER + rb")")
+# Audit34 data-L1: embedded-image geometry. An image
+# XObject dict (/Subtype/Image /Width 100000 /Height
+# 100000, /SMask and JPXDecode/JBIG2Decode twins included)
+# and an inline image (BI /W 100000 /H 100000) stored,
+# while a direct/zip-inner image at those dimensions
+# refuses against MAX_IMAGE_DIMENSION/MAX_IMAGE_PIXELS.
+# /Width//Height and the inline abbreviations /W//H are
+# judged wherever they declare a number or an indirect
+# reference, literal or hex-escaped: a renderer allocates
+# from the declared geometry whatever dict carries it,
+# and no legitimate non-image /Width//Height//W//H
+# declares a five-figure value. Indirect values resolve
+# against number objects in the same scan window; an
+# unresolvable reference (object in another window or a
+# compressed object stream) refuses fail-closed, like
+# the oversized OpenAction dict trade -- generators write
+# image dimensions direct, so the legit cost is narrow.
+_PDF_IMAGE_DIM_RE = re.compile(
+    rb"/(Width|Height|W|H)(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(?:(\d+)" + _PDF_SEP_PLUS + rb"(\d+)" + _PDF_SEP_PLUS
+    + rb"R(?![A-Za-z0-9])|(" + _PDF_NUMBER + rb"))")
+_PDF_WS_PLUS = (rb"(?:[ \x00\t\n\r\f\v]|#(?:00|09|0[AaBbCcDd]|20)|"
+                + _PDF_COMMENT + rb")+")
+_PDF_IMAGE_DIM_ESCAPED_RE = re.compile(
+    _PDF_SLASH + rb"("
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"Width", b"Height", b"W", b"H"))
+    + rb")" + _PDF_NOT_ALNUM + _PDF_WS
+    + rb"(?:(\d+)" + _PDF_WS_PLUS + rb"(\d+)" + _PDF_WS_PLUS
+    + rb"R(?![A-Za-z0-9])|(" + _PDF_NUMBER + rb"))")
+# Dense-shape proof, like the safe-box count above: a
+# window whose dimension-name count equals its
+# safe-dimension count (every /Width//Height//W//H a
+# plain integer of at most four digits, so any pairing
+# is inside the pixel cap, and none an indirect
+# reference -- the lookahead excludes the ref tail) and
+# with no hex escape in a marker position needs no
+# per-dimension judgement. Any other shape takes the
+# full judge below.
+_PDF_IMAGE_DIM_NAME_RE = re.compile(
+    rb"/(?:Width|Height|W|H)(?![A-Za-z0-9])")
+_PDF_IMAGE_DIM_SAFE_RE = re.compile(
+    rb"/(?:Width|Height|W|H)(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"\d{1,4}(?![\d.])(?!" + _PDF_SEP_PLUS + rb"\d+"
+    + _PDF_SEP_PLUS + rb"R(?![A-Za-z0-9]))")
+# Escaped-spelling twin of the proof: the escaped patterns
+# also match the literal spelling, so equal escaped
+# name/safe counts prove every dimension in the window
+# safe whatever spelling each dict used.
+_PDF_IMAGE_DIM_ESCAPED_NAME_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"Width", b"Height", b"W", b"H"))
+    + rb")" + _PDF_NOT_ALNUM)
+_PDF_IMAGE_DIM_ESCAPED_SAFE_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"Width", b"Height", b"W", b"H"))
+    + rb")" + _PDF_NOT_ALNUM + _PDF_WS
+    + rb"\d{1,4}(?![\d.])(?!" + _PDF_WS_PLUS + rb"\d+"
+    + _PDF_WS_PLUS + rb"R(?![A-Za-z0-9]))")
+# Number objects an indirect dimension can resolve to.
+_PDF_NUMBER_OBJ_RE = re.compile(
+    rb"(?:^|[^\d])(\d+)" + _PDF_SEP_PLUS + rb"(\d+)"
+    + _PDF_SEP_PLUS + rb"obj(?![A-Za-z0-9])" + _PDF_SEP_STAR
+    + rb"(" + _PDF_NUMBER + rb")" + _PDF_SEP_STAR
+    + rb"endobj(?![A-Za-z0-9])")
 # Audit26 data-M3 (adjacent dense shape): a box whose four
 # coordinates are plain integers of at most three digits
 # is provably inside every cap at unit 1 (side <= 1998,
@@ -3147,8 +3563,8 @@ _PDF_SAFE_BOX_RE = re.compile(
 _PDF_ESCAPED_MARKER_PRESENT_RE = re.compile(
     rb"/[A-Za-z0-9]*(?:#[0-9A-Fa-f]{2}[A-Za-z0-9]*)+"
     rb"|#2[Ff][A-Za-z0-9#]*"
-    rb"|/(?:F|S|Subtype|OpenAction|UserUnit)(?![A-Za-z0-9])"
-    + _PDF_SEP_STAR + rb"#"
+    rb"|/(?:F|S|Subtype|OpenAction|UserUnit|Width|Height|W|H)"
+    rb"(?![A-Za-z0-9])" + _PDF_SEP_STAR + rb"#"
     # Box geometry also allows escaped whitespace inside the
     # array brackets, so any # before the closing ] counts.
     rb"|/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
@@ -3168,6 +3584,8 @@ def _pdf_number_value(raw: bytes) -> float:
     box small. Only the first 15 significant integer
     digits and 30 fraction digits are converted, so the
     cost is independent of the digit-run length."""
+    if raw.isdigit() and len(raw) <= 15:
+        return float(int(raw))
     text = raw.decode("ascii")
     sign = -1.0 if text.startswith("-") else 1.0
     text = text.lstrip("+-")
@@ -3181,14 +3599,105 @@ def _pdf_number_value(raw: bytes) -> float:
         (significant or "0") + "." + fraction[:30])
 
 
+def _pdf_image_geometry_too_large(window: bytes,
+                                  escaped: bool) -> bool:
+    """Absurd declared embedded-image geometry in one
+    scan window (Audit34 data-L1; see the regex comment).
+    Each /Width//W is paired with the nearest /Height//H
+    by position -- an image dict's own height sits closer
+    than any neighbouring dict's -- and the pair is judged
+    against the image caps; a single side past the
+    dimension cap refuses on its own. Linear in the
+    window: two regex passes plus a bisect per width."""
+    if escaped:
+        names = _PDF_IMAGE_DIM_ESCAPED_NAME_RE.subn(
+            b"", window)[1]
+        if names == _PDF_IMAGE_DIM_ESCAPED_SAFE_RE.subn(
+                b"", window)[1]:
+            return False
+    else:
+        names = _PDF_IMAGE_DIM_NAME_RE.subn(b"", window)[1]
+        safe = _PDF_IMAGE_DIM_SAFE_RE.subn(b"", window)[1]
+        if names == safe:
+            return False
+        if names == safe + 1 and window.rstrip(
+                b" \x00\t\n\r\f").endswith(
+                (b"/Width", b"/Height", b"/W", b"/H")):
+            # One dimension name cut by the window end,
+            # its value not yet in the window: the scan
+            # tail re-judges it whole in the next window,
+            # and at EOF it declares no value at all.
+            return False
+    widths: list = []
+    heights: list = []
+    refs: list = []  # (is_width, pos, obj, gen)
+    patterns = [_PDF_IMAGE_DIM_RE]
+    if escaped:
+        patterns.append(_PDF_IMAGE_DIM_ESCAPED_RE)
+    for pattern in patterns:
+        for match in pattern.finditer(window):
+            key = match.group(1)
+            if b"#" in key:  # decode the escaped spelling
+                key = re.sub(
+                    rb"#([0-9A-Fa-f]{2})",
+                    lambda m: bytes(
+                        [int(m.group(1), 16)]), key)
+            is_width = key in (b"Width", b"W")
+            if match.group(4) is not None:
+                value = _pdf_number_value(match.group(4))
+                if value > MAX_IMAGE_DIMENSION:
+                    return True
+                if value > 0:
+                    (widths if is_width else heights).append(
+                        (match.start(), value))
+            else:
+                refs.append((is_width, match.start(),
+                             match.group(2), match.group(3)))
+    if refs:
+        objects = {}
+        for obj, gen, raw in _PDF_NUMBER_OBJ_RE.findall(window):
+            objects[(obj, gen)] = _pdf_number_value(raw)
+        for is_width, pos, obj, gen in refs:
+            value = objects.get((obj, gen))
+            if value is None:
+                return True  # unresolvable: fail closed
+            if value > MAX_IMAGE_DIMENSION:
+                return True
+            if value > 0:
+                (widths if is_width else heights).append(
+                    (pos, value))
+    if not widths or not heights:
+        return False
+    if max(value for _pos, value in widths) * max(
+            value for _pos, value in heights) \
+            <= MAX_IMAGE_PIXELS:
+        return False
+    if escaped:
+        heights.sort()
+    height_positions = [pos for pos, _value in heights]
+    for pos, width in widths:
+        index = bisect_left(height_positions, pos)
+        nearest = min(
+            (abs(heights[i][0] - pos), i)
+            for i in (index - 1, index)
+            if 0 <= i < len(heights))[1]
+        if width * heights[nearest][1] > MAX_IMAGE_PIXELS:
+            return True
+    return False
+
+
 def _pdf_geometry_too_large(window: bytes) -> bool:
     """Absurd declared page geometry in one scan window
-    (Audit19 data-L4, digit shapes Audit33 data-L3)."""
+    (Audit19 data-L4, digit shapes Audit33 data-L3), and
+    embedded-image geometry (Audit34 data-L1)."""
+    has_image_keys = b"Width" in window \
+        or b"Height" in window or b"/W" in window \
+        or b"/H" in window or b"#" in window
     if b"Box" not in window and b"UserUnit" not in window \
-            and b"#" not in window:
+            and not has_image_keys:
         return False
     if b"#" not in window and b"UserUnit" not in window \
-            and b"Box" in window:
+            and b"Box" in window and not has_image_keys:
         # Audit26 data-M3 safe-box count proof (above).
         names = _PDF_BOX_NAME_RE.subn(b"", window)[1]
         if names and names == _PDF_SAFE_BOX_RE.subn(
@@ -3221,6 +3730,9 @@ def _pdf_geometry_too_large(window: bytes) -> bool:
                 or width * height * unit * unit \
                 > MAX_PDF_PAGE_AREA:
             return True
+    if has_image_keys and _pdf_image_geometry_too_large(
+            window, bool(escaped)):
+        return True
     return False
 # Audit10 data-M3: XML character/named references in .rels
 # attribute values (TargetMode="Exter&#110;al" is valid XML and
@@ -13488,6 +14000,27 @@ class UploadJail:
                 raise UnsafeArchiveError(
                     "document contains active content in a "
                     f"binary part: {entry.filename!r}")
+            # Audit34 data-L1: embedded-image geometry.
+            # A docx/xlsx media part declaring 100000x100000
+            # (PNG/GIF) or a 65535x65535 JPEG SOF stored,
+            # while the same bytes direct or zip-inner
+            # refuse. Judge every part whose bytes sniff
+            # as a raster image -- by magic, not by part
+            # name/extension -- with the same stream walk
+            # (frame geometry, EXIF thumbnail, PNG
+            # compressed-ancillary caps included). The raw
+            # part is already read and budget-charged.
+            media_ext = _sniffed_image_extension(raws[index])
+            if media_ext is not None and (
+                    _image_stream_too_large(
+                        media_ext, io.BytesIO(raws[index]))
+                    or _image_dimensions_too_large(
+                        media_ext,
+                        raws[index][:_IMAGE_HEAD_BYTES])):
+                raise UnsafeArchiveError(
+                    "document contains an embedded image "
+                    "whose dimensions are too large: "
+                    f"{entry.filename!r}")
             basename = folded.rsplit("/", 1)[-1]
             xml_signal = (
                 _OOXML_XML_PART_RE.search(folded)

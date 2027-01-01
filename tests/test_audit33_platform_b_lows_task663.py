@@ -157,18 +157,20 @@ class L3PilotCombinedNextTest(unittest.TestCase):
                 for i in range(1, 16)]
         self.assertEqual(self._v(days, _events(15)),
                          "safal")
-        # Used-ratio boundary, events on last used day
-        # and 2 din after it (near-use bound).
-        days = [_day(i, used=i <= 10)
+        # Audit34 L3 supersedes the used-ratio /
+        # near-use pins here: used-early clustering
+        # (10/14, events day 10 or +2 day 12) and
+        # feedback grace after use ended day 24/30
+        # now read beech-ka. Genuine forms: events
+        # +1 din beside use running to near the
+        # recorded end, feedback grace likewise.
+        days = [_day(i, used=i <= 13)
                 for i in range(1, 15)]
-        self.assertEqual(self._v(days, _events(10)),
+        self.assertEqual(self._v(days, _events(14)),
                          "safal")
-        self.assertEqual(self._v(days, _events(12)),
-                         "safal")
-        # Feedback grace while use ran into final week.
-        days = [_day(i, used=i <= 24, help_needed=i <= 6)
+        days = [_day(i, used=i <= 28, help_needed=i <= 6)
                 for i in range(1, 31)]
-        events = _events(24, ("restore-demo",
+        events = _events(28, ("restore-demo",
                               "export-demo")) \
             + _events(37, ("feedback",))
         self.assertEqual(
@@ -410,14 +412,24 @@ class L4ReportCombinedNextTest(unittest.TestCase):
             lambda r: r["backup"].update(
                 last_backup_size_bytes=10 * 1024 ** 3),
             # Huge consistent row totals, no churn.
-            lambda r: r.update(
-                tables=[{"name": f"t{i}",
-                         "total_rows": 5 * 10 ** 9,
-                         "new_rows": 0, "updated_rows": 0}
-                        for i in range(200)],
-                totals={"tables": 200, "rows": 10 ** 12,
-                        "new_rows": 0, "updated_rows": 0},
-                tables_skipped=0),
+            # Audit34 L4: backup size must also be
+            # plausible beside the rows (the old
+            # 500-byte default beside 1e12 rows now
+            # refuses; 10 GiB stays valid).
+            lambda r: (
+                r.update(
+                    tables=[{"name": f"t{i}",
+                             "total_rows": 5 * 10 ** 9,
+                             "new_rows": 0,
+                             "updated_rows": 0}
+                            for i in range(200)],
+                    totals={"tables": 200,
+                            "rows": 10 ** 12,
+                            "new_rows": 0,
+                            "updated_rows": 0},
+                    tables_skipped=0),
+                r["backup"].update(
+                    last_backup_size_bytes=10 * 1024 ** 3)),
             # Exact new boundaries stay valid.
             lambda r: r["users"].update(
                 total=10100, active=1000, admins=55,
@@ -429,14 +441,19 @@ class L4ReportCombinedNextTest(unittest.TestCase):
                     new_in_period=50_050),
                 r["backup"].update(
                     last_backup_size_bytes=1_000_000)),
-            lambda r: r.update(
-                tables=[{"name": "items",
-                         "total_rows": 10 ** 9,
-                         "new_rows": 500_000,
-                         "updated_rows": 500_000}],
-                totals={"tables": 1, "rows": 10 ** 9,
-                        "new_rows": 500_000,
-                        "updated_rows": 500_000}),
+            # Audit34 L4: 1e9 rows needs a plausible
+            # backup size beside it.
+            lambda r: (
+                r.update(
+                    tables=[{"name": "items",
+                             "total_rows": 10 ** 9,
+                             "new_rows": 500_000,
+                             "updated_rows": 500_000}],
+                    totals={"tables": 1, "rows": 10 ** 9,
+                            "new_rows": 500_000,
+                            "updated_rows": 500_000}),
+                r["backup"].update(
+                    last_backup_size_bytes=10 * 1024 ** 3)),
             lambda r: r.update(jobs={
                 "queued": 0, "running": 0,
                 "done": 50_000, "dead": 0}),

@@ -385,14 +385,15 @@ class L3PilotEventFloorTest(unittest.TestCase):
              "ok": True}]
         self.assertNotEqual(
             self._v(days, events)["verdict"], "safal")
-        # Early fail + late ok passes.
+        # Audit34 L3 supersedes: early fail + late ok
+        # is beech-ka (failed demo counts).
         events = [{"date": "2026-01-01", "kind": kind,
                    "ok": False}
                   for kind in ("restore-demo", "export-demo",
                                "feedback")]
         events += _events("2026-01-14")
         self.assertEqual(
-            self._v(days, events)["verdict"], "safal")
+            self._v(days, events)["verdict"], "beech-ka")
 
     def test_627_controls_hold(self):
         # Help over a third of used days fails; grace

@@ -396,7 +396,8 @@ class L3PilotCombinedTest(unittest.TestCase):
             self.assertEqual(
                 self._v(days, _events("2026-01-14"))["verdict"],
                 want, help_days)
-        # Help only on unused days stays safal by design.
+        # Audit34 L3 supersedes: help only on unused
+        # days counts toward the ratio (beech-ka).
         days = [_day(f"2026-01-{i:02d}", used=i <= 10,
                      help_needed=i > 10)
                 for i in range(1, 15)]
@@ -404,7 +405,7 @@ class L3PilotCombinedTest(unittest.TestCase):
         # events on the last used day (Jan 10), intent kept.
         self.assertEqual(
             self._v(days, _events("2026-01-10"))["verdict"],
-            "safal")
+            "beech-ka")
         self.assertEqual(
             self._v(base, _events("2026-01-14"))["verdict"],
             "safal")
@@ -436,13 +437,14 @@ class L3PilotCombinedTest(unittest.TestCase):
     def test_held_controls(self):
         for used, want in ((9, "beech-ka"), (10, "safal"),
                            (11, "safal")):
-            days = [_day(f"2026-01-{i:02d}", used=i <= used)
+            # Audit34 L3: used days at the end (unused
+            # tail no longer safal), boundary intent kept.
+            days = [_day(f"2026-01-{i:02d}",
+                         used=i > 14 - used)
                     for i in range(1, 15)]
-            # Merge v112: events on last used day (Audit33
-            # L3 demo-near-used-day), boundary intent kept.
             self.assertEqual(
                 self._v(days,
-                        _events(f"2026-01-{used:02d}"))["verdict"],
+                        _events("2026-01-14"))["verdict"],
                 want, used)
         base = [_day(f"2026-01-{i:02d}") for i in range(1, 15)]
         hard = _events("2026-01-14") + [
@@ -554,6 +556,9 @@ class L4ReportBoundaryTest(unittest.TestCase):
                 "new_rows": 2, "updated_rows": 1}]
             ok["totals"] = {"tables": 1, "rows": 10 ** 12,
                             "new_rows": 2, "updated_rows": 1}
+            # Audit34 L4: plausible backup size.
+            ok["backup"]["last_backup_size_bytes"] = \
+                10 * 1024 ** 3
             self.assertIsNotNone(validate_report(ok))
             # Single job status at ceiling, age 8d daily,
             # scheduled 100, size 10 GiB stay valid.

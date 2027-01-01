@@ -1838,6 +1838,20 @@ def _candidate35_may_match(lowered) -> bool:
     candidates.extend(dict.fromkeys(
         f"{a}_{b}" for a, b in zip(tokens, tokens[1:])))
     anchors, anchor_re = _name35_anchors()
+    # Audit34 L5: quoted-JSON dense repeats paid the
+    # 51.8k-char pattern-35 regex whole although the
+    # value beside every known name is short. On
+    # dense-repeat text pattern 35 runs only when an
+    # anchored pattern match at a known-name
+    # occurrence exists (shape gate; structural
+    # markers above and "<" bypass to the old path).
+    _anchored34 = (
+        len(lowered) >= 1024 and len(tokens) >= 64
+        and len(set(tokens)) <= 64
+        and len(set(tokens)) * 8 <= len(tokens)
+        and "<" not in lowered
+        and "://" not in lowered)
+    _hit_candidates34 = []
     for candidate in candidates:
         verdict = _CANDIDATE35_CACHE.get(candidate)
         if verdict is None:
@@ -1891,6 +1905,47 @@ def _candidate35_may_match(lowered) -> bool:
                     _CANDIDATE35_CACHE.clear()
                 _CANDIDATE35_CACHE[candidate] = verdict
         if verdict:
+            if _anchored34:
+                _hit_candidates34.append(candidate)
+                continue
+            return True
+    if _hit_candidates34:
+        return _audit34_anchored35_may_match(
+            lowered, _hit_candidates34)
+    return False
+
+
+def _audit34_anchored35_may_match(
+        lowered, hit_candidates) -> bool:
+    """Audit34 L5 anchored gate (see caller)."""
+    hit_set = set(hit_candidates)
+    positions = [(m.group(0), m.start())
+                 for m in _CANDIDATE35_TOKEN_RE.finditer(
+                     lowered)]
+    starts = []
+    for i, (token, pos) in enumerate(positions):
+        if token in hit_set:
+            starts.append(pos)
+            offset = 0
+            for segment in token.split("_"):
+                for part in segment.split("-"):
+                    if offset:
+                        starts.append(pos + offset)
+                    offset += len(part) + 1
+                offset -= 1
+                offset += 1
+        if i + 1 < len(positions) and \
+                token + "_" + positions[i + 1][0] \
+                in hit_set:
+            starts.append(pos)
+    seen_contexts = set()
+    pattern = _PATTERNS[35][1]
+    for pos in starts:
+        context = lowered[pos:pos + 512]
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
+        if pattern.match(lowered, pos):
             return True
     return False
 
@@ -2332,6 +2387,78 @@ _B32_CHUNK_RE = re.compile(r"[A-Za-z2-7]+")
 _B32HEX_CHUNK_RE = re.compile(r"[0-9A-Va-v]+")
 _HEX_CHUNK_RE = re.compile(r"[0-9a-fA-F]+")
 _B64URL_TRANSLATE = str.maketrans("-_", "+/")
+# Audit34 platform L5: encoded-run prefilter. Dense
+# name=value/camel/quoted-JSON text tokenised every
+# chunk for every encoding spec although no run can
+# yield: assignment/quote gaps break runs after at
+# most two chunks. A yielding run (total >= the
+# spec minimum, uniform or newline-irregular) always
+# contains one of these shapes in its alphabet: a
+# 24+ chunk, a 12+ chunk beside a recognised gap, a
+# 12+ chunk after a newline gap, three 4+ chunks
+# across recognised gaps, 8+8+2 across gaps, or
+# four 2-3 chunks across gaps. Exact necessary
+# condition per spec; prose/code with grouped words
+# still passes and tokenises as before. Applied
+# only when the remaining budget cannot overflow on
+# a sub-minimum run (remaining >= min_total).
+_ENCODED_SEP34_RE = re.compile(
+    r"(?:[ ]{1,4}|\t|[ ]?[-.,|:;_][ ]?"
+    r"|[ \t]{0,16}\r?\n[ \t]{0,16}"
+    r"|=\r?\n[ \t]{0,16})\Z")
+_ENCODED_NL34_RE = re.compile(
+    r"(?:[ \t]{0,16}\r?\n[ \t]{0,16}"
+    r"|=\r?\n[ \t]{0,16})\Z")
+
+
+def _encoded_prefilter34_may_yield(text):
+    """Necessary condition above, one pass over the
+    union-alphabet runs (a spec chunk lies inside a
+    union run and a recognised spec gap is exactly
+    the union gap, so union run lengths dominate).
+    A per-spec regex search for the shapes cost
+    more than the tokenisation it saved on dense
+    text; this pass is linear and shared by specs."""
+    prev = []  # (length, gap_before_is_sep, is_nl)
+    prev_end = None
+    for match in _B64_CHUNK_RE.finditer(text):
+        length = match.end() - match.start()
+        if length >= 24:
+            return True
+        if prev_end is None:
+            gap_sep = gap_nl = False
+        else:
+            gap = text[prev_end:match.start()]
+            gap_sep = len(gap) <= 34 and \
+                _ENCODED_SEP34_RE.match(gap) is not None
+            gap_nl = gap_sep and "\n" in gap and \
+                _ENCODED_NL34_RE.match(gap) is not None
+        if prev and gap_sep:
+            if prev[-1][0] >= 12 and length >= 2:
+                return True
+            if gap_nl and prev[-1][0] >= 2 \
+                    and length >= 12:
+                return True
+            if len(prev) >= 2 and prev[-1][1] \
+                    and prev[-2][0] >= 8 \
+                    and prev[-1][0] >= 8 and length >= 2:
+                return True
+            if len(prev) >= 2 and prev[-1][1] \
+                    and prev[-2][0] >= 4 \
+                    and prev[-1][0] >= 4 and length >= 4:
+                return True
+            if len(prev) >= 3 and prev[-1][1] \
+                    and prev[-2][1] \
+                    and all(2 <= item[0] for item in prev[-3:]) \
+                    and length >= 2:
+                return True
+        prev.append((length, gap_sep))
+        if len(prev) > 3:
+            del prev[0]
+        prev_end = match.end()
+    return False
+
+
 _PRINTABLE_SEGMENT_RE = re.compile(rb"[\x20-\x7e]{18,}")
 _NEWLINE_GAP_RE = re.compile(r"(?:[ \t]{0,16}\r?\n[ \t]{0,16})\Z")
 _QP_GAP_RE = re.compile(r"=\r?\n[ \t]{0,16}\Z")
@@ -2566,6 +2693,7 @@ def _encoded_plain_segments(text: str, budget_chars=None,
         "hex": not _has_digit
         or not (_has_lower or _has_upper),
     }
+    _prefilter34_cache = {}
     for kind, chunk_re, min_total, irregular_min, offsets in specs:
         # Task 427 perf: a squashed run cannot exceed the text, so
         # short texts cannot reach this spec's minimum. The
@@ -2589,6 +2717,15 @@ def _encoded_plain_segments(text: str, budget_chars=None,
                 if overflow is not None:
                     overflow.append(True)
                 return
+            # Audit34 L5 prefilter (see above).
+            if remaining is None \
+                    or remaining >= min_total:
+                if variant not in _prefilter34_cache:
+                    _prefilter34_cache[variant] = \
+                        _encoded_prefilter34_may_yield(
+                            variant)
+                if not _prefilter34_cache[variant]:
+                    continue
             for squashed in _encoded_runs(
                     variant, chunk_re, min_total, irregular_min,
                     max_run_chars=remaining,
@@ -4883,6 +5020,118 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
 _AUDIT28_VALUE_PRESENT_RE = re.compile(_AUDIT28_VALUE)
 
 
+
+# Audit34 platform L5: dense candidate-run gate.
+# Name-dense/camel/quoted-JSON repeats (mri_scan=abc
+# blood_pressure=def ..., heartRate=abc ..., quoted
+# JSON) paid the candidate regex at every word even
+# though no candidate match can yield: the values
+# beside known names are short and the only matches
+# are near-miss names swallowing the next assignment
+# as a value. On dense-repeat text (long, many
+# tokens, few distinct) the candidate arm runs only
+# when an anchored candidate match at a known-name
+# token/phrase occurrence (or a segment start inside
+# one) itself satisfies the yield condition (name
+# hit, or nested name=value hit). Shape-gated, not
+# name-table-gated: the hit test is the existing
+# _audit28_name_hit, so names added by parallel work
+# are covered automatically. Varied text, non-ASCII
+# text, long tokens and digit-led hit names bypass
+# (candidate runs exactly as before); CLI/i18n/
+# structured/provider arms are never gated here.
+_AUDIT34_TOKEN_RE = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9@$._-]*")
+_AUDIT28_VALUE_FULL_RE = re.compile(_AUDIT28_VALUE)
+
+
+def _audit34_segment_starts(token, start):
+    starts = [start]
+    for i in range(1, len(token)):
+        prev, ch = token[i - 1], token[i]
+        if ch.isalpha() and (
+                not prev.isalnum()
+                or (prev.islower() and ch.isupper())
+                or (prev.isupper() and ch.isupper()
+                    and i + 1 < len(token)
+                    and token[i + 1].islower())):
+            starts.append(start + i)
+    return starts
+
+
+def _audit34_candidate_may_yield(text) -> bool:
+    if len(text) < 1024 or not text.isascii():
+        return True
+    tokens = [(m.group(0), m.start())
+              for m in _AUDIT34_TOKEN_RE.finditer(text)]
+    if len(tokens) < 64:
+        return True
+    distinct = list(dict.fromkeys(t for t, _ in tokens))
+    if len(distinct) > 64 \
+            or len(distinct) * 8 > len(tokens):
+        return True
+    if any(len(t) > 64 for t in distinct):
+        return True
+    words = [t for t, _ in tokens]
+    hit_tokens = {t for t in distinct
+                  if _audit28_name_hit(t)}
+    # Distinct n-grams by token-id tuple (joining
+    # every occurrence paid more than the gate saved
+    # on dense repeats).
+    ids = {t: i for i, t in enumerate(distinct)}
+    word_ids = [ids[t] for t in words]
+    hit_ngram_ids = set()
+    for width in (2, 3, 4):
+        for gram_ids in set(zip(*(
+                word_ids[i:] for i in range(width)))):
+            gram = " ".join(distinct[i] for i in gram_ids)
+            if _audit28_name_hit(gram):
+                hit_ngram_ids.add(gram_ids)
+    if any(t[0].isdigit() for t in hit_tokens) or any(
+            distinct[g[0]][0].isdigit()
+            for g in hit_ngram_ids):
+        return True
+    seg_offsets = {
+        t: [pos - 0 for pos in
+            _audit34_segment_starts(t, 0)]
+        for t in hit_tokens}
+    starts = []
+    for token, pos in tokens:
+        if token in hit_tokens:
+            starts.extend(pos + off
+                          for off in seg_offsets[token])
+    for width in (2, 3, 4):
+        if not any(len(g) == width
+                   for g in hit_ngram_ids):
+            continue
+        for i in range(len(words) - width + 1):
+            if tuple(word_ids[i:i + width]) \
+                    in hit_ngram_ids:
+                starts.append(tokens[i][1])
+    if not starts:
+        return False
+    seen_contexts = set()
+    for pos in starts:
+        context = text[pos:pos + 512]
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
+        match = _AUDIT28_CANDIDATE_RE.match(text, pos)
+        if match is None:
+            continue
+        name = match.groupdict().get("name")
+        if name is not None and _audit28_name_hit(name):
+            return True
+        nested = match.group("value")
+        eq = nested.find("=")
+        if eq > 0:
+            tail = nested[eq + 1:].rstrip("\"'")
+            if _audit28_name_hit(nested[:eq]) and \
+                    _AUDIT28_VALUE_FULL_RE.fullmatch(tail):
+                return True
+    return False
+
+
 def _audit28_matches(text):
     """Yield (value_start, value_end) for Audit28 shapes.
 
@@ -4902,7 +5151,8 @@ def _audit28_matches(text):
         # The FQoG provider arm is the one Audit28 shape
         # whose token may carry no digit.
         return
-    patterns = [_AUDIT28_CANDIDATE_RE]
+    patterns = [_AUDIT28_CANDIDATE_RE] \
+        if _audit34_candidate_may_yield(text) else []
     if "--" in text:
         patterns.append(_AUDIT28_CLI_RE)
     if any(name in lowered for name in _AUDIT28_I18N_LATIN) or (
@@ -5222,7 +5472,11 @@ def scan_text(text: str, source: str = "<text>", *,
         # per-line pass splits on \r/\v/\f/U+2028, and
         # normalisation mangles i18n names, so judge the
         # raw text beside the normalised copy).
-        _ml_value = _audit28_hit(text) or _audit28_hit(_ml_text)
+        # Audit34 L5: identical normalised text is
+        # the same pure audit28 pass; judge it once.
+        _ml_value = _audit28_hit(text) or (
+            None if _ml_text == text
+            else _audit28_hit(_ml_text))
         if _ml_value is not None and any(
                 _ml_value in matched
                 for matched in _matched_texts):

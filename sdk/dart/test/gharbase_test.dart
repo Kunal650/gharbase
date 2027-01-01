@@ -225,6 +225,11 @@ Future<void> main() async {
     'https://x.plex.direct', 'https://127.0.0.1.plex.direct', 'https://metadata.oracle.com',
     'https://metadata.aws', 'https://\u{620}\u00fc.example.com',
     'https://\u{16d70}\u00fc.example.com',
+    // Audit34 L2: service/DDNS/tunnel/metadata/localho.st tails.
+    'https://x.wemo', 'https://x.fortinet', 'https://x.podman',
+    'https://x.devtunnels.ms', 'https://x.dyndns-free.com', 'https://metadata.contabo.com',
+    'https://metadata.gcp.cloud', 'https://instance-data.cloud', 'https://127.0.0.1.localho.st',
+    'https://x.localho.st',
     'https://example.com..',
     r'https://example.com\evil.example',
   ]) {

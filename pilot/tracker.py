@@ -362,8 +362,16 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # week; and help on used days after the event must
     # not outnumber unaided used days after it (the demo
     # is not "bina madad" if madad followed it).
+    # Audit34 platform L3: the Audit33 near-use bound
+    # (within 2 din) let demos/feedback dated 2 din
+    # after use ended read safal (14d/10used events
+    # day 12, 30d/20used day 22, 21d/15used day 17).
+    # A positive demo counts only on a used day or
+    # the din beside one (within 1 din); feedback
+    # keeps its grace-week arm below. Demo/feedback
+    # +1 din beside use stays safal by design.
     def _near_used(latest_date):
-        return any(abs((latest_date - d).days) <= 2
+        return any(abs((latest_date - d).days) <= 1
                    for d in used_dates_sorted)
 
     def _latest_ok(kind):
@@ -388,9 +396,12 @@ def verdict(data: dict, today: date | None = None) -> dict:
                 return False
         elif not _near_used(latest_date):
             return False
+        # Audit34 platform L3: help recorded on an
+        # unused day after the event is still madad
+        # after the demo; count it like used-day help.
         help_after = sum(
-            1 for d in days if d["used"] is True
-            and d["help_needed"] is True
+            1 for d in days
+            if d["help_needed"] is True
             and date.fromisoformat(d["date"]) > latest_date)
         unaided_after = sum(
             1 for d in unaided_dates if d > latest_date)
@@ -408,9 +419,43 @@ def verdict(data: dict, today: date | None = None) -> dict:
         return all(e["ok"] is True for e in same
                    if e["date"] == latest)
 
+    # Audit34 platform L3: a failed demo/feedback
+    # counts even when a later ok of the same kind
+    # exists (failed restore day 13, ok day 14 read
+    # safal). Decision: any failed positive-kind
+    # event on/after first use makes that kind not
+    # shown -- a retry after failure reads beech-ka,
+    # never safal, however clean the later ok is.
+    # Feedback must also be dated on/after both
+    # demos (feedback day 21 before demos day 22,
+    # and day 11 before day 12, read safal): feedback
+    # about a demo cannot predate the demo.
+    def _kind_ok(kind):
+        if any(e["kind"] == kind and e["ok"] is False
+               for e in done_events):
+            return False
+        return _latest_ok(kind)
+
+    def _latest_event_date(kind):
+        same = [e["date"] for e in done_events
+                if e["kind"] == kind]
+        return max(same) if same else None
+
+    _demo_dates = [_latest_event_date("restore-demo"),
+                   _latest_event_date("export-demo")]
+    _feedback_date = _latest_event_date("feedback")
+    _feedback_after_demos = (
+        _feedback_date is not None
+        and all(d is not None for d in _demo_dates)
+        and _feedback_date >= max(_demo_dates))
+
     used_day_rows = [d for d in days if d["used"] is True]
-    help_used = sum(1 for d in used_day_rows
-                    if d["help_needed"] is True)
+    # Audit34 platform L3: help on unused days counts
+    # toward the help ratio (14d/10used with help
+    # only on the 4 unused days read safal). Madad
+    # is madad whether or not the dukaan opened.
+    help_total = sum(1 for d in days
+                     if d["help_needed"] is True)
     # Audit32 platform L3: verdict freshness -- a safal
     # claim read 1/5 years after the pilot is stale
     # assembly, not a pilot result. The verdict must
@@ -425,7 +470,19 @@ def verdict(data: dict, today: date | None = None) -> dict:
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window and fresh,
-        "niyammit_istemal": bool(days) and used_days >= (distinct_days * 2 + 2) // 3,
+        # Audit34 platform L3: used-early clustering
+        # (10 used of 14, demos on the last used day,
+        # final din unused; 20 of 30 likewise) read
+        # safal. Regular use must run to near the
+        # end of the recorded window: the last used
+        # day is within 2 din of the last recorded
+        # day. A longer unused tail is beech-ka.
+        "niyammit_istemal": bool(days)
+            and used_days >= (distinct_days * 2 + 2) // 3
+            and bool(used_dates_sorted)
+            and last_day is not None
+            and used_dates_sorted[-1]
+                >= last_day - timedelta(days=2),
         "parallel_register": bool(days) and all(
             d["parallel_register"] is True for d in days),
         # Audit30 platform L3: help on more than a third
@@ -434,10 +491,11 @@ def verdict(data: dict, today: date | None = None) -> dict:
         # the grace-week events above).
         "bina_madad_basic_kaam": bool(used_day_rows)
             and used_day_rows[-1]["help_needed"] is False
-            and help_used * 3 <= len(used_day_rows),
-        "restore_dikhaya": _latest_ok("restore-demo"),
-        "export_dikhaya": _latest_ok("export-demo"),
-        "feedback_mila": _latest_ok("feedback"),
+            and help_total * 3 <= len(used_day_rows),
+        "restore_dikhaya": _kind_ok("restore-demo"),
+        "export_dikhaya": _kind_ok("export-demo"),
+        "feedback_mila": _kind_ok("feedback")
+            and _feedback_after_demos,
         "zero_unrecovered_loss": not any(
             e["kind"] == "data-loss-unrecovered" for e in events),
         "zero_privacy_ghatna": not any(

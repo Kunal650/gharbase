@@ -61,13 +61,16 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         "config.json.swp", ".config.json.swp", "sub/notes.swp",
         # Editor-backup spellings classify by core name.
         "kubeconfig.bak", "secret.json~", "sub/credentials.orig",
+        "other/credentials.db",  # Audit34 L1 Task 675
     ]
     # Audit30 L1 supersedes: .aws/config is secret now.
+    # Audit34 L1 (Task 675) supersedes: bare credentials.db
+    # anywhere is secret now, not only under gcloud.
     LEGIT_FILES = [
         "id_rsa.pub", "notes.txt", "keep/notes.txt.bak",
         "myconfig.json", "config.example.json",
         "other/config",  # Audit33 L1: credentials.txt now secret
-        "other/credentials.db", "other/accessTokens.json",
+        "other/accessTokens.json",
         "storage/files/a.txt",
     ]
 

@@ -354,10 +354,12 @@ class L4PilotCombinedTest(unittest.TestCase):
     def test_latest_demo_decides(self):
         fail_first = [{"date": "2026-01-13",
                        "kind": "restore-demo", "ok": False}]
+        # Audit34 L3 supersedes: a failed demo counts
+        # even when a later ok exists (beech-ka).
         self.assertEqual(
             self._v(self.BASE,
                     fail_first + _events("2026-01-14")),
-            "safal")
+            "beech-ka")
         fail_last = [{"date": "2026-01-15",
                       "kind": "restore-demo", "ok": False}]
         self.assertNotEqual(
@@ -368,13 +370,14 @@ class L4PilotCombinedTest(unittest.TestCase):
     def test_held_controls(self):
         for used, want in ((9, "beech-ka"), (10, "safal"),
                            (11, "safal")):
-            days = [_day(f"2026-01-{i:02d}", used=i <= used)
+            # Audit34 L3: used days at the end (a long
+            # unused tail is no longer safal); the
+            # used-ratio boundary intent is unchanged.
+            days = [_day(f"2026-01-{i:02d}",
+                         used=i > 14 - used)
                     for i in range(1, 15)]
-            # Merge v112: Audit33 L3 demos must sit near a
-            # used day, so events land on the last used day
-            # (the used-ratio boundary intent is unchanged).
             self.assertEqual(
-                self._v(days, _events(f"2026-01-{used:02d}")),
+                self._v(days, _events("2026-01-14")),
                 want, used)
         days = [_day(f"2026-01-{i:02d}", used=i <= 10,
                      par=i <= 10) for i in range(1, 15)]
@@ -453,6 +456,10 @@ class L5ReportCrossFieldTest(unittest.TestCase):
                 updated_rows=0)
             huge["totals"].update(
                 rows=10 ** 12, new_rows=0, updated_rows=0)
+            # Audit34 L4: backup size must be plausible
+            # beside the row count.
+            huge["backup"]["last_backup_size_bytes"] = \
+                10 * 1024 ** 3
             self.assertIsNotNone(validate_report(huge))
             admin = copy.deepcopy(base)
             admin["users"] = {"total": 1, "active": 1,

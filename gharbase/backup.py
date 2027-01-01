@@ -100,6 +100,156 @@ _CHUNK = 1024 * 1024
 # Zip-bomb guardrails (generous for a dukaan/school laptop, finite on purpose).
 DEFAULT_MAX_ENTRIES = 100_000
 DEFAULT_MAX_TOTAL_BYTES = 10 * 1024**3
+# Audit34 platform L1: next secret files. One shared shape
+# table drives both the create-side excludes (generated
+# mirror below, appended to DEFAULT_SECRET_EXCLUDES) and
+# is_secret_restore_path, so the two cannot drift apart
+# (the Cookies.binarycookies parity gap was exactly that
+# drift). Shapes: next app data.json parents (any root:
+# .config/, Library/Application Support/, AppData/
+# Roaming/, .local/share/), health/legal/finance doc
+# stems (-report.pdf + .json/.csv/.xlsx/.docx), bare
+# secret stems in next extensions, archive/disk-image
+# bases x extensions, Firefox session/identity files,
+# Safari History / Messages chat.db, adbkey.pub.
+# Deliberate remainders ship: notes.txt and generic data
+# exports (users/customers/payroll/... .csv/.xlsx,
+# Audit31-33 decision -- ordinary intended backup
+# content; the same bases as archives/disk images are
+# secret). token.json / other/account.json stay legal
+# (Audit25/28 neighbours; .txt/.json bare forms are the
+# enumerated Audit33 set, not this shape).
+_AUDIT34_APP_DATA_PARENTS = frozenset({
+    "hue", "shelly", "sonoff", "tuya", "ring", "nest",
+    "arlo", "wyze", "eufy", "reolink", "mikrotik", "fortinet",
+    "cisco", "juniper", "slack", "discord", "telegram", "whatsapp",
+    "signal", "element", "plex", "jellyfin", "emby", "kodi",
+    "sonos", "bose", "whirlpool", "maytag", "kitchenaid", "thermador",
+    "smeg", "viking", "subzero", "liebherr", "beko", "candy",
+    "hoover", "hotpoint", "indesit", "zanussi", "vestel", "telefunken",
+    "blaupunkt", "loewe", "technisat", "humax", "dreambox", "formuler",
+    "octagon", "postgres", "mysql", "mongodb", "redis", "elasticsearch",
+    "opensearch", "solr", "algolia", "meilisearch", "typesense", "snowflake",
+    "bigquery", "redshift", "databricks", "kafka", "rabbitmq", "kubernetes",
+    "docker", "podman", "rancher", "portainer", "helm", "datadog",
+    "newrelic", "dynatrace", "sentry", "rollbar", "bugsnag", "mixpanel",
+    "amplitude", "segment", "wordpress", "drupal", "joomla", "magento",
+    "shopify", "squarespace", "wix", "webflow", "notion", "coda",
+    "clickup", "monday", "asana", "trello", "airtable", "obsidian",
+    "logseq", "joplin", "standardnotes", "simplenote", "evernote", "onenote",
+    "dropbox", "googledrive", "onedrive", "iclouddrive", "box", "sync",
+    "mega", "pcloud", "internxt", "filen", "protondrive",
+})
+_AUDIT34_DOC_STEMS = frozenset({
+    "mri", "ct-scan", "xray", "biopsy", "mammogram", "pregnancy",
+    "fertility", "menstrual", "std", "syphilis", "addiction", "rehab",
+    "suicide-risk", "iq", "bmi", "blood-pressure", "tsh", "ferritin",
+    "psa", "dna", "brca", "hla", "fingerprint", "face",
+    "pm-kisan", "ayushman", "abha", "jan-dhan", "atal-pension", "sukanya",
+    "kisan-credit", "tan", "cin", "din", "iec", "drug-license",
+    "bar-council", "visa", "oci", "portfolio", "holdings", "capital-gains",
+    "tds", "eway-bill", "search-history", "watch-history", "call-history", "chat-history",
+    "deleted-messages", "diary", "journal", "therapy", "payslip", "form16",
+    "employee", "leave", "roll-number", "marksheet", "transcript", "victim",
+    "prisoner", "parole", "will", "poa", "gift-deed", "lease",
+    "alimony", "custody", "caste", "domicile", "transfer", "permit",
+    "iccid", "imsi", "mac-address", "ip-address", "license-key", "gift-card",
+    "recovery-code",
+})
+_AUDIT34_BARE_SECRET_STEMS = frozenset({
+    "seed", "mnemonic", "recovery", "totp", "otp", "pin",
+    "passwords", "api-keys", "private", "key", "keys", "credential",
+    "credentials", "auth", "session", "cookie", "cookies", "history",
+    "bookmarks", "wallet", "secret", "secrets", "token", "tokens",
+    "access-token", "refresh-token", "backup-codes", "seed-phrase", "private-key", "ssh-key",
+    "gpg-key", "signing-key", "encryption-key", "master-key", "recovery-code", "license-key",
+    "product-key", "gift-card", "vault", "keystore", "truststore", "certificate",
+    "cert", "identity", "identities", "account", "accounts", "login",
+    "logins",
+})
+_AUDIT34_BARE_SECRET_EXTS = frozenset({
+    "yaml", "yml", "toml", "ini", "cfg", "conf",
+    "env", "bak", "old", "orig", "save", "swp",
+    "tmp", "log", "md", "docx", "xlsx", "csv",
+    "xml", "plist", "db", "sqlite",
+})
+_AUDIT34_ARCHIVE_BASES = frozenset({
+    "backup", "data", "files", "documents", "photos", "videos",
+    "music", "archive", "export", "dump", "db", "database",
+    "users", "customers", "payroll", "salary", "patients", "students",
+    "employees",
+})
+_AUDIT34_ARCHIVE_EXTS = (
+    "snapshot", "tar.bz2", "tar.zst", "sql.bz2", "tar.gz", "tar.xz",
+    "sql.gz", "sql.xz", "backup", "mirror", "qcow2", "clone",
+    "tbz2", "tzst", "vhdx", "vmdk", "dump", "rar",
+    "tar", "tgz", "txz", "zip", "bz2", "zst",
+    "lz4", "cab", "iso", "img", "dmg", "vhd",
+    "ova", "ovf", "bak", "7z", "gz", "xz",
+    "br",
+)
+_AUDIT34_SECRET_BASENAMES = frozenset({
+    "recovery.jsonlz4", "session-state.json", "addonstartup.json.lz4", "sitesecurityservicestate.txt", "favicons.sqlite", "credentialstate.sqlite",
+    "identity.sqlite", "chat.db", "adbkey.pub", "cookies.binarycookies",
+})
+
+
+def _audit34_core_secret(core: str) -> bool:
+    """Audit34 L1 basename shapes (see table above)."""
+    if core in _AUDIT34_SECRET_BASENAMES:
+        return True
+    if core in _AUDIT34_BARE_SECRET_STEMS:
+        return True
+    stem, dot, ext = core.rpartition(".")
+    if dot and stem in _AUDIT34_BARE_SECRET_STEMS \
+            and ext in _AUDIT34_BARE_SECRET_EXTS:
+        return True
+    if core.endswith("-report.pdf") \
+            and core[:-len("-report.pdf")] \
+            in _AUDIT34_DOC_STEMS:
+        return True
+    if dot and stem in _AUDIT34_DOC_STEMS and ext in (
+            "json", "csv", "xlsx", "docx"):
+        return True
+    for arch_ext in _AUDIT34_ARCHIVE_EXTS:
+        suffix = "." + arch_ext
+        if core.endswith(suffix) and core[:-len(suffix)] \
+                in _AUDIT34_ARCHIVE_BASES:
+            return True
+    return False
+
+
+def _audit34_secret_excludes() -> tuple:
+    """fnmatch mirror of the Audit34 shapes above."""
+    patterns = []
+    for app in sorted(_AUDIT34_APP_DATA_PARENTS):
+        patterns += [f"{app}/data.json",
+                     f"*/{app}/data.json"]
+    for stem in sorted(_AUDIT34_DOC_STEMS):
+        for name in (f"{stem}-report.pdf",
+                     f"{stem}.json", f"{stem}.csv",
+                     f"{stem}.xlsx", f"{stem}.docx"):
+            patterns += [name, f"*/{name}"]
+    for stem in sorted(_AUDIT34_BARE_SECRET_STEMS):
+        patterns += [stem, f"*/{stem}"]
+        for ext in sorted(_AUDIT34_BARE_SECRET_EXTS):
+            patterns += [f"{stem}.{ext}",
+                         f"*/{stem}.{ext}"]
+    for base in sorted(_AUDIT34_ARCHIVE_BASES):
+        for ext in _AUDIT34_ARCHIVE_EXTS:
+            patterns += [f"{base}.{ext}",
+                         f"*/{base}.{ext}"]
+    for name in sorted(_AUDIT34_SECRET_BASENAMES):
+        patterns += [name, f"*/{name}"]
+    patterns += ["safari/history.db",
+                 "*/safari/history.db",
+                 "messages/chat.db",
+                 "*/messages/chat.db"]
+    return tuple(patterns)
+
+
+_AUDIT34_SECRET_EXCLUDES = _audit34_secret_excludes()
+
 # Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
 # config.json holds the generated server secret; WAL/SHM sidecars can hold
 # recent session rows; tmp/extracts are derived data. Only an explicit
@@ -1252,7 +1402,11 @@ DEFAULT_SECRET_EXCLUDES = (
     "firefox/*/extensions.json", "*/firefox/*/extensions.json", "firefox/*/prefs.js",
     "*/firefox/*/prefs.js", "_cacache", "*/_cacache", "_cacache/*", "*/_cacache/*",
     "gcloud/configurations/*", "*/gcloud/configurations/*",
-)
+    # Audit34 platform L1 shapes: generated mirror of
+    # the shared table above (app data.json, doc stems,
+    # bare-secret next extensions, archives, Firefox/
+    # Safari/Messages files, Cookies.binarycookies).
+) + _AUDIT34_SECRET_EXCLUDES
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
 # (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
@@ -1935,7 +2089,8 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "sale-agreement", "rent-receipt",
                     "loan-sanction", "mandate",
                     "premium-receipt", "drug-licen",
-                    "chassis")))
+                    "chassis"))) \
+            or _audit34_core_secret(core)
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -2326,6 +2481,16 @@ def is_secret_restore_path(restore_rel: str) -> bool:
               "uniswap", "vaultwarden", "wavebox", "wazirx", "weechat", "yearn", "zebpay", 
               "zettlr", "zoiper", "zulip"},
               {"data.json"}):
+        return True
+    # Audit34 platform L1 path-shaped stores: next app
+    # data.json parents (any root), Safari History and
+    # Messages chat.db (parent is part of the shape;
+    # other/data.json and other/report.db ship).
+    if _under(_AUDIT34_APP_DATA_PARENTS, {"data.json"}):
+        return True
+    if _under({"safari"}, {"history.db"}):
+        return True
+    if _under({"messages"}, {"chat.db"}):
         return True
     if _under({".passage", "passage"}, {"identities"}):
         return True
@@ -3441,9 +3606,15 @@ def _create_backup_once(
             return True
         if not include_secrets and is_secret_restore_path(rel):
             return True
-        return any(fnmatch.fnmatchcase(fold_restore_path(rel),
-                                       fold_restore_path(pat))
-                   for pat in exclude)
+        # Audit34 L1: fold the pattern list once per backup,
+        # not once per pattern per file (the generated
+        # mirror makes the list long; folding is pure).
+        folded = fold_restore_path(rel)
+        return any(fnmatch.fnmatchcase(folded, pat)
+                   for pat in _folded_exclude)
+
+    _folded_exclude = tuple(fold_restore_path(pat)
+                            for pat in exclude)
 
     # Pre-pass: an alias may sort before the excluded name.
     for _root, _dirs, _files in os.walk(data_dir):

@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **438 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **440 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -691,7 +691,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 674 | QA engineer | Clean-clone v114 (UNCOUNTED) | wave118/task674-clean-clone/ | DONE-UNCOUNTED (v113, failures isolated green) | 2027-01-01 |
 | 675 | Security engineer | Audit34 Lows fix | wave118/task675-lows/ | Passed (Audit34 Lows 9/9) | 2027-01-01 |
 | 676 | Security engineer | Fuzzing round 49 | wave118/task676-fuzz49/ | Passed (fuzz49 reachable, 1 fixed) | 2027-01-01 |
-| 677 | Merge engineer | Merge v115 (UNCOUNTED) | wave119/task677-merge-v115/ | RUNNING | 2027-01-01 |
-| 678 | QA engineer | Clean-clone v115 (UNCOUNTED) | wave119/task678-clean-clone/ | RUNNING | 2027-01-01 |
-| 679 | Security engineer | Security audit 35 | wave119/task679-audit35/ | RUNNING | 2027-01-01 |
-| 680 | Product engineer | User milestone: health overview 2 | wave119/task680-health2/ | RUNNING | 2027-01-01 |
+| 677 | Merge engineer | Merge v115 (UNCOUNTED) | wave119/task677-merge-v115/ | DONE-UNCOUNTED (canonical v115 board 438) | 2027-01-01 |
+| 678 | QA engineer | Clean-clone v115 (UNCOUNTED) | wave119/task678-clean-clone/ | DONE-UNCOUNTED (v114, board QA timeout isolated) | 2027-01-01 |
+| 679 | Security engineer | Security audit 35 | wave119/task679-audit35/ | Passed (Audit35 0C/0H/2M/11L) | 2027-01-01 |
+| 680 | Product engineer | User milestone: health overview 2 | wave119/task680-health2/ | Passed (machine health overview) | 2027-01-01 |
+| 681 | Merge engineer | Merge v116 (UNCOUNTED) | wave120/task681-merge-v116/ | RUNNING | 2027-01-01 |
+| 682 | QA engineer | Clean-clone v116 (UNCOUNTED) | wave120/task682-clean-clone/ | RUNNING | 2027-01-01 |
+| 683 | Security engineer | Audit35 Mediums fix | wave120/task683-fix/ | RUNNING | 2027-01-01 |
+| 684 | Product engineer | User milestone: settings overview 2 | wave120/task684-settings2/ | RUNNING | 2027-01-01 |

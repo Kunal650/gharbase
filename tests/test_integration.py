@@ -423,17 +423,25 @@ class IntegrationTest(unittest.TestCase):
             "POST", "/api/v1/tables/notes/rows",
             {"title": "spoof", "owner_id": "1"})
         self.assertEqual(status, 400, parsed)
-        # Spoofed identity headers do not grant admin.
+        # Spoofed identity headers do not grant admin; since
+        # fuzz49 (Task 676) identity-assertion headers are
+        # refused typed 400 before any role check.
         status, _, parsed, _ = member.request(
             "POST", "/api/v1/tables",
             {"name": "t3", "columns": [{"name": "a", "type": "text"}]},
             headers={"X-User-Id": "1", "X-Role": "admin",
                      "X-Owner-Id": "1"})
-        self.assertEqual(status, 403, parsed)
+        self.assertEqual(status, 400, parsed)
+        self.assertEqual(parsed["error"]["code"], "bad_request")
+        # Same refusal on a row write: nothing lands spoofed.
+        status, _, parsed, _ = member.request(
+            "POST", "/api/v1/tables/notes/rows", {"title": "spoof2"},
+            headers={"X-User-Id": "1", "X-Role": "admin"})
+        self.assertEqual(status, 400, parsed)
         # Inserted row owner is the member, whatever the client claims.
         status, _, parsed, _ = member.request(
             "POST", "/api/v1/tables/notes/rows", {"title": "asli owner"},
-            headers={"X-User-Id": "1", "X-Role": "admin"})
+            headers={"X-User-Id": "1"})
         self.assertEqual(status, 201, parsed)
         self.assertNotEqual(parsed["data"]["row"]["owner_id"], "1")
 

@@ -187,6 +187,27 @@ _MAX_NEW_FILES_PER_DAY = 50
 _MAX_NEW_ROWS_PER_DAY = 500_000
 _MAX_COMPLETED_JOBS = 50_000
 _MIN_BACKUP_SIZE_BYTES = 256
+# Audit34 platform L4: the next combined inconsistency
+# (daily cadence with period_hours=168, tables_skipped=1
+# beside the single listed table, a 1024-byte backup
+# beside 1e9 rows, aggregates_only=False, text_hi of
+# 100,000 chars) validated. period_hours must equal
+# the cadence period build_report writes,
+# aggregates_only must be exactly True, text_hi is
+# capped above the longest generated rendering
+# (200 tables x 63-char names render ~22,902 chars;
+# 32,768 is the cap), a skipped count beside a small
+# listed registry is planted (skipped <= listed/20,
+# no floor of 1; an empty registry may still skip 2),
+# and a backup smaller than one byte per 1000 rows
+# cannot hold the database it claims to back up
+# (1024 bytes beside 1e9 rows is planted; a 10 GiB
+# backup beside 1e12 rows stays valid). Empty tables
+# with zero totals stay valid by design (fresh
+# install). build_report normalises the backup-size
+# edge so its own report always round-trips.
+_MAX_TEXT_HI_CHARS = 32768
+_MIN_BACKUP_BYTES_PER_1000_ROWS = 1
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -201,7 +222,9 @@ def _max_tables_skipped(table_count: int) -> int:
         return 2
     # Audit33 L4: skipped=20 beside 200 tables sat on
     # the tenth bound; a twentieth is the bound now.
-    return max(1, table_count // 20)
+    # Audit34 L4: the floor of 1 let skipped=1 beside
+    # a single listed table validate; no floor now.
+    return table_count // 20
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -638,7 +661,12 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             # Audit33 L4: within 10x of file bytes
             # (was 1000x; 10 GiB beside 1 TB planted).
             or last_backup_size * 10
-            < files_agg["total_bytes"]):
+            < files_agg["total_bytes"]
+            # Audit34 L4: backup size vs row magnitude
+            # (1024 bytes beside 1e9 rows planted).
+            or last_backup_size * 1000
+            < sum(t["total_rows"] for t in tables)
+            * _MIN_BACKUP_BYTES_PER_1000_ROWS):
         last_backup_size = None
     if last_backup_age_hours is None \
             or last_backup_size is None:
@@ -1160,6 +1188,18 @@ def validate_report(data) -> dict | None:
         if not isinstance(data, dict) or data.get("kind") != "summary" \
                 or data.get("cadence") not in CADENCES:
             return None
+        # Audit34 L4: period_hours/aggregates_only/
+        # text_hi cross-field checks (see constants).
+        _period_hours = data.get("period_hours")
+        if isinstance(_period_hours, bool) \
+                or _period_hours != PERIOD_HOURS[data["cadence"]] \
+                or data.get("aggregates_only") is not True:
+            return None
+        _text_hi = data.get("text_hi")
+        if _text_hi is not None and (
+                not isinstance(_text_hi, str)
+                or len(_text_hi) > _MAX_TEXT_HI_CHARS):
+            return None
         generated = _clean_str(data.get("generated_at"))
         period_start = _clean_str(data.get("period_start"))
         if not generated or not period_start:
@@ -1388,7 +1428,10 @@ def validate_report(data) -> dict | None:
                 or size < _MIN_BACKUP_SIZE_BYTES
                 or size < files["total"]
                 # Audit33 L4: within 10x of file bytes.
-                or size * 10 < files["total_bytes"]):
+                or size * 10 < files["total_bytes"]
+                # Audit34 L4: size vs row magnitude.
+                or size * 1000 < totals["rows"]
+                * _MIN_BACKUP_BYTES_PER_1000_ROWS):
             return None
         if age is not None:
             epoch_age = max(

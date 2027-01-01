@@ -204,6 +204,91 @@ _RESOLVER_HOSTS = ("traefik.me", "local.gd",
                    "metadata.cloudscale.ch", "metadata.infomaniak.com", "metadata.hostinger.com",
                    "metadata.namecheap.com", "metadata.godaddy.com", "metadata.aws",
                    "metadata.ec2", "metadata.oci",
+                   # Audit34 L2: next service/device suffixes, DDNS/tunnel names, metadata.<cloud>.com + metadata.<svc>.{cloud,server,host,ad,dc,site}, localho.st embedded-IP (CMS/productivity + appliance final labels wordpress..smartsheet/whirlpool..youview, deliberate-legal public hosting run.app/vercel.app-class and SDK LAN names stay legal; example.com stays legal).
+                   "instance-data.cloud", "instance-data.server", "instance-data.host",
+                   "instance-data.ad", "instance-data.dc", "instance-data.site", "imds.cloud",
+                   "imds.server", "imds.host", "imds.ad", "imds.dc", "imds.site",
+                   "compute-metadata.cloud", "compute-metadata.server", "compute-metadata.host",
+                   "compute-metadata.ad", "compute-metadata.dc", "compute-metadata.site",
+                   "instance-metadata.cloud", "instance-metadata.server", "instance-metadata.host",
+                   "instance-metadata.ad", "instance-metadata.dc", "instance-metadata.site",
+                   "cloud-metadata.cloud", "cloud-metadata.server", "cloud-metadata.host",
+                   "cloud-metadata.ad", "cloud-metadata.dc", "cloud-metadata.site",
+                   "metadata-service.cloud", "metadata-service.server", "metadata-service.host",
+                   "metadata-service.ad", "metadata-service.dc", "metadata-service.site",
+                   "dyndns-free.com", "dyndns-mail.com", "noip.me", "dedyn.io", "dynamic-dns.net",
+                   "ddns.mobi", "ddns.name", "ddns.cc", "ddns.tv", "ddns.ws", "dynu.biz",
+                   "dynu.info", "dynu.us", "dynu.eu", "dynu.de", "dynu.ca", "dynu.me", "dynu.tv",
+                   "dynu.ws", "dynu.mobi", "dynu.name", "dynu.cc", "devtunnels.ms", "tunnels.dev",
+                   "openvpn.net", "openvpn.cloud", "twingate.io", "zscaler.net", "zscaler.com",
+                   "netskope.com", "cloudflare-gateway.com", "warp.plus", "lndo.site", "ddev.site",
+                   "localho.st", "metadata.contabo.com", "metadata.ionos.com", "metadata.civo.com",
+                   "metadata.kamatera.com", "metadata.hostwinds.com", "metadata.greencloud.com",
+                   "metadata.racknerd.com", "metadata.buyvm.com", "metadata.virmach.com",
+                   "metadata.netcup.com", "metadata.hosthatch.com", "metadata.servarica.com",
+                   "metadata.crunchbits.com", "metadata.terrahost.com", "metadata.clouvider.com",
+                   "metadata.alexhost.com", "metadata.flokinet.com", "metadata.orangewebsite.com",
+                   "metadata.gcp.cloud", "metadata.gcp.server", "metadata.gcp.host",
+                   "metadata.gcp.ad", "metadata.gcp.dc", "metadata.gcp.site",
+                   "metadata.google.cloud", "metadata.google.server", "metadata.google.host",
+                   "metadata.google.ad", "metadata.google.dc", "metadata.google.site",
+                   "metadata.aws.cloud", "metadata.aws.server", "metadata.aws.host",
+                   "metadata.aws.ad", "metadata.aws.dc", "metadata.aws.site", "metadata.ec2.cloud",
+                   "metadata.ec2.server", "metadata.ec2.host", "metadata.ec2.ad",
+                   "metadata.ec2.dc", "metadata.ec2.site", "metadata.azure.cloud",
+                   "metadata.azure.server", "metadata.azure.host", "metadata.azure.ad",
+                   "metadata.azure.dc", "metadata.azure.site", "metadata.oci.cloud",
+                   "metadata.oci.server", "metadata.oci.host", "metadata.oci.ad",
+                   "metadata.oci.dc", "metadata.oci.site", "metadata.oracle.cloud",
+                   "metadata.oracle.server", "metadata.oracle.host", "metadata.oracle.ad",
+                   "metadata.oracle.dc", "metadata.oracle.site", "metadata.ibm.cloud",
+                   "metadata.ibm.server", "metadata.ibm.host", "metadata.ibm.ad",
+                   "metadata.ibm.dc", "metadata.ibm.site", "metadata.alibaba.cloud",
+                   "metadata.alibaba.server", "metadata.alibaba.host", "metadata.alibaba.ad",
+                   "metadata.alibaba.dc", "metadata.alibaba.site", "metadata.aliyun.cloud",
+                   "metadata.aliyun.server", "metadata.aliyun.host", "metadata.aliyun.ad",
+                   "metadata.aliyun.dc", "metadata.aliyun.site", "metadata.tencent.cloud",
+                   "metadata.tencent.server", "metadata.tencent.host", "metadata.tencent.ad",
+                   "metadata.tencent.dc", "metadata.tencent.site", "metadata.baidu.cloud",
+                   "metadata.baidu.server", "metadata.baidu.host", "metadata.baidu.ad",
+                   "metadata.baidu.dc", "metadata.baidu.site", "metadata.volcengine.cloud",
+                   "metadata.volcengine.server", "metadata.volcengine.host",
+                   "metadata.volcengine.ad", "metadata.volcengine.dc", "metadata.volcengine.site",
+                   "metadata.huawei.cloud", "metadata.huawei.server", "metadata.huawei.host",
+                   "metadata.huawei.ad", "metadata.huawei.dc", "metadata.huawei.site",
+                   "metadata.openstack.cloud", "metadata.openstack.server",
+                   "metadata.openstack.host", "metadata.openstack.ad", "metadata.openstack.dc",
+                   "metadata.openstack.site", "metadata.kubernetes.cloud",
+                   "metadata.kubernetes.server", "metadata.kubernetes.host",
+                   "metadata.kubernetes.ad", "metadata.kubernetes.dc", "metadata.kubernetes.site",
+                   "metadata.k8s.cloud", "metadata.k8s.server", "metadata.k8s.host",
+                   "metadata.k8s.ad", "metadata.k8s.dc", "metadata.k8s.site",
+                   "metadata.docker.cloud", "metadata.docker.server", "metadata.docker.host",
+                   "metadata.docker.ad", "metadata.docker.dc", "metadata.docker.site",
+                   "metadata.consul.cloud", "metadata.consul.server", "metadata.consul.host",
+                   "metadata.consul.ad", "metadata.consul.dc", "metadata.consul.site",
+                   "metadata.vault.cloud", "metadata.vault.server", "metadata.vault.host",
+                   "metadata.vault.ad", "metadata.vault.dc", "metadata.vault.site",
+                   "metadata.nomad.cloud", "metadata.nomad.server", "metadata.nomad.host",
+                   "metadata.nomad.ad", "metadata.nomad.dc", "metadata.nomad.site",
+                   "metadata.etcd.cloud", "metadata.etcd.server", "metadata.etcd.host",
+                   "metadata.etcd.ad", "metadata.etcd.dc", "metadata.etcd.site",
+                   "metadata.zookeeper.cloud", "metadata.zookeeper.server",
+                   "metadata.zookeeper.host", "metadata.zookeeper.ad", "metadata.zookeeper.dc",
+                   "metadata.zookeeper.site", "metadata.kafka.cloud", "metadata.kafka.server",
+                   "metadata.kafka.host", "metadata.kafka.ad", "metadata.kafka.dc",
+                   "metadata.kafka.site", "metadata.redis.cloud", "metadata.redis.server",
+                   "metadata.redis.host", "metadata.redis.ad", "metadata.redis.dc",
+                   "metadata.redis.site", "metadata.mysql.cloud", "metadata.mysql.server",
+                   "metadata.mysql.host", "metadata.mysql.ad", "metadata.mysql.dc",
+                   "metadata.mysql.site", "metadata.postgres.cloud", "metadata.postgres.server",
+                   "metadata.postgres.host", "metadata.postgres.ad", "metadata.postgres.dc",
+                   "metadata.postgres.site", "metadata.mongodb.cloud", "metadata.mongodb.server",
+                   "metadata.mongodb.host", "metadata.mongodb.ad", "metadata.mongodb.dc",
+                   "metadata.mongodb.site", "metadata.elasticsearch.cloud",
+                   "metadata.elasticsearch.server", "metadata.elasticsearch.host",
+                   "metadata.elasticsearch.ad", "metadata.elasticsearch.dc",
+                   "metadata.elasticsearch.site",
                    )
 
 _EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
@@ -375,6 +460,27 @@ def _parse_base_url(base_url):
                 0x590 <= ord(ch) <= 0x8FF
                 or 0xFB1D <= ord(ch) <= 0xFEFF
                 for ch in _label28)
+            # Audit34 platform L6: next IDNA sweep --
+            # Arabic Supplement/Samaritan/Mandaic RTL
+            # letters (U+0757/U+0767/U+0777/U+0807/
+            # U+0847 class) beside an LTR letter, and
+            # newest-script tail codepoints (Sunuwar
+            # U+11C37/U+11C47, Todhri U+105F7, Garay
+            # U+10D97-U+10DE7, Tulu-Tigalari U+119E7/
+            # U+119F7, Tai Yo U+1E6F7 class), were
+            # accepted here and refused by the JS SDK
+            # (UTS46). The tails are unassigned (Cn)
+            # in this Python's Unicode table and the
+            # RTL letters fail the IDNA bidi rule
+            # beside any LTR letter, not only ASCII:
+            # refuse both classes typed; the xn--
+            # form and pure-RTL labels stay legal.
+            _bidi_rtl34 = any(
+                unicodedata.bidirectional(ch)
+                in ("R", "AL") for ch in _label28)
+            _bidi_ltr34 = any(
+                unicodedata.bidirectional(ch) == "L"
+                for ch in _label28)
             if unicodedata.category(_label28[0]) in (
                     "Mn", "Mc", "Me") or any(
                     0x13A0 <= ord(ch) <= 0x13FF
@@ -450,12 +556,17 @@ def _parse_base_url(base_url):
                     or 0xE0100 <= ord(ch) <= 0xE01EF
                     or unicodedata.category(ch) in (
                         "Cf", "Zl", "Zp")
+                    # Audit34 L6: unassigned tail.
+                    or (ord(ch) > 0x7F
+                        and unicodedata.category(ch)
+                        == "Cn")
                     or (ord(ch) > 0x7F and unicodedata.category(
                         ch) == "Nd")
                     for ch in _label28) or (
                     _rtl28 and any(
                         ch.isascii() and ch.isalnum()
-                        for ch in _label28)):
+                        for ch in _label28)) or (
+                    _bidi_rtl34 and _bidi_ltr34):
                 raise bad("host ke is akshar ka punycode (xn--) "
                           "roop likho; ye spelling dusre domain "
                           "par ja sakti hai")
@@ -722,6 +833,31 @@ def _parse_base_url(base_url):
                                   "openmeetings", "gotomeeting", "bluejeans", "chime", "roku",
                                   "firetv", "appletv", "androidtv", "googletv", "shield", "mibox",
                                   "i2p",
+                                  # Audit34 L2 service/device suffixes (docker stays SDK LAN, webhook refuses).
+                                  "wemo", "kasa", "tapo", "meross", "switchbot", "amcrest",
+                                  "lorex", "swann", "hanwha", "uniview", "tiandy", "geovision",
+                                  "vivotek", "mobotix", "pelco", "avigilon", "milestone",
+                                  "genetec", "fortinet", "fortigate", "paloalto", "sonicwall",
+                                  "watchguard", "sophos", "checkpoint", "juniper", "cisco",
+                                  "arista", "canon", "epson", "brother", "lexmark", "ricoh",
+                                  "xerox", "kyocera", "konica", "zebra", "datalogic", "cognex",
+                                  "keyence", "wago", "beckhoff", "abb", "schneider", "rockwell",
+                                  "omron", "fanuc", "kuka", "yaskawa", "dobot", "vespa", "riak",
+                                  "leveldb", "rocksdb", "snowflake", "bigquery", "redshift",
+                                  "databricks", "kinesis", "pubsub", "eventhub", "servicebus",
+                                  "sqs", "sns", "coap", "podman", "containerd",
+                                  "portainer", "helm", "kustomize", "skaffold", "buildkite",
+                                  "earthly", "dagger", "bazel", "gradle", "maven", "nuget", "npm",
+                                  "yarn", "pnpm", "bun", "deno", "datadog", "newrelic",
+                                  "dynatrace", "appdynamics", "sumologic", "loggly", "papertrail",
+                                  "vector", "sentry", "rollbar", "bugsnag", "honeybadger",
+                                  "logrocket", "fullstory", "hotjar", "mixpanel", "amplitude",
+                                  "segment", "heap", "pendo", "slack", "discord", "guilded",
+                                  "revolt", "wire", "viber", "wechat", "kakao", "zalo", "plex",
+                                  "jellyfin", "emby", "kodi", "vlc", "ffmpeg", "obs", "twitch",
+                                  "youtube", "vimeo", "bilibili", "kick", "rumble", "navidrome",
+                                  "airsonic", "subsonic", "mopidy", "volumio", "sonos", "bose",
+                                  "denon", "marantz", "yamaha", "onkyo", "pioneer", "jbl",
                                   )):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):

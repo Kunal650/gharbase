@@ -4749,6 +4749,60 @@ def _make_handler(app: GharBaseApp):
                                 400, "bad_request",
                                 "Underscore wala header naam "
                                 "nahi chalta; hyphen use karo.")
+                    # Fuzz round 49 (Task 676): dry-run /
+                    # tenant-scope / identity-assertion /
+                    # alternate-token / field-filter /
+                    # transfer-semantic headers were
+                    # silently ignored too -- X-Dry-Run:
+                    # true still landed the row (caller
+                    # believed nothing was written),
+                    # X-Tenant-Id scoped nothing, a junk
+                    # X-Remote-User / X-On-Behalf-Of /
+                    # X-User-Role identity claim was
+                    # dropped, apikey / X-Access-Token /
+                    # DPoP / X-Signature beside a session
+                    # was never checked, X-Filter /
+                    # X-Limit / X-Fields / X-Format
+                    # filtered/paginated/shaped nothing,
+                    # and Content-Transfer-Encoding:
+                    # base64 on a plain body was parsed
+                    # as-is (a gateway that decodes
+                    # disagrees on the same bytes) while
+                    # Early-Data marked a replayable
+                    # 0-RTT write. Refuse the shapes
+                    # instead of ignoring them.
+                    for _name in ("X-Dry-Run", "Dry-Run",
+                                  "X-Validate-Only",
+                                  "X-Test-Mode", "X-Sandbox",
+                                  "X-Tenant-Id", "X-Tenant",
+                                  "X-Workspace-Id",
+                                  "X-Org-Id", "X-Project-Id",
+                                  "X-App-Id",
+                                  "X-Application-Id",
+                                  "X-Remote-User",
+                                  "X-Auth-Request-User",
+                                  "X-Authenticated-User",
+                                  "X-On-Behalf-Of",
+                                  "On-Behalf-Of",
+                                  "X-Impersonate-User",
+                                  "X-User-Role", "X-Role",
+                                  "apikey", "X-Access-Token",
+                                  "X-Session-Token",
+                                  "X-Api-Token", "DPoP",
+                                  "X-Signature",
+                                  "X-Hub-Signature-256",
+                                  "X-Filter", "X-Sort",
+                                  "X-Limit", "X-Offset",
+                                  "X-Cursor", "X-Fields",
+                                  "Field-Mask", "X-Format",
+                                  "Content-Transfer-Encoding",
+                                  "MIME-Version", "Early-Data",
+                                  "X-Early-Data", "Cookie2",
+                                  "Set-Cookie"):
+                        if self.headers.get_all(_name):
+                            raise _err(
+                                400, "bad_request",
+                                f"{_name} header nahi chalta.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

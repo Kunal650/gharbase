@@ -1005,6 +1005,12 @@ SEEDS: dict[str, list[bytes]] = {
     "content_metadata_header": [b"ok", b"lang", b"loc", b""],
     "negotiation_header": [b"ok", b"datetime", b"patch", b""],
     "preflight_header": [b"ok", b"cors", b"ws", b""],
+    "dry_run_header": [b"ok", b"dry", b"test", b""],
+    "tenant_scope_header": [b"ok", b"tenant", b"org", b""],
+    "identity_assertion_header": [b"ok", b"user", b"role", b""],
+    "alt_token_header": [b"ok", b"apikey", b"dpop", b""],
+    "field_filter_header": [b"ok", b"filter", b"limit", b""],
+    "transfer_semantic_header": [b"ok", b"base64", b"early", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10818,6 +10824,98 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "preflight")
 
+    # Fuzz round 49 (Task 676): dry-run / tenant-scope /
+    # identity-assertion / alternate-token / field-filter /
+    # transfer-semantic headers were silently ignored --
+    # X-Dry-Run: true still landed the row, X-Tenant-Id
+    # scoped nothing, junk X-Remote-User / X-On-Behalf-Of /
+    # X-User-Role claims were dropped, apikey / DPoP /
+    # X-Signature beside a session was never checked,
+    # X-Filter / X-Limit / X-Fields shaped nothing, and
+    # Content-Transfer-Encoding: base64 on a plain body
+    # was parsed as-is while Early-Data marked a
+    # replayable 0-RTT write.
+    def dry_run(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Dry-Run": "true"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Validate-Only": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Test-Mode": "true", "X-Sandbox": "true"}),
+        ]
+        return self._check(cases, data, "dry-run")
+
+    def tenant_scope(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Tenant-Id": "other"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Workspace-Id": "other"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Org-Id": "other", "X-Project-Id": "other"}),
+        ]
+        return self._check(cases, data, "tenant-scope")
+
+    def identity_assertion(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Remote-User": "admin2"}),
+            ("GET", "/api/v1/auth/me", None, None,
+             "application/json",
+             {"X-Auth-Request-User": "admin2"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-On-Behalf-Of": "2", "X-User-Role": "admin"}),
+        ]
+        return self._check(cases, data, "identity-assertion")
+
+    def alt_token(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"apikey": "junk"}),
+            ("GET", "/api/v1/auth/me", None, None,
+             "application/json", {"X-Access-Token": "junk"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"DPoP": "junk", "X-Signature": "junk"}),
+        ]
+        return self._check(cases, data, "alt-token")
+
+    def field_filter(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Filter": "title eq zzz", "X-Limit": "1"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Fields": "id"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Format": "csv", "X-Cursor": "junk"}),
+        ]
+        return self._check(cases, data, "field-filter")
+
+    def transfer_semantic(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-Transfer-Encoding": "base64"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Early-Data": "1"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"MIME-Version": "1.0", "Cookie2": "$Version=1"}),
+        ]
+        return self._check(cases, data, "transfer-semantic")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -11715,7 +11813,13 @@ def _build_targets(names):
                     "underscore_header",
                     "content_metadata_header",
                     "negotiation_header",
-                    "preflight_header")
+                    "preflight_header",
+                    "dry_run_header",
+                    "tenant_scope_header",
+                    "identity_assertion_header",
+                    "alt_token_header",
+                    "field_filter_header",
+                    "transfer_semantic_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11897,6 +12001,24 @@ def _build_targets(names):
         if "preflight_header" in names:
             targets["preflight_header"] = (
                 admin_target.preflight, ())
+        if "dry_run_header" in names:
+            targets["dry_run_header"] = (
+                admin_target.dry_run, ())
+        if "tenant_scope_header" in names:
+            targets["tenant_scope_header"] = (
+                admin_target.tenant_scope, ())
+        if "identity_assertion_header" in names:
+            targets["identity_assertion_header"] = (
+                admin_target.identity_assertion, ())
+        if "alt_token_header" in names:
+            targets["alt_token_header"] = (
+                admin_target.alt_token, ())
+        if "field_filter_header" in names:
+            targets["field_filter_header"] = (
+                admin_target.field_filter, ())
+        if "transfer_semantic_header" in names:
+            targets["transfer_semantic_header"] = (
+                admin_target.transfer_semantic, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

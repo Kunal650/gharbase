@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+import unicodedata
 
 from .config import normalise_loopback_host
 from .identity import canonical_ip
@@ -149,6 +150,21 @@ def _normalise_hostname(name: str) -> str | None:
     # refuse them with the deviation set.
     if any(ch in name for ch in "\u00df\u03c2\u200c\u200d\u00ad\u034f\u1806\u200b\u2060\ufeff"):
         return None
+    # Audit34 platform L6: unassigned (Cn) tail
+    # codepoints and RTL+LTR mixed labels encode
+    # here but refuse in the JS SDK (UTS46); the
+    # operator writes the xn-- form. Pure-RTL and
+    # legit IDN labels stay legal.
+    for _label34 in name.split("."):
+        if any(ord(ch) > 0x7F
+               and unicodedata.category(ch) == "Cn"
+               for ch in _label34):
+            return None
+        if any(unicodedata.bidirectional(ch)
+               in ("R", "AL") for ch in _label34) and any(
+                unicodedata.bidirectional(ch) == "L"
+                for ch in _label34):
+            return None
     ascii_labels = []
     for label in name.split("."):
         try:

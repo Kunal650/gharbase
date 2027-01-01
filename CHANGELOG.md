@@ -22,6 +22,42 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 118 — Fuzz round 49 (Task 676, 2027-01-01)
+
+### Security
+
+- Dry-run / tenant-scope / identity-assertion /
+  alternate-token / field-filter / transfer-semantic
+  request headers on API routes are now typed-refused
+  (400 `bad_request`) instead of silently ignored:
+  `X-Dry-Run: true` still landed the row, `X-Tenant-Id`
+  scoped nothing, junk `X-Remote-User` / `X-On-Behalf-Of`
+  / `X-User-Role` identity claims were dropped, `apikey`
+  / `X-Access-Token` / `DPoP` / `X-Signature` beside a
+  session was never checked, `X-Filter` / `X-Limit` /
+  `X-Fields` / `X-Format` shaped nothing, and
+  `Content-Transfer-Encoding: base64` on a plain body
+  was parsed as-is while `Early-Data` marked a
+  replayable 0-RTT write. Fuzz registry 290 → 296.
+  Behaviour change for API callers sending those
+  headers; no SDK/dashboard sends any of them.
+
+## Wave 118 — Audit34 Lows fix (Task 675, 2027-01-01)
+
+### Security
+
+- Audit34 Lows 9/9 fixed canonical (Task 675): embedded-image geometry judged
+  (PDF XObject/inline/SMask, OOXML media by magic, JPEG EXIF
+  thumbnail), PNG compressed ancillary bounded (1 MiB/chunk,
+  4 MiB total), zip-inner next container/build set refused;
+  backup next secret files excluded with restore parity
+  (probe shipped 2,177/2,718 → 1/2,718, only notes.txt),
+  webhook/SDK next suffix/DDNS/metadata refused across all six
+  SDKs; pilot combined assembly no longer `safal`, report
+  cross-field validation tightened, jobs/scanner dense-shape CPU
+  gated (differential 25,781 texts, 0 diffs), IDNA divergence
+  18 → 0 (fail-closed Cn refusal, `xn--` works).
+
 ## Wave 117 — Activity-health overview (Task 672, 2027-01-01)
 
 ### Added
@@ -66,7 +102,7 @@ Honesty notes that apply to every entry below:
   paths/query/headers/CLI/commands/i18n -> 0,
   providers 26 -> 3 (publishable/generic only).
   Live jobs 22/22 verbatim -> refused/screened,
-  scheduler refused. Audit34 Lows 9 remain open.
+  scheduler refused. Audit34 Lows 9 fixed Task 675 (Wave 118).
 
 ## Wave 116 — Search-health overview (Task 668, 2027-01-01)
 

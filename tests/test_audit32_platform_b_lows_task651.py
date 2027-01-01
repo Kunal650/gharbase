@@ -133,19 +133,22 @@ class L3PilotFinalPortionTest(unittest.TestCase):
         self.assertEqual(
             self._v(days, events, today="2026-01-25"),
             "safal")
-        # Fail then ok is recovery, deliberate.
+        # Audit34 L3 supersedes: fail then ok is
+        # beech-ka, not safal.
         events = [{"date": "2026-01-01", "kind": kind,
                    "ok": False}
                   for kind in ("restore-demo",
                                "export-demo", "feedback")]
         events += _events("2026-01-14")
-        self.assertEqual(self._v(days, events), "safal")
-        # 30-day genuine: events in final week.
-        days30 = [_day(f"2026-01-{i:02d}", used=i <= 20,
+        self.assertEqual(self._v(days, events), "beech-ka")
+        # 30-day genuine: use runs into the final
+        # days, events in final week (Audit34 L3: the
+        # old used-first-20 cluster is beech-ka).
+        days30 = [_day(f"2026-01-{i:02d}", used=i <= 28,
                        help_needed=i <= 6)
                   for i in range(1, 31)]
         self.assertEqual(
-            self._v(days30, _events("2026-01-20"),
+            self._v(days30, _events("2026-01-28"),
                     today="2026-02-05"), "safal")
 
 
@@ -290,6 +293,9 @@ class L4ReportCrossFieldTest(unittest.TestCase):
             ok["totals"] = {"tables": 1, "rows": 10 ** 12,
                             "new_rows": 2,
                             "updated_rows": 1}
+            # Audit34 L4: plausible backup size.
+            ok["backup"]["last_backup_size_bytes"] = \
+                10 * 1024 ** 3
             self.assertIsNotNone(validate_report(ok))
 
     def test_generated_round_trips(self):
