@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **428 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **430 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -671,7 +671,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 654 | QA engineer | Clean-clone v109 (UNCOUNTED) | wave113/task654-clean-clone/ | DONE-UNCOUNTED (v108, failures isolated green) | 2027-01-01 |
 | 655 | Security engineer | Security audit 33 | wave113/task655-audit33/ | PASS (Audit33 0C/0H/1M/9L) | 2027-01-01 |
 | 656 | Product engineer | User milestone: webhooks overview 2 | wave113/task656-webhooks2/ | PASS (webhook health overview) | 2027-01-01 |
-| 657 | Merge engineer | Merge v110 (UNCOUNTED) | wave114/task657-merge-v110/ | RUNNING | 2027-01-01 |
-| 658 | QA engineer | Clean-clone v110 (UNCOUNTED) | wave114/task658-clean-clone/ | RUNNING | 2027-01-01 |
-| 659 | Security engineer | Audit33 Mediums fix | wave114/task659-fix/ | RUNNING | 2027-01-01 |
-| 660 | Product engineer | User milestone: reports overview 2 | wave114/task660-reports2/ | RUNNING | 2027-01-01 |
+| 657 | Merge engineer | Merge v110 (UNCOUNTED) | wave114/task657-merge-v110/ | DONE-UNCOUNTED (canonical v110 board 428) | 2027-01-01 |
+| 658 | QA engineer | Clean-clone v110 (UNCOUNTED) | wave114/task658-clean-clone/ | DONE-UNCOUNTED (v109, 5 deterministic failures flagged) | 2027-01-01 |
+| 659 | Security engineer | Audit33 Mediums fix | wave114/task659-fix/ | PASS (Audit33 Medium 1/1) | 2027-01-01 |
+| 660 | Product engineer | User milestone: reports overview 2 | wave114/task660-reports2/ | PASS (report health overview) | 2027-01-01 |
+| 661 | Merge engineer | Merge v111 (UNCOUNTED) | wave115/task661-merge-v111/ | RUNNING | 2027-01-01 |
+| 662 | QA engineer | Clean-clone v111 (UNCOUNTED) | wave115/task662-clean-clone/ | RUNNING | 2027-01-01 |
+| 663 | Security engineer | Audit33 Lows fix | wave115/task663-lows/ | RUNNING | 2027-01-01 |
+| 664 | Security engineer | Fuzzing round 48 | wave115/task664-fuzz48/ | RUNNING | 2027-01-01 |

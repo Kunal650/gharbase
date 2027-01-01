@@ -59,6 +59,7 @@
   <a href="#/storage-overview" data-nav="storage-overview" data-i18n="nav_stov" hidden>जगह का हाल</a>
   <a href="#/jobs-health-overview" data-nav="jobs-health-overview" data-i18n="nav_jhov" hidden>काम की सेहत</a>
   <a href="#/backup-health-overview" data-nav="backup-health-overview" data-i18n="nav_bhov" hidden>बैकअप की सेहत</a>
+  <a href="#/webhook-health-overview" data-nav="webhook-health-overview" data-i18n="nav_whhov" hidden>Webhook की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1169,6 +1170,26 @@
         <a class="btn ghost" href="#/backup" data-i18n="bhov_open_backup">Backup page खोलो</a>
         <a class="btn ghost" href="#/reports" data-i18n="bhov_open_reports">रिपोर्ट page खोलो</a>
         <button type="button" id="bhov-refresh-btn" class="btn ghost" data-i18n="bhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 656: webhook-health overview (admin, counts-only):
+       delivery success rate, pending share, outbox fill, thread
+       saturation, auto-disable risk, audit webhook events.
+       Names/hosts/error text never rendered. Distinct from
+       Task 588 #/webhooks-overview. Non-admins: no fetch. -->
+  <section id="view-webhook-health-overview" class="view" aria-labelledby="whhov-title" hidden>
+    <h2 id="whhov-title" tabindex="-1" data-i18n="whhov_title">Webhook की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="whhov_note">एक नज़र में webhook कितने भरोसेमंद हैं: delivery सफलता दर, अटके संदेश, outbox कितना भरा है, भेजने वाले thread की हालत, auto-disable का ख़तरा और हाल की audit घटनाएँ। सिर्फ़ गिनती, आकार और समय दिखता है — किसी webhook का नाम, पता या error का text नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="whhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="whhov-main" hidden>
+      <p class="note" id="whhov-verdict" aria-live="polite"></p>
+      <ul id="whhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/webhooks" data-i18n="whhov_open_webhooks">Webhook page खोलो</a>
+        <a class="btn ghost" href="#/activity" data-i18n="whhov_open_audit">गतिविधि page खोलो</a>
+        <button type="button" id="whhov-refresh-btn" class="btn ghost" data-i18n="whhov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

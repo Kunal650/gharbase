@@ -22,6 +22,33 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 113 — Webhook-health overview (Task 656, 2027-01-01)
+
+### Added
+
+- Hindi webhook-health overview (`#/webhook-health-overview`,
+  admin-only, counts-only) over the existing webhook aggregate,
+  admin health disk state and latest-50 audit webhook events:
+  delivery success rate, pending share, outbox fill, sender
+  thread saturation, auto-disable risk (failure streak 10+ of
+  20), wide-scope share, audit posture. Names, hosts and error
+  text are never stored or rendered. Distinct from Task 588
+  `#/webhooks-overview`. Zero backend changes.
+
+## Wave 113 — Audit33 recorded (Task 655, 2027-01-01)
+
+### Security
+- Audit33 recorded open: 0 Critical / 0 High / 1 Medium /
+  9 Low (see `docs/audits/AUDIT33.md`). Medium: next leak
+  shapes across the shared scrub table (names, separators,
+  paths, commands, provider prefixes, i18n tails; live jobs
+  stored next payloads verbatim). Lows include `data:`
+  active-document MIME types, txt/md autolink, PDF geometry
+  cap digit shapes, backup/webhook/SDK next candidates,
+  pilot/report combined assemblies, scrub CPU constants,
+  IDNA divergence. Findings open; fixes follow in later
+  waves. Audit32 is fully fixed canonical.
+
 ## Wave 112 — Fuzz round 47 (Task 652, 2027-01-01)
 
 ### Security
