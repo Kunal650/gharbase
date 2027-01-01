@@ -124,7 +124,8 @@ fixed in canonical v108, Task 647; Lows fixed in
 canonical v109, Task 651 —
 `docs/audits/AUDIT32.md`), and Wave 113 Task 655 Audit33
 (10 findings: 0 Critical, 0 High, 1 Medium, 9 Low; Medium
-fixed in canonical v111, Task 659; Lows open —
+fixed in canonical v111, Task 659; Lows fixed in
+canonical v112, Task 663 —
 `docs/audits/AUDIT33.md`).
 None is an external
 audit, and no real

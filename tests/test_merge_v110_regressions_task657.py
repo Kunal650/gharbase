@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class MergeV110(unittest.TestCase):
     def test_board_430(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("430 / 10,000", board)
+        self.assertIn("432 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -33,7 +33,7 @@ class MergeV110(unittest.TestCase):
     def test_audit33_recorded_open(self):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("Wave 113 Task 655 Audit33", readme)
-        self.assertIn("Medium fixed Task 659, Lows open", readme)
+        self.assertIn("Medium fixed Task 659, Lows fixed Task 663", readme)
         self.assertTrue((ROOT / "docs/audits/AUDIT33.md").exists())
 
     def test_clear_union(self):

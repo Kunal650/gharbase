@@ -130,10 +130,10 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     ]
     # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
-        "notes.txt", "credentials.txt", ".gitconfig",
+        "notes.txt", ".gitconfig",  # Audit33 L1: credentials.txt now secret
         ".vscode/settings.json", "profiles.yml",
         "config.toml", "settings.xml",  # Audit30 L1: bare id.json now secret
-        "id_rsa.pub", "history.txt",
+        "id_rsa.pub",  # Audit33 L1: history.txt now secret
         "sales.txt",
         # Audit29 L1 supersedes the Audit27 Bookmarks
         # legit neighbour: Chrome profile stores ship

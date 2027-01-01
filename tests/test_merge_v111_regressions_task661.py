@@ -24,7 +24,7 @@ PAD = "x " * 100
 class MergeV111(unittest.TestCase):
     def test_board_430(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("430 / 10,000", board)
+        self.assertIn("432 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -40,7 +40,7 @@ class MergeV111(unittest.TestCase):
 
     def test_audit33_medium_fixed_lows_open(self):
         readme = (ROOT / "README.md").read_text()
-        self.assertIn("Medium fixed Task 659, Lows open", readme)
+        self.assertIn("Medium fixed Task 659, Lows fixed Task 663", readme)
 
     def test_clear_union(self):
         dash = (ROOT / "gharbase/dashboard/app.js").read_text()

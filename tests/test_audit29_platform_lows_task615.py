@@ -95,7 +95,8 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         "school-report.pdf .eksctl/config.yaml vimrc"
     ).split()
     LEGIT_FILES = (
-        "notes.txt credentials.txt other/config.yaml "
+         "notes.txt other/config.yaml "  # Audit33 L1: credentials.txt now secret
+        
         "other/settings.json .vscode/settings.json "
         "other/db.sqlite3 photo.png report.pdf "
         "marriage-photo.pdf wedding-card.pdf "
@@ -369,9 +370,12 @@ class L4PilotCombinedTest(unittest.TestCase):
                            (11, "safal")):
             days = [_day(f"2026-01-{i:02d}", used=i <= used)
                     for i in range(1, 15)]
+            # Merge v112: Audit33 L3 demos must sit near a
+            # used day, so events land on the last used day
+            # (the used-ratio boundary intent is unchanged).
             self.assertEqual(
-                self._v(days, _events("2026-01-14")), want,
-                used)
+                self._v(days, _events(f"2026-01-{used:02d}")),
+                want, used)
         days = [_day(f"2026-01-{i:02d}", used=i <= 10,
                      par=i <= 10) for i in range(1, 15)]
         self.assertNotEqual(

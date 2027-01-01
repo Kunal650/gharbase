@@ -22,6 +22,132 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 115 — Fuzz round 48 (Task 664, 2027-01-01)
+
+### Security
+
+- Version / signature / representation-metadata /
+  negotiation / preflight headers on API routes are now
+  typed-refused instead of silently ignored:
+  `X-API-Version` / `API-Version` / `Accept-Version` /
+  `X-Version` / `Content-Version` / `Version` (999 still
+  got the v1 shape), `Signature` / `Signature-Input` /
+  `Proxy-Authorization` / `X-Authorization` /
+  `X-CSRFToken` / `X-XSRF-Token` (junk beside a session
+  was never checked), `Content-Language` /
+  `Content-Location` / `Content-Disposition` (declared
+  representation was not stored), `Accept-Datetime` /
+  `Accept-Patch` / `Accept-Post` / `A-IM` / `IM` /
+  `Delta-Base` (negotiation never ran), and
+  `Access-Control-Request-*` / `Sec-WebSocket-*`
+  handshake headers on plain requests. Underscore header
+  names (`X_Api_Key`) are refused too: proxies/CGI layers
+  drop or hyphen-normalise them, so the app and the layer
+  in front disagree on which credential was sent.
+  `Accept` / `Accept-Encoding` / `Accept-Language` stay
+  advisory. Six new fuzz targets (registry 284 → 290).
+
+## Wave 115 — Audit33 data Lows L1–L3 (Task 663, 2027-01-01)
+
+### Security
+
+- Audit33 data L1: a `data:` link/navigation target
+  carrying a script-bearing document under a MIME type
+  other than `text/html` (`image/svg+xml`,
+  `application/xhtml+xml`, `text/xhtml`,
+  `application/xml`, `text/xml`) stored on every surface
+  its `text/html` twin refused (PDF `/URI`, OOXML link
+  href / hyperlink relationship / HYPERLINK field and
+  formula, txt/md markdown link). Those targets now
+  refuse everywhere the `text/html` rule ran, including
+  the inert/bulk/trigger proofs that mirror it.
+  Image-context uses keep `data:image/svg+xml` allowed
+  exactly as before (img src/srcset/poster, style
+  `url()`, OOXML image/use/feImage href, markdown image
+  embed); the non-image document types refuse there too.
+  A markdown reference definition refuses fail-closed
+  even for svg, since the definition alone does not say
+  whether a link or an image use consumes it.
+- Audit33 data L2: the txt/md autolink spelling
+  `<data:...>` stored while the inline-link twin
+  refused; the autolink branch (literal and entity
+  passes) now judges the same `data:` document set.
+- Audit33 data L3: PDF page-geometry numbers spelled
+  past the old digit-shape cap (16+ integer digits, 7+
+  fraction digits, leading zeros, trailing-dot reals)
+  never matched the box/UserUnit patterns and were never
+  judged. Every PDF number spelling now matches and is
+  judged in bounded form, so no digit run bypasses the
+  geometry cap or reaches `float()` unbounded.
+
+## Wave 115 — Audit33 Platform Lows L1/L2/L6 fixed (Task 663 slice platform-a, 2027-01-01)
+
+### Security
+- L1: plain backup no longer ships the next secret files
+  (272/416 probed candidates shipped -> 25/416, only
+  notes.txt + generic data-export .csv deliberate
+  remainders; restore-path parity disagreements 2 -> 0,
+  closing `.age/key.txt` and `.kube/cache/...`).
+  Password-manager/authenticator/note/mail/chat/exchange
+  `data.json` paths, health/lab + Indian scheme/legal
+  document names, seed/mnemonic/recovery/totp/otp/pin/
+  passwords.json, api-keys/key/keys/credential/
+  credentials/auth/history/bookmarks text+json (the
+  credentials.txt/history.txt/keys.txt neighbours flip
+  to secret), `.passage/identities`, Firefox
+  addons/extensions/prefs, package-manager caches,
+  gcloud configuration, `*.rar` and data/files/
+  documents/photos/videos/music archives (data.tar.gz
+  flips to secret), backup.tbz2/.txz/.tzst.
+- L2: webhook + all six SDKs refuse the next service/
+  device suffixes (203/292 accept-either -> 44/292,
+  CMS/brand ghost..hisense + zoom/webex/whereby
+  deliberate legal), FreeDNS/No-IP-legacy/Dynu DDNS and
+  tunnel suffixes incl. plex.direct embedded-IP forms
+  (30/84 -> 5/84 SDK-LAN .example lookalikes;
+  embedded-IP 4/22 -> 0/22), and metadata.<cloud>.com +
+  metadata.aws/ec2/oci (28/79 -> 9/79 SDK-LAN private
+  metadata IPs). example.com stays legal.
+- L6: IDNA divergence closed (20/714 -> 0/714): Arabic
+  U+0620, NKo U+07CA-CC tail and newest-script tail
+  ranges pinned in Python/webhook/JS (typed refuse,
+  xn-- still works) with vectors in all six SDK suites.
+
+## Wave 115 — Audit33 platform Lows L3/L4/L5 (Task 663 slice B, 2027-01-01)
+
+### Security
+- Audit33 platform L3/L4/L5 addressed on this branch
+  (board unchanged at 428/10,000; other Audit33
+  findings are sibling slices). L3 pilot tracker:
+  positive demos count only on/near a used day
+  (within 2 din), feedback grace only while use ran
+  into the final recorded week, help after a demo
+  must not outnumber unaided use after it, a failed
+  demo/feedback is the latest word whenever dated
+  (started+38 no longer ignored), and verdict
+  freshness tightens 180 → 90 din; the combined next
+  assembly and each individual shape now read
+  `beech-ka`, genuine paths still `safal`. L4 report
+  validation: each Audit32 boundary tightens a notch
+  with producer caps to match — user total ≤10×
+  active, admins ≤5+active/20, new users ≤active/4,
+  files new ≤50/day+total/20, row churn ≤500,000/day,
+  completed jobs ≤50,000, skipped ≤tables/20, backup
+  size within 10× of file bytes, age beside ≥3
+  failures bounded; combined daily/weekly/disabled
+  shapes refuse, while queued=1,000,000 alone, age
+  144h/failures=5 alone, a 10 GiB backup beside small
+  files and huge consistent row totals stay valid by
+  design. L5 scrub/scanner CPU: memoised name
+  verdicts, exact gate prefilters, shared candidate
+  tokenisation, a pattern-5 candidate-name gate
+  (extraction cut at the name boundary so core/i18n
+  names are covered; glued-prefix names judged by
+  anchor suffix), and bounded candidate windows so
+  underscore-dense text is linear again; gated vs
+  ungated differential is 0 diffs on the pinned
+  corpora. No caps changed.
+
 ## Wave 114 — Report-health overview (Task 660, 2027-01-01)
 
 ### Added

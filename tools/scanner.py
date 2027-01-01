@@ -1542,7 +1542,13 @@ _GATE30_STEM_VALUE_RE = re.compile(
     r"|parola|haslo|sifre|contrasena|lozinka|geslo|heslo"
     r"|jelszo|salasana|parool|parole|slaptazodis"
     r"|adgangskode|passord|losenord|nenosiri|nywila)"
-    r"[a-z0-9_\-]{0,24}\s+" + _VALUE30)
+    # Audit33 L5: bare name+space+alpha-8 is not a
+    # pattern-35 arm (alpha-8 / alpha-16 /
+    # hyphen-passphrase beside a bare name do not
+    # match; digit/quoted values do) -- the alpha-8
+    # arm let camel-dense name tokens satisfy the gate
+    # and pay the 51k-char pattern. Strong values only.
+    r"[a-z0-9_\-]{0,24}\s+" + _VALUE30_STRONG)
 _GATE30_PHRASE_RE = re.compile(
     r"(?:seed phrase|mnemonic|recovery phrase"
     r"|backup phrase|seed[_\-]phrase|backup words|words)"
@@ -1553,6 +1559,33 @@ _GATE30_CLI_RE = re.compile(
 _GATE30_QUOTED8_RE = re.compile(r"['\"][^'\"]{8,}['\"]")
 _GATE30_ALPHA16_RE = re.compile(
     r"[a-z]{16,}|[a-z]{2,}(?:-[a-z]{2,}){2,}")
+_DIGIT30_RE = re.compile(r"[0-9]")
+_ALPHA8_30_RE = re.compile(r"[a-z]{8,}")
+_HYPHEN30_RE = re.compile(r"[a-z]{2,}(?:-[a-z]{2,}){2,}")
+# Merge v112: start-of-text counts too -- a bare
+# "-p <value>" line leaked gated (Audit24 prefilter
+# differential, Task 551 corpus).
+_CLI30_MARKER_RE = re.compile(r"(?:^|\s)-[a-z]")
+_STEM30_RE = re.compile(
+    r"password|passwd|pass|pwd|secret|token|api|access"
+    r"|auth|client|private|cookie|session|csrf|xsrf|jwt"
+    r"|mnemonic|seed|recovery|backup|dsn|database"
+    r"|connection|magic|key|code|aws|encryption|master"
+    r"|license|licence|signing|otp|totp|credential"
+    r"|service|pin|vpa|virtual|payment|address|account"
+    r"|acct|aadhar|aadhaar|gst|mobile|phone|contact"
+    r"|whatsapp|email|mail|coordinates|lat|serial|nonce"
+    r"|bank|wallet|balance|security|maiden|pet|first|psk"
+    r"|xprv|chain|entropy|iccid|msisdn|national|cif|loan"
+    r"|policy|vehicle|chassis|epf|uan|esic|micr|dl|ration"
+    r"|sim|bluetooth|tax|value|mpin|cvv|upi|passport"
+    r"|voter|epic|date|birth|latitude|longitude|mac|ssn"
+    r"|routing|decryption|consumer|merchant|salt|answer"
+    r"|sid|hint|question|words|bytes|header|file|path"
+    r"|pem|json|number|name|school|blood|kunci|senha"
+    r"|parola|haslo|sifre|contrasena|lozinka|geslo|heslo"
+    r"|jelszo|salasana|parool|parole|slaptazodis"
+    r"|adgangskode|passord|losenord|nenosiri|nywila")
 _GATE30_MAC_RE = re.compile(
     r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
 _GATE30_SPACED_HEX_RE = re.compile(
@@ -1584,14 +1617,38 @@ def _gate30_value_may_match(lowered) -> bool:
     # ("password":) satisfies it on quoted-JSON/XML
     # dense lines; quoted/alpha values are judged
     # beside their separator/name below.
+    # Audit33 L5: cheap necessary conditions per arm
+    # (equals-dense paid the sep/value lookaheads at
+    # every '='; header/CLI/hex shapes paid the stem
+    # alternation). Each is exact for its arm: sep
+    # needs a digit, quote, alpha-8 run or hyphen
+    # passphrase; stem needs a stem substring plus a
+    # strong value shape; phrase/word/cli need their
+    # marker substrings; mac/spaced-hex need ':'/' '.
+    digit = _DIGIT30_RE.search(lowered) is not None
+    quote = "'" in lowered or '"' in lowered
+    alpha8 = _ALPHA8_30_RE.search(lowered) is not None
+    strong = digit or quote or alpha8 \
+        or _HYPHEN30_RE.search(lowered) is not None
     return bool(
-        _GATE30_MAC_RE.search(lowered)
-        or _GATE30_SPACED_HEX_RE.search(lowered)
-        or _GATE30_SEP_VALUE_RE.search(lowered)
-        or _GATE30_PHRASE_RE.search(lowered)
-        or _GATE30_WORD_VALUE_RE.search(lowered)
-        or _GATE30_STEM_VALUE_RE.search(lowered)
-        or _GATE30_CLI_RE.search(lowered))
+        (":" in lowered
+         and _GATE30_MAC_RE.search(lowered))
+        or (" " in lowered and digit
+            and _GATE30_SPACED_HEX_RE.search(lowered))
+        or (strong
+            and _GATE30_SEP_VALUE_RE.search(lowered))
+        or (any(m in lowered for m in (
+                "phrase", "mnemonic", "words"))
+            and _GATE30_PHRASE_RE.search(lowered))
+        or (any(m in lowered for m in (
+                " hai", " batao", " is", " was",
+                " equals", " equal", " set"))
+            and _GATE30_WORD_VALUE_RE.search(lowered))
+        or (strong and _STEM30_RE.search(lowered)
+            and _GATE30_STEM_VALUE_RE.search(lowered))
+        or (("--" in lowered
+             or _CLI30_MARKER_RE.search(lowered))
+            and _GATE30_CLI_RE.search(lowered)))
 
 
 # Audit31 L5: provider-prefix run gate for pattern 54.
@@ -1738,6 +1795,27 @@ def _name35_res():
     return groups
 
 
+_NAME35_ANCHORS = None
+_CANDIDATE35_CACHE = {}
+
+
+def _name35_anchors():
+    # Audit33 L5: literal words (3+ letters) in the
+    # extracted name groups. A matching window always
+    # contains one as a segment, or inside a joined
+    # segment (apikey, userpassword), so windows with
+    # no anchor segment cannot match.
+    global _NAME35_ANCHORS
+    if _NAME35_ANCHORS is None:
+        words = frozenset(
+            word for group in _name35_res()
+            for word in re.findall(
+                r"[a-z]{3,}", group.pattern.lower()))
+        _NAME35_ANCHORS = (words, re.compile(
+            "|".join(sorted(words, key=len, reverse=True))))
+    return _NAME35_ANCHORS
+
+
 def _candidate35_may_match(lowered) -> bool:
     if not lowered.isascii():
         return True
@@ -1749,27 +1827,65 @@ def _candidate35_may_match(lowered) -> bool:
     name_res = _name35_res()
     if not name_res:
         return True
-    tokens = list(dict.fromkeys(
-        _CANDIDATE35_TOKEN_RE.findall(lowered)))
-    candidates = list(tokens)
-    candidates.extend(
-        f"{a}_{b}" for a, b in zip(tokens, tokens[1:]))
+    tokens = _CANDIDATE35_TOKEN_RE.findall(lowered)
+    candidates = list(dict.fromkeys(tokens))
+    candidates.extend(dict.fromkeys(
+        f"{a}_{b}" for a, b in zip(tokens, tokens[1:])))
+    anchors, anchor_re = _name35_anchors()
     for candidate in candidates:
-        segments = re.split(r"[_-]", candidate)
-        # Audit32 L5: 1-2 char windows (id/iv/no) match
-        # name alternations only as fragments of longer
-        # names, whose whole span is another window of
-        # the same candidate; eshram_id quoted-JSON
-        # lines passed the gate on the id fragment.
-        windows = {
-            "_".join(segments[lo:hi])
-            for lo in range(len(segments))
-            for hi in range(len(segments), lo, -1)
-            if hi - lo > 1 or len(segments[lo]) >= 3}
-        for window in windows:
-            for name_re in name_res:
-                if name_re.match(window):
-                    return True
+        verdict = _CANDIDATE35_CACHE.get(candidate)
+        if verdict is None:
+            verdict = False
+            segments = re.split(r"[_-]", candidate)
+            # Audit33 L5: bound the window scan. The old
+            # all-windows loop was superlinear on
+            # underscore-dense text (one token, thousands
+            # of segments, beside a value shape: 1.6k
+            # chars ~3 s). Name alternatives are at most
+            # 6 segments / 64 chars as a window, or a
+            # prefix/core/tail construction whose core
+            # segment alone already matches -- so any
+            # matching window contains a matching
+            # sub-window inside that bound, anchored on
+            # a literal name word. Differential-tested
+            # gated vs ungated; raise the bound if a
+            # longer name is ever added to pattern 35.
+            # Audit32 L5: 1-2 char windows (id/iv/no)
+            # match only as fragments of longer names,
+            # whose whole span is another window.
+            starts = set()
+            for pos, segment in enumerate(segments):
+                if len(segment) < 3:
+                    continue
+                if segment in anchors or (
+                        len(segment) >= 5
+                        and anchor_re.search(segment)):
+                    starts.update(range(
+                        max(0, pos - 5), pos + 1))
+            for lo in sorted(starts):
+                width = 0
+                for hi in range(
+                        lo + 1,
+                        min(len(segments), lo + 6) + 1):
+                    width += len(segments[hi - 1]) + 1
+                    if width > 64:
+                        break
+                    if hi - lo == 1 \
+                            and len(segments[lo]) < 3:
+                        continue
+                    window = "_".join(segments[lo:hi])
+                    if any(name_re.match(window)
+                           for name_re in name_res):
+                        verdict = True
+                        break
+                if verdict:
+                    break
+            if len(candidate) <= 256:
+                if len(_CANDIDATE35_CACHE) >= 4096:
+                    _CANDIDATE35_CACHE.clear()
+                _CANDIDATE35_CACHE[candidate] = verdict
+        if verdict:
+            return True
     return False
 
 
@@ -3817,7 +3933,23 @@ def _audit28_segments(raw):
         r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
 
 
+_AUDIT28_NAME_HIT_CACHE = {}
+
+
 def _audit28_name_hit(raw):
+    # Audit33 L5: memoize the pure name verdict (dense
+    # repeated names), capped; mirror of jobs.
+    if isinstance(raw, str) and raw in _AUDIT28_NAME_HIT_CACHE:
+        return _AUDIT28_NAME_HIT_CACHE[raw]
+    result = _audit28_name_hit_uncached(raw)
+    if isinstance(raw, str) and len(raw) <= 256:
+        if len(_AUDIT28_NAME_HIT_CACHE) >= 4096:
+            _AUDIT28_NAME_HIT_CACHE.clear()
+        _AUDIT28_NAME_HIT_CACHE[raw] = result
+    return result
+
+
+def _audit28_name_hit_uncached(raw):
     if not isinstance(raw, str) or not raw:
         return False
     if raw.strip().casefold() in _AUDIT28_I18N_SET:

@@ -61,7 +61,7 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     LEGIT_FILES = [
         "keep/note.txt", "myconfig.json", "config.example.json",
         "id_rsa.pub", "notes.txt.bak", 
-        "env.example.txt", "credentials.txt", "cert.der",
+        "env.example.txt", "cert.der",  # Audit33 L1: credentials.txt now secret
         "storage/files/a.txt",
     ]
 

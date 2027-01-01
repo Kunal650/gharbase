@@ -63,6 +63,8 @@ class TrackerTests(unittest.TestCase):
         # Audit26 L4: days before started_on refuse, so the
         # fixture pilot starts before the days it logs
         # (init stamps today; the logged days are past).
+        # Relative to today: a hardcoded start fell out of
+        # the started+30 window on 2027-01-01.
         data = json.loads(path.read_text("utf-8"))
         # Merge v111: relative start -- the fixed
         # 2026-12-01 fixture aged past the 30-day pilot

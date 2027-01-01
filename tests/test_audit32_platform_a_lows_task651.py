@@ -125,7 +125,7 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         "notes.txt users.xlsx customers.xlsx payroll.xlsx "
         "salary.xlsx patients.xlsx students.xlsx "
         "contacts.csv address-book.csv calendar.csv "
-        "data.tar.gz other/data.json other/service.json"
+        "archive-notes.txt other/data.json other/service.json"  # Audit33 L1: data.tar.gz now secret
     ).split()
 
     def test_counts(self):

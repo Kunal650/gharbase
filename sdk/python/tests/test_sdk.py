@@ -934,6 +934,12 @@ class SdkTestCase(unittest.TestCase):
             "https://metadata.ecs.internal", "https://\U00011b60\u00fc.example.com",
             "https://\U00016120\u00fc.example.com", "https://\U00010960\u00fc.example.com",
             "https://\U00016ea0\u00fc.example.com", "https://\U00018d20\u00fc.example.com",
+            # Audit33 L2/L6: service/DDNS/metadata + IDNA tails.
+            "https://x.snmptrap", "https://x.mibox", "https://x.i2p",
+            "https://x.crabdance.com", "https://x.plex.direct",
+            "https://127.0.0.1.plex.direct", "https://metadata.oracle.com",
+            "https://metadata.aws", "https://\u0620\u00fc.example.com",
+            "https://\U00016d70\u00fc.example.com",
         ]
         for bad in bad_urls:
             with self.assertRaises(ValidationError) as ctx:

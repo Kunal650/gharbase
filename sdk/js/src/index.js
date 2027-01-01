@@ -443,7 +443,22 @@ function embeddedPrivateHost(host) {
                       "metadata.sap.com", "metadata.vmware.com", "metadata.nutanix.com",
                       "metadata.openstack.org", "ec2-metadata", "ecs-metadata", "task-metadata",
                       "container-metadata", "metadata.ecs.internal", "metadata.aks.internal",
-                      "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",]) {
+                      "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",
+                      // Audit33 L2: next service/device suffixes, FreeDNS/No-IP-legacy/Dynu DDNS + tunnel suffixes (plex.direct incl. embedded-IP forms), metadata.<cloud>.com + metadata.aws/ec2/oci (CMS/brand final labels ghost/hugo/jekyll/gatsby/nextjs/nuxt/svelte/astro/eleventy/hexo/pelican/mkdocs/docusaurus/gitbook/mediawiki/dokuwiki/bookstack/outline/wikijs/xwiki/redmine/mantis/bugzilla/xiaomi/daikin/mitsubishi/panasonic/toshiba/sharp/hitachi/fujitsu/gree/midea/bosch/siemens/miele/electrolux/frigidaire/kenmore/haier/hisense, zoom/webex/whereby and SDK LAN .example lookalikes/private metadata IPs stay deliberate legal; example.com stays legal).
+                      "crabdance.com", "twilightparadox.com", "theworkpc.com", "serveftp.com",
+                      "servegame.com", "serveminecraft.net", "serveblog.net", "servecool.com",
+                      "servebeer.com", "dynns.com", "dynns.org", "dynns.net", "tunnelto.dev",
+                      "dataplicity.com", "remote.it", "balena-cloud.com", "openziti.io",
+                      "netfoundry.io", "plex.direct", "ddns.org", "ddns.info", "ddns.biz",
+                      "ddns.us", "ddns.eu", "ddns.de", "metadata.oci.oraclecloud.com",
+                      "metadata.oracle.com", "metadata.ibmcloud.com", "metadata.bluemix.net",
+                      "metadata.softlayer.com", "metadata.rackspace.com",
+                      "metadata.rackspacecloud.com", "metadata.akamai.com",
+                      "metadata.ovhcloud.com", "metadata.exoscale.com", "metadata.exoscale.ch",
+                      "metadata.cloudscale.ch", "metadata.infomaniak.com",
+                      "metadata.hostinger.com", "metadata.namecheap.com", "metadata.godaddy.com",
+                      "metadata.aws", "metadata.ec2", "metadata.oci",
+                      ]) {
     if (dns === name || dns.endsWith("." + name)) return true;
   }
   for (const suffix of [".sslip.io", ".nip.io", ".xip.io"]) {
@@ -670,6 +685,22 @@ function parseBaseUrl(baseUrl) {
           || (cp >= 0x10940 && cp <= 0x1097f)
           || (cp >= 0x16ea0 && cp <= 0x16edf)
           || (cp >= 0x18b00 && cp <= 0x18dff)
+          // Audit33 L6: Arabic U+0620, NKo tail,
+          // newest-script tails (explicit pin;
+          // UTS46 already refused typed here).
+          || (cp >= 0x620 && cp <= 0x620)
+          || (cp >= 0x7ca && cp <= 0x7ea)
+          || (cp >= 0x11b90 && cp <= 0x11bbf)
+          || (cp >= 0x11be2 && cp <= 0x11bff)
+          || (cp >= 0x16140 && cp <= 0x1627f)
+          || (cp >= 0x16d70 && cp <= 0x16e3f)
+          || (cp >= 0x16ee0 && cp <= 0x16eff)
+          || (cp >= 0x11ddc && cp <= 0x11edf)
+          || (cp >= 0x1e700 && cp <= 0x1e7df)
+          || (cp >= 0x1e5f1 && cp <= 0x1e5fe)
+          || (cp >= 0x1e600 && cp <= 0x1e6bf)
+          || (cp >= 0x11f11 && cp <= 0x11f11)
+          || (cp >= 0x1e4fa && cp <= 0x1e5cf)
           || (cp >= 0xe0000 && cp <= 0xe007f)
           || (cp >= 0xfe00 && cp <= 0xfe0f)
           || (cp >= 0xe0100 && cp <= 0xe01ef)
@@ -853,7 +884,30 @@ function parseBaseUrl(baseUrl) {
             "tradfri", "ring", "nest", "arlo", "wyze", "blink", "eufy", "reolink", "hikvision",
             "dahua", "axis", "frigate", "blueiris", "zoneminder", "motioneye", "shinobi",
             "scrypted", "homebridge", "hoobs", "hyperion", "wled", "ledfx", "xlights", "falcon",
-            "kulp"].includes(lastLabel))) {
+            "kulp",
+            // Audit33 L2 service/device suffixes (+i2p parity).
+            "snmptrap", "cast", "miracast", "bluetooth", "thread", "ifttt", "zapier", "nodered",
+            "jeedom", "fhem", "iobroker", "technitium", "blocky", "dnsmasq", "squid", "privoxy",
+            "jabber", "irc", "znc", "mumble", "murmur", "teamspeak", "mattermost", "rocket",
+            "zulip", "bacnet", "modbus", "opcua", "profinet", "ethercat", "canopen", "knx", "dali",
+            "enocean", "insteon", "lutron", "crestron", "control4", "aqara", "mijia", "roomba",
+            "irobot", "ecovacs", "roborock", "dreame", "lockly", "august", "schlage", "kwikset",
+            "ultraloq", "ecobee", "honeywell", "sensi", "emerson", "venstar", "aprilaire",
+            "carrier", "trane", "lennox", "goodman", "rheem", "york", "asustor", "terramaster",
+            "lacie", "sandisk", "kingston", "crucial", "belkin", "amplifi", "eero", "orbi",
+            "velop", "deco", "archer", "nighthawk", "ruckus", "aruba", "meraki", "libsql", "trino",
+            "presto", "spark", "hadoop", "hdfs", "hive", "impala", "aerospike", "gitea", "forgejo",
+            "gogs", "sourcehut", "pagure", "phabricator", "gerrit", "appveyor", "concourse",
+            "drone", "woodpecker", "argocd", "flux", "spinnaker", "rundeck", "pulumi", "vagrant",
+            "packer", "redpanda", "airflow", "prefect", "dagster", "luigi", "supervisor", "monit",
+            "nagios", "zabbix", "icinga", "sensu", "prometheus", "grafana", "graphite", "telegraf",
+            "victoriametrics", "thanos", "tempo", "jaeger", "zipkin", "splunk", "graylog",
+            "fluentd", "fluentbit", "logstash", "kibana", "filebeat", "metricbeat", "dovecot",
+            "postfix", "exim", "sendmail", "zimbra", "mailcow", "mailu", "modoboa", "iredmail",
+            "exchange", "autodiscover", "activesync", "onedrive", "openmeetings", "gotomeeting",
+            "bluejeans", "chime", "roku", "firetv", "appletv", "androidtv", "googletv", "shield",
+            "mibox", "i2p",
+            ].includes(lastLabel))) {
       throw bad("host sahi nahi hai");
     }
     if (!isIpv4 && embeddedPrivateHost(dns)) {

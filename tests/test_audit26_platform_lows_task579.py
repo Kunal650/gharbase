@@ -106,7 +106,7 @@ class L1BackupSecretFilesTest(unittest.TestCase):
         # NuGet.Config carry cleartext credentials and now
         # exclude (see test_audit27_platform_lows_task591).
         "settings.xml",
-        "id_rsa.pub", "history.txt",
+        "id_rsa.pub",  # Audit33 L1: history.txt now secret
         "sales.txt",
     ]
 

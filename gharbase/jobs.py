@@ -1494,7 +1494,24 @@ def _audit28_segments(raw):
         r"[^A-Za-z0-9]+", spaced.casefold()) if seg]
 
 
+_AUDIT28_NAME_HIT_CACHE = {}
+
+
 def _audit28_name_hit(raw):
+    # Audit33 L5: dense repeated names (password=... x200)
+    # re-judged the same name per occurrence. The verdict
+    # is a pure function of the name; memoize, capped.
+    if isinstance(raw, str) and raw in _AUDIT28_NAME_HIT_CACHE:
+        return _AUDIT28_NAME_HIT_CACHE[raw]
+    result = _audit28_name_hit_uncached(raw)
+    if isinstance(raw, str) and len(raw) <= 256:
+        if len(_AUDIT28_NAME_HIT_CACHE) >= 4096:
+            _AUDIT28_NAME_HIT_CACHE.clear()
+        _AUDIT28_NAME_HIT_CACHE[raw] = result
+    return result
+
+
+def _audit28_name_hit_uncached(raw):
     if not isinstance(raw, str) or not raw:
         return False
     if raw.strip().casefold() in _AUDIT28_I18N_SET:
@@ -4255,6 +4272,32 @@ _NAME_RES = {}
 def _name_alternation_re(index):
     if index not in _NAME_RES:
         source = _RESULT_STRING_PATTERNS[index][0].pattern
+        if index == 5:
+            # Audit33 L5: pattern 5's names are the atomic
+            # group after the optional markdown marker.
+            # Extraction failure returns None and the gate
+            # bypasses (pattern runs), never skips.
+            try:
+                # The name alternation is marker + atomic
+                # group (long names + core/i18n
+                # sub-alternations), ending at the
+                # (?![A-Za-z0-9]) boundary. The outer
+                # capturing group continues past it with
+                # the separator/value join, so extracting
+                # the whole group would require a separator
+                # after every candidate window and the gate
+                # would skip real names (seed phrase).
+                # Cut at the boundary and re-close the
+                # capturing group.
+                start = source.index("((?:")
+                boundary = source.index(
+                    "(?![A-Za-z0-9])", start)
+                _NAME_RES[index] = re.compile(
+                    "(?i)" + source[start:boundary]
+                    + r")\Z")
+            except (ValueError, re.error):
+                _NAME_RES[index] = None
+            return _NAME_RES[index]
         start = source.index("(?:", source.index(r"\b"))
         if index == 48:
             # Pattern 48: first group is the optional
@@ -4304,19 +4347,52 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
         ctx[key] = True
         return True
     name_re = _name_alternation_re(index)
+    if name_re is None:
+        ctx[key] = True
+        return True
     cache = ctx.setdefault("candidate_cache", {})
+    # Audit33 L5: the candidate gates (5/48/52/54/55)
+    # each re-tokenized the whole text and rebuilt the
+    # adjacent-pair candidates; share both via ctx.
+    # Pairs/n-grams use true adjacency in the token
+    # stream (a spaced name's words are adjacent), which
+    # is the exact necessary condition. Pattern 5 names
+    # run to 4 spaced words (database connection
+    # password class), so its candidates include
+    # triples/quadruples; the others keep pairs.
+    if "candidate_tokens" not in ctx:
+        ctx["candidate_tokens"] = \
+            _CANDIDATE_TOKEN_RE.findall(folded)
+    tokens = ctx["candidate_tokens"]
+    width_key = "ngrams4" if index == 5 \
+        else "ngrams2"
+    if width_key not in ctx:
+        max_width = 4 if index == 5 else 2
+        candidates = list(dict.fromkeys(tokens))
+        for width in range(2, max_width + 1):
+            candidates.extend(dict.fromkeys(
+                "_".join(tokens[i:i + width])
+                for i in range(len(tokens) - width + 1)))
+        ctx[width_key] = candidates
+    candidates = ctx[width_key]
+    seg_cache = ctx.setdefault("candidate_segments", {})
     result = False
-    tokens = list(dict.fromkeys(
-        _CANDIDATE_TOKEN_RE.findall(folded)))
-    # Adjacent pairs cover spaced names (seed phrase).
-    candidates = list(tokens)
-    candidates.extend(
-        f"{a}_{b}" for a, b in zip(tokens, tokens[1:]))
     for candidate in candidates:
         verdict = cache.get((index, candidate))
         if verdict is None:
             verdict = False
-            segments = re.split(r"[_-]", candidate)
+            if candidate not in seg_cache:
+                segments = re.split(r"[_-]", candidate)
+                # Audit33 L5: only segments that can carry
+                # an anchor (3+ chars) are judged per
+                # index; underscore-dense candidates have
+                # none, so the per-index scan is empty
+                # instead of thousands of 1-char segments.
+                seg_cache[candidate] = (segments, [
+                    (pos, segment)
+                    for pos, segment in enumerate(segments)
+                    if len(segment) >= 3])
+            segments, anchored = seg_cache[candidate]
             # Audit32: bound the window scan. The old
             # all-windows loop was superlinear on
             # underscore-dense text (one token, thousands
@@ -4331,26 +4407,66 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
             # sub-window of at most 3 segments. The
             # 6-segment / 64-char bound is wider than
             # that; raise it if a longer name is ever
-            # added to those patterns.
+            # added to those patterns. Pattern 5 names
+            # are specific alternatives extracted whole;
+            # the same 6/64 window bound covers them
+            # (longest extracted name is under it).
             anchors, anchor_re = _name_anchors(index)
             starts = set()
-            for pos, segment in enumerate(segments):
+            for pos, segment in anchored:
                 if segment in anchors or (
                         len(segment) >= 5
                         and anchor_re.search(segment)):
                     starts.update(range(
                         max(0, pos - 5), pos + 1))
             for lo in sorted(starts):
-                width = 0
+                # Audit33 L5: a name glued to a prefix
+                # inside one segment (xpassword,
+                # userpassword) matches pattern 48
+                # ungated but no whole-segment window
+                # matches, so the gate leaked it (also on
+                # v110). Judge suffixes of the first
+                # segment starting at an anchor occurrence
+                # too; over-triggering only runs the
+                # pattern, never skips a real name.
+                firsts = [segments[lo]]
+                if len(segments[lo]) >= 5:
+                    # Only a suffix within the 64-char
+                    # window bound can match, so judge
+                    # anchor starts in the last 64 chars
+                    # only (a password-repeat token would
+                    # otherwise slice/match every suffix).
+                    seg = segments[lo]
+                    firsts.extend(
+                        seg[m.start():]
+                        for m in anchor_re.finditer(
+                            seg, max(0, len(seg) - 64))
+                        if m.start() > 0)
+                rest_width = 0
                 for hi in range(
                         lo + 1,
                         min(len(segments), lo + 6) + 1):
-                    width += len(segments[hi - 1]) + 1
-                    if width > 64:
+                    if hi > lo + 1:
+                        rest_width += \
+                            len(segments[hi - 1]) + 1
+                    if rest_width > 64:
                         break
-                    window = "_".join(segments[lo:hi])
-                    if name_re.match(window):
-                        verdict = True
+                    rest = segments[lo + 1:hi]
+                    for first in firsts:
+                        if len(first) + rest_width > 64:
+                            continue
+                        window = "_".join([first] + rest)
+                        # Audit33 L5: pattern 5 carries
+                        # literal-space name alternatives
+                        # (seed phrase) beside [_-] forms;
+                        # judge both joins.
+                        if name_re.match(window) or (
+                                rest and name_re.match(
+                                    " ".join(
+                                        [first] + rest))):
+                            verdict = True
+                            break
+                    if verdict:
                         break
                 if verdict:
                     break
@@ -4369,11 +4485,13 @@ def _candidate_name_may_match(index, folded, ctx) -> bool:
 # collapsed to a single entry (index 55) and patterns
 # 52/54/48 were gated on the wrong name alternation
 # (pan_no leaked through jobs scrub).
+_CANDIDATE5_GATE_RE = re.compile(r"(?!x)x5")
 _CANDIDATE52_GATE_RE = re.compile(r"(?!x)x52")
 _CANDIDATE54_GATE_RE = re.compile(r"(?!x)x54")
 _CANDIDATE48_GATE_RE = re.compile(r"(?!x)x48")
 _CANDIDATE55_GATE_RE = re.compile(r"(?!x)x55")
-_CANDIDATE_GATES = {_CANDIDATE52_GATE_RE: 52,
+_CANDIDATE_GATES = {_CANDIDATE5_GATE_RE: 5,
+                    _CANDIDATE52_GATE_RE: 52,
                     _CANDIDATE54_GATE_RE: 54,
                     _CANDIDATE48_GATE_RE: 48,
                     _CANDIDATE55_GATE_RE: 55}
@@ -4460,7 +4578,13 @@ def _pattern64_may_match(folded, ctx) -> bool:
 
 def _audit30_gate_triggers():
     triggers = list(_RESULT_PATTERN_TRIGGERS)
-    triggers[5] = ((_P5_VALUE_GATE_RE,), (_LETTER_GATE_RE,))
+    # Audit33 L5: pattern 5 also needs a candidate name
+    # from its own alternation (header/CLI-dense text
+    # with a digit paid the 10k-char pattern per line
+    # beside non-credential names). Last group: only
+    # judged when the cheap value/letter gates pass.
+    triggers[5] = ((_P5_VALUE_GATE_RE,), (_LETTER_GATE_RE,),
+                   ((_CANDIDATE5_GATE_RE,)))
     triggers[23] = triggers[23] + ((_HEX_PAIRS_GATE_RE,),)
     triggers[34] = ((_NAME_WS_VALUE_GATE_RE,),)
     triggers[43] = triggers[43] + (("hai", "tha", "thi"),)
@@ -4535,6 +4659,8 @@ _GATE_STEMS = (
 _WORD_SEPARATOR_RE = re.compile(
     r"\s(?:is|was|equals|equal\s+to|set\s+to)\s")
 _DIGIT_RE = re.compile(r"[0-9]")
+_ALPHA16_RE = re.compile(r"[A-Za-z]{16,}")
+_RUN51_RE = re.compile(r"[A-Za-z0-9]{51,}")
 
 
 def _gate_stem_present(folded, bigrams) -> bool:
@@ -4561,6 +4687,42 @@ def _gate_may_match(trigger, folded, text, bigrams,
         if "stem" not in ctx:
             ctx["stem"] = _gate_stem_present(folded, bigrams)
         return ctx["stem"]
+    # Audit33 L5: cheap necessary conditions before the
+    # expensive gate regex searches (equals-dense text
+    # paid the separator/value gate lookaheads at every
+    # '='; header/CLI/underscore shapes likewise).
+    # Each is exact for its gate's arms:
+    # sep-value needs a digit, a quote, or a 16+ alpha
+    # run; p5-value needs a digit or a quote; hash needs
+    # $/{/*, a hash substring, or a 51+ char run;
+    # name-ws/name-is need a credential stem plus a
+    # digit or quote; hex-pairs need a space.
+    if trigger is _SEP_VALUE_GATE_RE:
+        if "digit" not in ctx:
+            ctx["digit"] = _DIGIT_RE.search(text) is not None
+        return ctx["digit"] or "'" in text or '"' in text \
+            or _ALPHA16_RE.search(text) is not None
+    if trigger is _P5_VALUE_GATE_RE:
+        if "digit" not in ctx:
+            ctx["digit"] = _DIGIT_RE.search(text) is not None
+        return ctx["digit"] or "'" in text or '"' in text
+    if trigger is _HASH_GATE_RE:
+        return any(c in text for c in "${*") or any(
+            sub in folded for sub in (
+                "scrypt", "pbkdf2", "aqaaaa", "md5", "0x",
+                "prv")) or _RUN51_RE.search(text) is not None
+    if trigger is _NAME_WS_VALUE_GATE_RE or \
+            trigger is _NAME_IS_VALUE_GATE_RE:
+        if "digit" not in ctx:
+            ctx["digit"] = _DIGIT_RE.search(text) is not None
+        if not ctx["digit"] and "'" not in text \
+                and '"' not in text:
+            return False
+        if "stem" not in ctx:
+            ctx["stem"] = _gate_stem_present(folded, bigrams)
+        return ctx["stem"]
+    if trigger is _HEX_PAIRS_GATE_RE:
+        return " " in text
     if trigger is _VALUE_GATE_RE:
         if "digit" not in ctx:
             ctx["digit"] = _DIGIT_RE.search(text) is not None
@@ -5136,11 +5298,16 @@ def _variant_scrub(text: str, scrub) -> str:
         if any(unicodedata.category(ch) in ("Mn", "Me")
                or unicodedata.normalize("NFD", ch) != ch
                for ch in set(folded)):
-            folded = "".join(
-                ch for ch in unicodedata.normalize(
-                    "NFD", folded)
-                if unicodedata.category(ch)
-                not in ("Mn", "Me"))
+            # Audit33 L5: translate the distinct Mn/Me
+            # chars present (C-speed) instead of a
+            # per-char Python join over the whole text.
+            # Exact: removes the same character set.
+            _nfd = unicodedata.normalize("NFD", folded)
+            _marks = {ord(ch): None for ch in set(_nfd)
+                      if unicodedata.category(ch)
+                      in ("Mn", "Me")}
+            folded = _nfd.translate(_marks) if _marks \
+                else _nfd
         if folded != text:
             scrubbed = scrub(folded)
             if scrubbed != folded:

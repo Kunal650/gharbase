@@ -1720,10 +1720,66 @@ _DANGEROUS_SCHEMES = ("javascript", "vbscript") \
 _JS_SCHEME = (r"(?:" + r"|".join(
     _scheme_pattern(word) for word in _DANGEROUS_SCHEMES)
     + r")[\t\r\n]*")
-_DATA_HTML_SCHEME = (_scheme_pattern("data") + r"[\t\r\n]*:"
-                     r"[\t\r\n]*" + _scheme_pattern("text")
-                     + r"[\t\r\n]*/[\t\r\n]*"
-                     + _scheme_pattern("html"))
+# Audit33 data-L1: the dangerous data: rule named exactly
+# data:text/html, so a click/navigation target carrying a
+# script-bearing document under another MIME type stored
+# everywhere its text/html twin refused (PDF /URI, OOXML
+# <a href>/hyperlink rel/HYPERLINK field/formula, txt/md
+# markdown link): navigating to a data:image/svg+xml or
+# data:application/xhtml+xml document runs its script,
+# and application/xml / text/xml / text/xhtml documents
+# can carry XHTML/SVG script the same way. The named set
+# below is judged wherever the text/html rule ran, with
+# one carve-out: image/svg+xml is an ordinary image
+# source, so image-context uses (img src/srcset/poster,
+# style url(), OOXML image/use/feImage href, a markdown
+# image embed) keep it allowed exactly as before, while
+# the non-image document types refuse there too, like
+# text/html always did. Tab/CR/LF may sit between the
+# letters and around the colon, slash and plus, as
+# browsers strip them from the URL before parsing it.
+_ACTIVE_DOC_MIMES = (
+    "text/html", "image/svg+xml", "application/xhtml+xml",
+    "text/xhtml", "application/xml", "text/xml")
+_IMAGE_CONTEXT_DOC_MIMES = tuple(
+    mime for mime in _ACTIVE_DOC_MIMES
+    if mime != "image/svg+xml")
+
+
+def _data_doc_scheme(mimes, space: bool = False) -> str:
+    """data:<active-document MIME> pattern fragment.
+    ``space`` also allows a literal space around the
+    colon, slash and plus: a MIME parser trims HTTP
+    whitespace there, so href="data: image/svg+xml"
+    navigates to the SVG document. Markdown/autolink
+    destinations keep the tab-only form -- a space ends
+    the destination, so it is not that URL there."""
+    sep = r"[ \t\r\n]*" if space else r"[\t\r\n]*"
+    alternatives = []
+    for mime in mimes:
+        type_word, subtype = mime.split("/", 1)
+        parts = [_scheme_pattern(type_word),
+                 sep + r"/" + sep]
+        for index, piece in enumerate(subtype.split("+")):
+            if index:
+                parts.append(sep + r"\+" + sep)
+            parts.append(_scheme_pattern(piece))
+        alternatives.append("".join(parts))
+    return (_scheme_pattern("data") + r"[\t\r\n]*:"
+            + sep + r"(?:"
+            + "|".join(alternatives) + r")")
+
+
+_DATA_DOC_SCHEME = _data_doc_scheme(_ACTIVE_DOC_MIMES)
+_DATA_DOC_SCHEME_NO_SVG = _data_doc_scheme(
+    _IMAGE_CONTEXT_DOC_MIMES)
+_DATA_SVG_SCHEME = _data_doc_scheme(("image/svg+xml",))
+_DATA_DOC_SCHEME_SPACE = _data_doc_scheme(
+    _ACTIVE_DOC_MIMES, space=True)
+_DATA_DOC_SCHEME_NO_SVG_SPACE = _data_doc_scheme(
+    _IMAGE_CONTEXT_DOC_MIMES, space=True)
+# Backwards-compatible name: the full active-document set.
+_DATA_HTML_SCHEME = _DATA_DOC_SCHEME
 # Audit16 data-L3: browsers strip leading C0-control-or-space
 # from a URL (WHATWG), and an entity spelling (&#1;javascript:)
 # keeps the source plain ASCII past the forbidden-control scan.
@@ -1745,11 +1801,31 @@ _ACTIVE_URL_ATTRS = (
     r"(?:href|src|action|formaction|xlink:href|background|dynsrc"
     r"|lowsrc|srcset|imagesrcset|poster|cite|longdesc|manifest"
     r"|data|code|codebase|archive|classid|profile|usemap)")
+# Audit33 data-L1: split by context. Navigation/link
+# attributes (href/action/formaction and kin; the tags
+# whose href/src loads a document -- iframe/object/embed/
+# form/base/link/style/frame -- are refused by name, and
+# <svg>/<script> by marker) refuse every active-document
+# MIME, image/svg+xml included. Image/media-source
+# attributes (src on the surviving img/video/audio/
+# source/track/input vocabulary, background/dynsrc/
+# lowsrc/poster/srcset) keep data:image/svg+xml allowed
+# and refuse the non-image document types.
+_ACTIVE_NAV_ATTRS = (
+    r"(?:href|action|formaction|xlink:href|cite|longdesc"
+    r"|manifest|data|code|codebase|archive|classid|profile"
+    r"|usemap)")
+_ACTIVE_IMAGE_ATTRS = (
+    r"(?:src|background|dynsrc|lowsrc|srcset|imagesrcset"
+    r"|poster)")
 _ACTIVE_ATTR_SCHEME_RE = re.compile(
     r"\b" + _ACTIVE_URL_ATTRS + r"\s*=\s*[\"']?"
     + _URL_LEAD + _JS_SCHEME + r"\s*:"
-    r"|\b" + _ACTIVE_URL_ATTRS + r"\s*=\s*[\"']?"
-    + _URL_LEAD + _DATA_HTML_SCHEME, re.IGNORECASE)
+    r"|\b" + _ACTIVE_NAV_ATTRS + r"\s*=\s*[\"']?"
+    + _URL_LEAD + _DATA_DOC_SCHEME_SPACE
+    + r"|\b" + _ACTIVE_IMAGE_ATTRS + r"\s*=\s*[\"']?"
+    + _URL_LEAD + _DATA_DOC_SCHEME_NO_SVG_SPACE,
+    re.IGNORECASE)
 # Audit18 data-L1 (cont.): a srcset value is a candidate LIST --
 # the scheme rule above only judges the first candidate, so
 # srcset="a.png 1x, javascript:..." stored. Every comma-split
@@ -1766,9 +1842,14 @@ _SRCSET_ATTR_RE = re.compile(
 _STYLE_ATTR_RE = re.compile(
     r"\bstyle\s*=\s*"
     r"(?:\"([^\"]*)\"|'([^']*)'|([^\s>]*))", re.IGNORECASE)
+# Audit33 data-L1: a style url() is an image context
+# (background/cursor/content), so data:image/svg+xml
+# stays allowed there; the non-image document types
+# refuse like text/html always did.
 _STYLE_URL_ACTIVE_RE = re.compile(
     r"url\s*\(\s*[\"']?" + _URL_LEAD + _JS_SCHEME + r"\s*:"
-    r"|url\s*\(\s*[\"']?" + _URL_LEAD + _DATA_HTML_SCHEME,
+    r"|url\s*\(\s*[\"']?" + _URL_LEAD
+    + _DATA_DOC_SCHEME_NO_SVG_SPACE,
     re.IGNORECASE)
 _STYLE_EXPRESSION_RE = re.compile(r"expression\s*\(", re.IGNORECASE)
 # Audit19 data-L2: the legacy-CSS script shapes beside
@@ -1892,8 +1973,10 @@ def _srcset_value_has_active(value: str) -> bool:
         # an active scheme. d.png still reaches the judge,
         # which now refuses it at the second character.
         lead = target.lstrip(_C0_SPACE)
+        # Audit33 data-L1: srcset is an image context.
         if lead and lead[0] in "jJvVdDmMsSfF" \
-                and _active_url_scheme(target):
+                and _active_url_scheme(
+                    target, image_context=True):
             return True
     return False
 
@@ -1920,14 +2003,104 @@ def _tag_style_srcset_has_active(compact: str) -> bool:
                 return True
     return False
 
+# Audit33 data-L1/L2: inline-link and reference-definition
+# targets refuse every active-document MIME, and the
+# autolink alternative -- which judged only the dangerous
+# schemes, so <data:text/html,...> stored while its
+# [x](data:text/html,...) twin refused -- judges the
+# data: document set too. A reference definition refuses
+# fail-closed even for image/svg+xml: the definition
+# alone does not say whether a link or an image use
+# consumes it, and the use may sit in another scan
+# window. An inline image embed ![alt](data:image/
+# svg+xml,...) is an image context and stays allowed;
+# _md_link_has_active below makes that one distinction,
+# which the flat regex cannot (the label sits between
+# the "!" and the "](" anchor).
 _ACTIVE_MD_LINK_RE = re.compile(
     r"\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _JS_SCHEME + r"\s*:"
-    r"|\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _DATA_HTML_SCHEME
+    r"|\]\(" + _URL_LEAD + r"<?" + _URL_LEAD + _DATA_DOC_SCHEME
     + r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:" + _URL_LEAD + r"<?"
     + _URL_LEAD + _JS_SCHEME + r"\s*:"
     r"|^[ \t]{0,3}\[[^\]\n]{0,200}\]:" + _URL_LEAD + r"<?"
-    + _URL_LEAD + _DATA_HTML_SCHEME
-    + r"|<" + _URL_LEAD + _JS_SCHEME + r"\s*:", re.MULTILINE)
+    + _URL_LEAD + _DATA_DOC_SCHEME
+    + r"|<" + _URL_LEAD + _JS_SCHEME + r"\s*:"
+    + r"|<" + _URL_LEAD + _DATA_DOC_SCHEME, re.MULTILINE)
+_DATA_SVG_SCHEME_RE = re.compile(_DATA_SVG_SCHEME,
+                                 re.IGNORECASE)
+# Bracket/bang/backslash tokens in a markdown label,
+# literal or character-reference spelled (the entity
+# pass judges the raw spelling, so its image-embed
+# check must read the same tokens the decoder would).
+_MD_LABEL_TOKEN_RE = re.compile(
+    r"\\|!|\[|\]|&(?:#0*+(?:91|93|33|92)(?![0-9]);?"
+    r"|#[xX]0*+(?:5[bB]|5[dD]|21|5[cC])"
+    r"(?![0-9A-Fa-f]);?)")
+_MD_LABEL_SCAN_CHARS = 8192
+
+
+def _md_image_embed(window: str, close_pos: int) -> bool:
+    """The "]" at ``close_pos`` closes a ![label] image
+    embed (Audit33 data-L1). Bounded backward token scan
+    with bracket balancing; an opening bracket outside
+    the bound, or none at all, is not provably an image
+    and the caller refuses fail-closed."""
+    start = max(0, close_pos - _MD_LABEL_SCAN_CHARS)
+    tokens = []
+    for match in _MD_LABEL_TOKEN_RE.finditer(
+            window, start, close_pos):
+        text = match.group(0)
+        if text in ("\\", "!", "[", "]"):
+            kind = text
+        else:
+            digits = text[2:].rstrip(";")
+            code = int(digits[1:], 16) \
+                if digits[:1] in ("x", "X") \
+                else int(digits, 10)
+            kind = chr(code)
+        tokens.append((kind, match.start(), match.end()))
+
+    def escaped(index: int) -> bool:
+        count = 0
+        pos = tokens[index][1]
+        index -= 1
+        while index >= 0 and tokens[index][0] == "\\" \
+                and tokens[index][2] == pos:
+            count += 1
+            pos = tokens[index][1]
+            index -= 1
+        return count % 2 == 1
+
+    depth = 0
+    for index in range(len(tokens) - 1, -1, -1):
+        kind = tokens[index][0]
+        if kind not in ("[", "]") or escaped(index):
+            continue
+        if kind == "]":
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            # The opening bracket: an image embed only
+            # when an unescaped "!" directly precedes it.
+            return index > 0 \
+                and tokens[index - 1][0] == "!" \
+                and tokens[index - 1][2] == tokens[index][1] \
+                and not escaped(index - 1)
+    return False
+
+
+def _md_link_has_active(window: str) -> bool:
+    """_ACTIVE_MD_LINK_RE verdict with the markdown
+    image-embed carve-out for data:image/svg+xml."""
+    for match in _ACTIVE_MD_LINK_RE.finditer(window):
+        if match.group(0).startswith("](") \
+                and _DATA_SVG_SCHEME_RE.search(
+                    match.group(0)) \
+                and _md_image_embed(window, match.start()):
+            continue
+        return True
+    return False
 # One tag is scanned quote-aware up to this many characters; the
 # chunk-overlap tail matches it so a tag split across chunks is
 # still seen whole. A tag not closing within the window while
@@ -2907,7 +3080,16 @@ _PDF_SCAN_TAIL = 32768
 MAX_PDF_PAGE_POINTS = 20_000
 MAX_PDF_PAGE_AREA = 100_000_000
 MAX_PDF_USER_UNIT = 100
-_PDF_NUMBER = rb"[+-]?(?:\d{1,15}(?:\.\d{1,6})?|\.\d{1,6})"
+# Audit33 data-L3: the number pattern capped the digit
+# shape (15 integer / 6 fraction digits), so a direct box
+# or UserUnit spelled with 16+ integer digits, 7+
+# fraction digits, leading zeros past the cap, or a
+# trailing-dot real never matched and was never judged,
+# while its in-shape twin refused. The pattern now
+# accepts every PDF number spelling and _pdf_number_value
+# judges it in bounded form, so no digit shape bypasses
+# the cap and no absurd digit run reaches float().
+_PDF_NUMBER = rb"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
 _PDF_BOX_RE = re.compile(
     rb"/(?:MediaBox|CropBox|TrimBox|BleedBox|ArtBox)"
     rb"(?![A-Za-z0-9])" + _PDF_SEP_STAR + rb"\["
@@ -2973,10 +3155,35 @@ _PDF_ESCAPED_MARKER_PRESENT_RE = re.compile(
     rb"(?![A-Za-z0-9])[^]]*#")
 
 
+def _pdf_number_value(raw: bytes) -> float:
+    """Bounded value of one _PDF_NUMBER match (Audit33
+    data-L3). Leading zeros and fraction digits past the
+    judgement precision are dropped before float(), and
+    an integer part past 15 significant digits is scaled
+    by a capped power of ten, so the result is always
+    finite (at most ~1e300) however long the digit run:
+    a huge coordinate still exceeds every cap, two huge
+    near-equal coordinates subtract like the doubles a
+    renderer parses, and inf-inf NaN can never judge a
+    box small. Only the first 15 significant integer
+    digits and 30 fraction digits are converted, so the
+    cost is independent of the digit-run length."""
+    text = raw.decode("ascii")
+    sign = -1.0 if text.startswith("-") else 1.0
+    text = text.lstrip("+-")
+    integer, _dot, fraction = text.partition(".")
+    significant = integer.lstrip("0")
+    if len(significant) > 15:
+        exponent = min(len(significant) - 15, 285)
+        return sign * int(significant[:15]) \
+            * 10.0 ** exponent
+    return sign * float(
+        (significant or "0") + "." + fraction[:30])
+
+
 def _pdf_geometry_too_large(window: bytes) -> bool:
     """Absurd declared page geometry in one scan window
-    (Audit19 data-L4). Numbers are digit-capped in the
-    patterns, so float() here is bounded and total."""
+    (Audit19 data-L4, digit shapes Audit33 data-L3)."""
     if b"Box" not in window and b"UserUnit" not in window \
             and b"#" not in window:
         return False
@@ -2987,14 +3194,14 @@ def _pdf_geometry_too_large(window: bytes) -> bool:
         if names and names == _PDF_SAFE_BOX_RE.subn(
                 b"", window)[1]:
             return False
-    units = [float(value) for value in
+    units = [_pdf_number_value(value) for value in
              _PDF_USER_UNIT_RE.findall(window)]
     # Audit21 data-M1: escaped twins only when an escape is
     # actually present in a marker position (see gate above).
     escaped = b"#" in window and \
         _PDF_ESCAPED_MARKER_PRESENT_RE.search(window)
     if escaped:
-        units += [float(value) for value in
+        units += [_pdf_number_value(value) for value in
                   _PDF_USER_UNIT_ESCAPED_RE.findall(window)]
     unit = max(units, default=1.0)
     if unit > MAX_PDF_USER_UNIT or unit <= 0:
@@ -3003,7 +3210,8 @@ def _pdf_geometry_too_large(window: bytes) -> bool:
     if escaped:
         boxes += _PDF_BOX_ESCAPED_RE.findall(window)
     for raw in boxes:
-        x0, y0, x1, y1 = (float(value) for value in raw)
+        x0, y0, x1, y1 = (_pdf_number_value(value)
+                          for value in raw)
         width, height = abs(x1 - x0), abs(y1 - y0)
         if width > MAX_PDF_PAGE_POINTS \
                 or height > MAX_PDF_PAGE_POINTS \
@@ -3543,8 +3751,14 @@ _PDF_SIMPLE_JUDGED_RES = {
 # Audit25 data-L3: handler schemes judge here too, so a
 # click-only /URI(ms-word:...) refuses like the txt/docx
 # twin.
+# Audit33 data-L1: a /URI target is a navigation target,
+# so every active-document MIME judges here, svg
+# included. The longest target (data:application/
+# xhtml+xml, 28 chars) widens the safe-string decision
+# span below from 20 to 32 chars.
 _PDF_URI_SCHEME_TARGETS = (
-    "javascript:", "vbscript:", "data:text/html") + tuple(
+    "javascript:", "vbscript:") + tuple(
+    "data:" + mime for mime in _ACTIVE_DOC_MIMES) + tuple(
     word + ":" for word in _HANDLER_SCHEMES)
 _PDF_CONTROL_RUN_RE = re.compile(rb"[\x00-\x20\x7f]+")
 _PDF_DIGITS_RE = re.compile(rb"\d+")
@@ -3554,7 +3768,7 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # dense-shape CPU class. A literal string is safe-shaped
 # when its raw prefix, after reader-stripped padding, does
 # not spell a dangerous scheme and no escape or NUL sits
-# within the scheme-decision span (padding + 20 chars: an
+# within the scheme-decision span (padding + 32 chars: an
 # escape-spelled or UTF-16 scheme is a candidate for the
 # Python judge below, never safe-shaped). A hex string is
 # safe-shaped in its ordinary contiguous form when its
@@ -3584,7 +3798,7 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # would only move the cliff, and the tail proves
 # nothing the lookaheads do not: the exact judge
 # decides on the scheme prefix alone (every target is
-# at most 14 chars, inside the 20-char decision span
+# at most 28 chars, inside the 32-char decision span
 # the second lookahead keeps free of controls and
 # escapes, BOM/NUL spellings included), returning
 # False as soon as the prefix diverges or the string
@@ -3595,10 +3809,12 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # flat scan judged it before.
 _PDF_SAFE_LITERAL = (
     rb"\((?![\x00-\x20\x7f]*(?:"
-    + b"|".join(target.encode()
+    # Audit33 data-L1: re.escape -- the "+" in
+    # image/svg+xml is a literal, not a quantifier.
+    + b"|".join(re.escape(target.encode())
                 for target in _PDF_URI_SCHEME_TARGETS)
     + rb"))"
-    rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,20}"
+    rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,32}"
     rb"[\x00-\x20\x7f\\])")
 # Audit30 data-L1 (Task 627): the hex control pair is
 # every C0 pair (00-1f, spelled [01][0-9a-f]) plus space
@@ -3670,7 +3886,7 @@ _PDF_SAFE_HEX = (
     rb"(?!(?:" + _PDF_HEX_WS + _PDF_HEX_CONTROL_PAIR
     + rb")*+"
     rb"(?:" + _PDF_HEX_WS + rb"[0-9A-Fa-f]"
-    + _PDF_HEX_WS + rb"[0-9A-Fa-f]){0,20}"
+    + _PDF_HEX_WS + rb"[0-9A-Fa-f]){0,32}"
     + _PDF_HEX_WS + _PDF_HEX_CONTROL_PAIR + rb")"
     rb"[0-9A-Fa-f \x00\t\n\r\f\v]*+>")
 _PDF_SAFE_STRING = rb"(?:%s|%s)" % (_PDF_SAFE_LITERAL,
@@ -6061,9 +6277,37 @@ def _named_spelling_pattern(name: str) -> str:
         _entity_char_pattern(char) for char in name) + r";?"
 
 
+# Audit33 data-L1: the inert proof must not skip a tag
+# carrying an active-document data: target. A generic
+# value bans every such MIME anywhere (title="href=
+# data:image/svg+xml" is re-read by the scheme judge);
+# an image-context attribute value bans only the
+# non-image types, so dense <img src="data:image/
+# svg+xml,..."> still skips in C.
+_INERT_DATA_DOC = (
+    r"data:[ \t\r\n]*(?:text[ \t\r\n]*/[ \t\r\n]*html"
+    r"|image[ \t\r\n]*/[ \t\r\n]*svg[ \t\r\n]*\+"
+    r"[ \t\r\n]*xml"
+    r"|application[ \t\r\n]*/[ \t\r\n]*xhtml"
+    r"[ \t\r\n]*\+[ \t\r\n]*xml"
+    r"|text[ \t\r\n]*/[ \t\r\n]*xhtml"
+    r"|application[ \t\r\n]*/[ \t\r\n]*xml"
+    r"|text[ \t\r\n]*/[ \t\r\n]*xml)")
+_INERT_DATA_DOC_NO_SVG = (
+    r"data:[ \t\r\n]*(?:text[ \t\r\n]*/[ \t\r\n]*html"
+    r"|application[ \t\r\n]*/[ \t\r\n]*xhtml"
+    r"[ \t\r\n]*\+[ \t\r\n]*xml"
+    r"|text[ \t\r\n]*/[ \t\r\n]*xhtml"
+    r"|application[ \t\r\n]*/[ \t\r\n]*xml"
+    r"|text[ \t\r\n]*/[ \t\r\n]*xml)")
 _INERT_DANGER = (
-    r"(?:java[sſ]cript|vb[sſ]cript|data:text/html"
-    r"|expre[sſ][sſ]ion\s*\(|behavior\s*:|-moz-binding\s*:"
+    r"(?:java[sſ]cript|vb[sſ]cript|" + _INERT_DATA_DOC
+    + r"|expre[sſ][sſ]ion\s*\(|behavior\s*:|-moz-binding\s*:"
+    r"|url\s*\(|\\|/\*)")
+_INERT_DANGER_NO_SVG = (
+    r"(?:java[sſ]cript|vb[sſ]cript|"
+    + _INERT_DATA_DOC_NO_SVG
+    + r"|expre[sſ][sſ]ion\s*\(|behavior\s*:|-moz-binding\s*:"
     r"|url\s*\(|\\|/\*)")
 # Audit25 data-L3: handler schemes (file:/shell:/ms-word:
 # and kin) are ordinary English words in a caption --
@@ -6085,6 +6329,9 @@ _INERT_HANDLER_SCHEME = (
 _INERT_DANGER_STRICT = (
     r"(?:" + _INERT_DANGER + r"|" + _INERT_HANDLER_SCHEME
     + r")")
+_INERT_DANGER_IMAGE = (
+    r"(?:" + _INERT_DANGER_NO_SVG + r"|"
+    + _INERT_HANDLER_SCHEME + r")")
 _INERT_DANGER_GENERIC = (
     r"(?:" + _INERT_DANGER
     + r"|[=\(,]\s*[\"']?\s*" + _INERT_HANDLER_SCHEME + r")")
@@ -6093,11 +6340,16 @@ _INERT_ENTITY = (
     r"|&(?:tab|newline|colon|amp|lt|gt|quot|apos);?)")
 
 
-def _inert_quoted_value(quote: str, strict: bool = False) -> str:
+def _inert_quoted_value(quote: str, kind: str = "") -> str:
+    # kind: "" generic, "nav" navigation attribute,
+    # "image" image-context attribute (Audit33 data-L1).
     start = (
-        r"java[sſ]cript\s*:|vb[sſ]cript\s*:|data:text/html"
-        + (r"|" + _INERT_HANDLER_SCHEME if strict else ""))
-    danger = (_INERT_DANGER_STRICT if strict
+        r"java[sſ]cript\s*:|vb[sſ]cript\s*:|"
+        + (_INERT_DATA_DOC_NO_SVG if kind == "image"
+           else _INERT_DATA_DOC)
+        + (r"|" + _INERT_HANDLER_SCHEME if kind else ""))
+    danger = (_INERT_DANGER_STRICT if kind == "nav"
+              else _INERT_DANGER_IMAGE if kind == "image"
               else _INERT_DANGER_GENERIC)
     return (
         quote
@@ -6123,12 +6375,13 @@ def _inert_entity_quoted_value(quote: str) -> str:
         + _INERT_ENTITY + r")*+" + quote)
 
 
-def _inert_value(strict: bool = False) -> str:
-    danger = (_INERT_DANGER_STRICT if strict
+def _inert_value(kind: str = "") -> str:
+    danger = (_INERT_DANGER_STRICT if kind == "nav"
+              else _INERT_DANGER_IMAGE if kind == "image"
               else _INERT_DANGER_GENERIC)
     return (
-        r"(?:" + _inert_quoted_value('"', strict)
-        + r"|" + _inert_quoted_value("'", strict)
+        r"(?:" + _inert_quoted_value('"', kind)
+        + r"|" + _inert_quoted_value("'", kind)
         + r"|" + _inert_entity_quoted_value('"')
         + r"|" + _inert_entity_quoted_value("'")
         + r"|\"" + _INERT_ENTITY + r"\""
@@ -6143,11 +6396,15 @@ def _inert_value(strict: bool = False) -> str:
 
 _INERT_VALUE = _inert_value()
 # URL-bearing attributes (the _ACTIVE_URL_ATTRS vocabulary)
-# take the strict value; every other attribute name takes
-# the generic value, and handler/ping names take neither.
+# take the strict value for their context (Audit33
+# data-L1: navigation vs image); every other attribute
+# name takes the generic value, and handler/ping names
+# take neither.
 _INERT_ATTR = (
-    r"(?:(?:" + _ACTIVE_URL_ATTRS + r")(?![a-z0-9_-])"
-    r"(?:\s*=\s*" + _inert_value(strict=True) + r")?"
+    r"(?:(?:" + _ACTIVE_NAV_ATTRS + r")(?![a-z0-9_-])"
+    r"(?:\s*=\s*" + _inert_value("nav") + r")?"
+    r"|(?:" + _ACTIVE_IMAGE_ATTRS + r")(?![a-z0-9_-])"
+    r"(?:\s*=\s*" + _inert_value("image") + r")?"
     r"|(?!(?:on[a-z][a-z0-9]*|ping)(?![a-z0-9_-])\s*=)"
     r"(?!" + _ACTIVE_URL_ATTRS + r"(?![a-z0-9_-]))"
     r"[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*)?"
@@ -6300,6 +6557,7 @@ _SCAN_EQUALS = r"(?:=|&" + _ref_alternatives([61]) + r")"
 _SCAN_LPAREN = r"(?:\(|&" + _ref_alternatives([40]) + r")"
 _SCAN_SLASH = r"(?:/|&" + _ref_alternatives([47]) + r")"
 _SCAN_DASH = r"(?:-|&" + _ref_alternatives([45]) + r")"
+_SCAN_PLUS = r"(?:\+|&" + _ref_alternatives([43]) + r")"
 
 
 def _word_token(word: str, first: str = "",
@@ -6328,21 +6586,42 @@ def _word_token(word: str, first: str = "",
     return "".join(parts)
 
 
-def _scheme_token(first: str = "", md: bool = False) -> str:
+def _scheme_token(first: str = "", md: bool = False,
+                  image_context: bool = False,
+                  space_ok: bool = False) -> str:
     """Dangerous scheme in decoded form, mirroring
-    _JS_SCHEME/_DATA_HTML_SCHEME plus the whitespace run
+    _JS_SCHEME/_DATA_DOC_SCHEME plus the whitespace run
     before the colon (Audit25 data-L3 handler schemes
-    included)."""
+    included; Audit33 data-L1 active-document MIMEs,
+    image/svg+xml dropped in an image context)."""
+    mimes = (_IMAGE_CONTEXT_DOC_MIMES if image_context
+             else _ACTIVE_DOC_MIMES)
+    # space_ok (tag triggers only): a decoded space/C0
+    # around the MIME separators is HTTP whitespace a
+    # MIME parser trims, so href="data: image/svg+xml"
+    # is a trigger; a markdown destination ends at the
+    # space and keeps the tab-only form.
+    sep = (_SCAN_CTRL if not space_ok else
+           r"(?:[\x00-\x20]|&(?:"
+           + _SCAN_LEAD_REFS + r"))*+")
+    mime_alternatives = []
+    for mime in mimes:
+        type_word, subtype = mime.split("/", 1)
+        parts = [_word_token(type_word, md=md), sep,
+                 _SCAN_SLASH, sep]
+        for index, piece in enumerate(subtype.split("+")):
+            if index:
+                parts += [sep, _SCAN_PLUS, sep]
+            parts.append(_word_token(piece, md=md))
+        mime_alternatives.append("".join(parts))
     return (
         r"(?:(?:" + r"|".join(
             _word_token(word, first, md)
             for word in _DANGEROUS_SCHEMES) + r")"
         + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON
         + r"|" + _word_token("data", first, md) + _SCAN_CTRL
-        + _SCAN_COLON + _SCAN_CTRL
-        + _word_token("text", md=md) + _SCAN_CTRL
-        + _SCAN_SLASH + _SCAN_CTRL
-        + _word_token("html", md=md) + r")")
+        + _SCAN_COLON + sep
+        + r"(?:" + r"|".join(mime_alternatives) + r"))")
 
 
 # Audit24 data-M2 (adaptive proof, generalised): a tag can
@@ -6398,8 +6677,8 @@ _TRIGGER_PASSES = {
         r"&" + _ref_alternatives([112, 80])
         + "".join(_letter_token(char) for char in "ing")
         + _SCAN_SPACE + _SCAN_EQUALS),
-    "scheme_lit": re.compile(_scheme_token("lit")),
-    "scheme_ent": re.compile(_scheme_token("ent")),
+    "scheme_lit": re.compile(_scheme_token("lit", space_ok=True)),
+    "scheme_ent": re.compile(_scheme_token("ent", space_ok=True)),
     "expr_lit": re.compile(
         _word_token("expression", "lit") + _SCAN_SPACE
         + _SCAN_LPAREN),
@@ -6420,14 +6699,16 @@ _TRIGGER_PASSES = {
         _SCAN_DASH + _word_token("moz", "ent") + _SCAN_CTRL
         + _SCAN_DASH + _word_token("binding")
         + _SCAN_SPACE + _SCAN_COLON),
+    # Audit33 data-L1: a style url() is an image context,
+    # so url(data:image/svg+xml) is no trigger.
     "url_lit": re.compile(
         _word_token("url", "lit") + _SCAN_SPACE
         + _SCAN_LPAREN + _SCAN_SPACE + r"[\"']?"
-        + _SCAN_LEAD + _scheme_token()),
+        + _SCAN_LEAD + _scheme_token(image_context=True, space_ok=True)),
     "url_ent": re.compile(
         _word_token("url", "ent") + _SCAN_SPACE
         + _SCAN_LPAREN + _SCAN_SPACE + r"[\"']?"
-        + _SCAN_LEAD + _scheme_token()),
+        + _SCAN_LEAD + _scheme_token(image_context=True, space_ok=True)),
 }
 # Reference first letters of the entity-first passes:
 # o p j v d e b m u, both cases; Audit25 data-L3 adds
@@ -6574,7 +6855,9 @@ def _md_link_possible(window: str) -> bool:
     # Audit25 data-L3: handler schemes gate the same way;
     # the colon is part of the gate word so prose "file"
     # or "shell" without a scheme colon stays cheap.
-    gate_words = ("javascript", "vbscript", "data:text/html") \
+    gate_words = ("javascript", "vbscript") \
+        + tuple("data:" + mime
+                for mime in _ACTIVE_DOC_MIMES) \
         + tuple(word + ":" for word in _HANDLER_SCHEMES)
     if any(word in window for word in gate_words):
         return True
@@ -6634,13 +6917,11 @@ _MD_PASSES = (
     re.compile(r"&" + _ref_alternatives([93])
                + r"(?:\(|&" + _ref_alternatives([40])
                + r")" + _MD_TAIL),
-    # Autolink alternative is the dangerous schemes only,
-    # never data:text/html (see _ACTIVE_MD_LINK_RE).
+    # Audit33 data-L2: the autolink alternative judges
+    # the data: active-document set too, like the
+    # literal _ACTIVE_MD_LINK_RE autolink branch.
     re.compile(
-        r"<" + _SCAN_LEAD + r"(?:"
-        + r"|".join(_word_token(word, md=True)
-                    for word in _DANGEROUS_SCHEMES) + r")"
-        + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON),
+        r"<" + _SCAN_LEAD + _scheme_token(md=True)),
     # A reference definition starts a decoded line: at
     # the window start, after a literal newline (the ^
     # anchor), or after a reference/named newline.
@@ -6698,6 +6979,24 @@ def _entity_md_link_possible(window: str) -> bool:
                 is not None))
 
 
+def _entity_md_inline_active(pattern, window: str) -> bool:
+    """One inline-link entity pass, with the Audit33
+    data-L1 markdown image-embed carve-out: a match whose
+    decoded scheme is data:image/svg+xml and whose label
+    is a ![...] embed is an image context, exactly as
+    _md_link_has_active judges the literal spelling.
+    Only the bounded match text is decoded, never the
+    window."""
+    for match in pattern.finditer(window):
+        decoded = _html_decode_for_scan(
+            match.group(0)).lower()
+        if _DATA_SVG_SCHEME_RE.search(decoded) \
+                and _md_image_embed(window, match.start()):
+            continue
+        return True
+    return False
+
+
 def _entity_md_link_has_active(window: str) -> bool:
     """_ACTIVE_MD_LINK_RE over the entity-decoded window,
     judged on the raw spelling (see above)."""
@@ -6705,14 +7004,16 @@ def _entity_md_link_has_active(window: str) -> bool:
         return False
     lit_anchor, lit_rbrack, ent_rbrack, autolink, \
         refdef = _MD_PASSES
-    if "](" in window and lit_anchor.search(window):
+    if "](" in window \
+            and _entity_md_inline_active(lit_anchor, window):
         return True
     if "]" in window and "&" in window \
-            and lit_rbrack.search(window):
+            and _entity_md_inline_active(lit_rbrack, window):
         return True
     ent_anchor = "&" in window \
         and _MD_ENT_ANCHOR_RE.search(window) is not None
-    if ent_anchor and ent_rbrack.search(window):
+    if ent_anchor \
+            and _entity_md_inline_active(ent_rbrack, window):
         return True
     if "<" in window and autolink.search(window):
         return True
@@ -6866,7 +7167,7 @@ def _text_has_active(window: str, _depth: int = 0) -> bool:
     # _md_link_possible); the regex only runs when an anchor
     # and a scheme word are both present.
     if _md_link_possible(window) \
-            and _ACTIVE_MD_LINK_RE.search(window):
+            and _md_link_has_active(window):
         return True
     # Audit13 data-L2: entity-encoded markdown link targets
     # ([x](&#106;avascript:...) / [x](javascript&#58;...)) are
@@ -7625,6 +7926,21 @@ def _ooxml_tab_word(word: str) -> str:
     return r"[\t\r\n]*".join(word)
 
 
+def _ooxml_tab_mime(mime: str) -> str:
+    """An active-document MIME type with tab/CR/LF
+    allowed between its letters and around the slash
+    and plus, as the walk's scheme judge strips them
+    (Audit33 data-L1)."""
+    type_word, subtype = mime.split("/", 1)
+    parts = [_ooxml_tab_word(type_word),
+             r"[ \t\r\n]*/[ \t\r\n]*"]
+    for index, piece in enumerate(subtype.split("+")):
+        if index:
+            parts.append(r"[ \t\r\n]*\+[ \t\r\n]*")
+        parts.append(_ooxml_tab_word(piece))
+    return "".join(parts)
+
+
 def _ooxml_entity_letter(letter: str, dec: str,
                          hex_digits: str) -> str:
     """One https letter, literal or character-reference
@@ -7763,11 +8079,20 @@ def _ooxml_bulk_link_content(kind: str,
         lead + r"(?!(?:" + dangerous + r")[\t\r\n]*:)"
         r"[A-Za-z](?:[\t\r\n]*[A-Za-z0-9+.\-])*"
         r"[\t\r\n]*:" + scheme_rest)
+    # Audit33 data-L1: a data: value is bulk only when
+    # its MIME type is no active-document type for this
+    # kind -- "safe" is the image-like locals, where
+    # data:image/svg+xml stays bulk-allowed exactly as
+    # the walk allows it; https/animate kinds are
+    # navigation/segment targets and exclude it too.
+    bulk_mimes = (_IMAGE_CONTEXT_DOC_MIMES
+                  if kind == "safe" else _ACTIVE_DOC_MIMES)
     data = (
         lead + _ooxml_tab_word("data")
-        + r"[\t\r\n]*:(?![\t\r\n]*"
-        + _ooxml_tab_word("text") + r"[\t\r\n]*/[\t\r\n]*"
-        + _ooxml_tab_word("html") + r")" + data_rest)
+        + r"[\t\r\n]*:(?![ \t\r\n]*(?:"
+        + r"|".join(_ooxml_tab_mime(mime)
+                    for mime in bulk_mimes)
+        + r"))" + data_rest)
     parts = [no_colon, break_after_letter, break_first,
              scheme, data]
     if kind in ("https", "animate"):
@@ -7904,10 +8229,23 @@ def _ooxml_bulk_attrs(excluded: str, link: str = "https",
         r"(?:\"[^\"'&:]*\"|'[^\"'&:]*'"
         r"|[^\s>\"'=<:&]+)")
     link_value = _ooxml_bulk_link_value(link)
+    # Audit33 data-L1: location is a navigation target on
+    # every local, so it never takes the safe (image)
+    # kind: a data:image/svg+xml location stays non-bulk
+    # and refuses in the walk, while an image href/src
+    # with the same value is bulk-allowed.
+    location_kind = "animate" if animate else "https"
+    location_value = _ooxml_bulk_link_value(location_kind)
+    location_unquoted = (
+        r"(?:https?://[^\s>\"'=<&]+"
+        r"|(?!//)[^\s>\"'=<:&]+)")
     return (
-        r"(?:\s*(?:[\w.-]*+:)*?(?:href|src|location)"
+        r"(?:\s*(?:[\w.-]*+:)*?(?:href|src)"
         r"(?:\s*=\s*(?:" + link_value + r"|" + link_unquoted
         + r")|(?=[\s/>]))"
+        + r"|\s*(?:[\w.-]*+:)*?location"
+        r"(?:\s*=\s*(?:" + location_value + r"|"
+        + location_unquoted + r")|(?=[\s/>]))"
         + r"|\s*(?:[\w.-]*+:)*?(?:srcset|imagesrcset)"
         r"(?:\s*=\s*" + srcset_value + r"|(?=[\s/>]))"
         + r"|\s*(?!(?:[\w.-]*+:)*?(?:" + excluded
@@ -7964,8 +8302,16 @@ _OOXML_SVG_BULK_TAG_RE = re.compile(
                         link="https")
     + r"\s*/?>)",
     re.IGNORECASE)
+# Audit33 data-L1: a style url() is an image context, so
+# data:image/svg+xml stays allowed; the non-image
+# document types refuse like the txt style-attr rule
+# (@import itself already refuses whatever it loads).
 _OOXML_STYLE_IMPORT_RE = re.compile(
-    r"@import\b|url\(\s*['\"]?\s*(?:https?:|file:|javascript:|//)",
+    r"@import\b|url\(\s*['\"]?\s*(?:https?:|file:|javascript:|//"
+    r"|data:\s*(?:text\s*/\s*html"
+    r"|application\s*/\s*xhtml\s*\+\s*xml"
+    r"|text\s*/\s*xhtml|application\s*/\s*xml"
+    r"|text\s*/\s*xml))",
     re.IGNORECASE)
 
 
@@ -7979,7 +8325,7 @@ _OOXML_STYLE_IMPORT_RE = re.compile(
 # re.IGNORECASE would have let them in. Audit25 data-L3: the
 # pattern is generated from _DANGEROUS_SCHEMES so the handler
 # schemes judge here exactly as in the text passes.
-def _scheme_regex_alt(word: str) -> str:
+def _scheme_word_regex(word: str) -> str:
     parts = []
     for char in word:
         if char == "-":
@@ -7988,32 +8334,63 @@ def _scheme_regex_alt(word: str) -> str:
             parts.append("[sSſ]")
         else:
             parts.append("[%s%s]" % (char, char.upper()))
-    return r"[\t\r\n]*".join(parts) + r"[\t\r\n]*:"
+    return r"[\t\r\n]*".join(parts)
 
 
-_ACTIVE_SCHEME_RE = re.compile(
-    r"\A[\x00-\x20]*(?:"
-    + r"|".join(_scheme_regex_alt(word)
-                for word in _DANGEROUS_SCHEMES)
-    + r"|[dD][\t\r\n]*[aA][\t\r\n]*[tT][\t\r\n]*[aA]"
-      r"[\t\r\n]*:[\t\r\n]*[tT][\t\r\n]*[eE][\t\r\n]*"
-      r"[xX][\t\r\n]*[tT][\t\r\n]*/[\t\r\n]*[hH]"
-      r"[\t\r\n]*[tT][\t\r\n]*[mM][\t\r\n]*[lL])")
+def _scheme_regex_alt(word: str) -> str:
+    return _scheme_word_regex(word) + r"[\t\r\n]*:"
 
 
-def _active_url_scheme(value: str) -> bool:
-    """Dangerous-scheme target (javascript:/vbscript:/
-    data:text/html plus the Audit25 data-L3 handler
-    schemes), judged as a browser reads it: leading
-    C0/space stripped, tab/CR/LF removed inside the scheme
-    (Audit14/16 text-scan rules). Audit21 data-M1: one
-    anchored regex match instead of encode/decode + three
-    replaces + a rebuilt lstrip set + casefold of the
-    whole value per candidate -- that constant made
-    srcset-dense uploads scan at ~0.2 MB/s."""
+def _data_doc_regex_alt(mimes) -> str:
+    alternatives = []
+    for mime in mimes:
+        type_word, subtype = mime.split("/", 1)
+        # A space around the slash/plus is HTTP
+        # whitespace a MIME parser trims (href="data:
+        # image/svg+xml" navigates to the document).
+        parts = [_scheme_word_regex(type_word),
+                 r"[ \t\r\n]*/[ \t\r\n]*"]
+        for index, piece in enumerate(subtype.split("+")):
+            if index:
+                parts.append(r"[ \t\r\n]*\+[ \t\r\n]*")
+            parts.append(_scheme_word_regex(piece))
+        alternatives.append("".join(parts))
+    return (_scheme_word_regex("data") + r"[\t\r\n]*:"
+            r"[ \t\r\n]*(?:"
+            + "|".join(alternatives) + r")")
+
+
+def _active_scheme_re(mimes):
+    return re.compile(
+        r"\A[\x00-\x20]*(?:"
+        + r"|".join(_scheme_regex_alt(word)
+                    for word in _DANGEROUS_SCHEMES)
+        + r"|" + _data_doc_regex_alt(mimes) + r")")
+
+
+_ACTIVE_SCHEME_RE = _active_scheme_re(_ACTIVE_DOC_MIMES)
+_ACTIVE_SCHEME_IMAGE_RE = _active_scheme_re(
+    _IMAGE_CONTEXT_DOC_MIMES)
+
+
+def _active_url_scheme(value: str,
+                       image_context: bool = False) -> bool:
+    """Dangerous-scheme target (javascript:/vbscript:,
+    the Audit25 data-L3 handler schemes, and the Audit33
+    data-L1 data: active-document MIMEs -- image/svg+xml
+    dropped when ``image_context``), judged as a browser
+    reads it: leading C0/space stripped, tab/CR/LF removed
+    inside the scheme (Audit14/16 text-scan rules).
+    Audit21 data-M1: one anchored regex match instead of
+    encode/decode + three replaces + a rebuilt lstrip set
+    + casefold of the whole value per candidate -- that
+    constant made srcset-dense uploads scan at
+    ~0.2 MB/s."""
     if not isinstance(value, str):
         return True  # fail closed, as the other scan judges
-    return _ACTIVE_SCHEME_RE.match(value) is not None
+    pattern = (_ACTIVE_SCHEME_IMAGE_RE if image_context
+               else _ACTIVE_SCHEME_RE)
+    return pattern.match(value) is not None
 
 
 # Audit19 data-L1: elements whose attributes carry the active
@@ -8177,7 +8554,15 @@ def _ooxml_attr_shape_has_active(name: str, attrs) -> bool:
                    for pair in attrs):
         return True  # fail closed, as the other scan judges
     for attr in ("href", "location"):
-        if any(value and _active_url_scheme(value)
+        # Audit33 data-L1: an <image> href is an image
+        # source (the SVG walk's reading, which this
+        # content walk must not contradict), so
+        # data:image/svg+xml stays allowed there; every
+        # other href/location here is a click/navigation
+        # target and refuses it.
+        image_context = name == "image" and attr == "href"
+        if any(value and _active_url_scheme(
+                value, image_context=image_context)
                for value in _ooxml_attr_values(attrs, attr)):
             return True
     if name == "frame":
@@ -8212,13 +8597,20 @@ def _ooxml_attr_shape_has_active(name: str, attrs) -> bool:
 # equals the content-tag count, every content-tag
 # occurrence in the part is bulk-benign and the walk is
 # owed nothing; anything else takes the original walk.
+# Audit33 data-L1: the image local takes the safe link
+# kind, so a dense data:image/svg+xml image href stays
+# bulk exactly as the walk allows it, while the
+# click-href locals exclude it from bulk and refuse in
+# the walk.
 _OOXML_CONTENT_BULK_TAG_RE = re.compile(
-    r"<(?:[\w.-]++:)?"
+    r"<(?:(?:[\w.-]++:)?"
     r"(?:hyperlink|shapetype|shape|roundrect|rect|oval"
-    r"|polyline|line|curve|arc|image|group|background)"
+    r"|polyline|line|curve|arc|group|background)"
     r"(?=[\s/>])"
     + _ooxml_bulk_attrs(r"href|location")
-    + r"\s*/?>",
+    + r"|(?:[\w.-]++:)?image(?=[\s/>])"
+    + _ooxml_bulk_attrs(r"href|location", link="safe")
+    + r")\s*/?>",
     re.IGNORECASE)
 
 
@@ -8483,8 +8875,18 @@ def _ooxml_svg_part_has_active(text: str) -> bool:
                 return True
             values = (xml_value,) if html_value == xml_value \
                 else (xml_value, html_value)
+            # Audit33 data-L1: href/src on the image-like
+            # locals is an image context (data:image/
+            # svg+xml allowed, as before); href/src on
+            # any other local and location anywhere are
+            # navigation targets and refuse it.
             if attr_name in ("href", "src", "location") \
-                    and any(_active_url_scheme(value)
+                    and any(_active_url_scheme(
+                        value,
+                        image_context=(
+                            attr_name in ("href", "src")
+                            and local
+                            in _OOXML_EXTERNAL_SRC_TAGS))
                             for value in values):
                 return True
             if attr_name in ("srcset", "imagesrcset") \
@@ -13341,7 +13743,7 @@ class UploadJail:
             if len(pending) > _CHUNK + _MAX_ACTIVE_TAG_CHARS:
                 lowered = pending.lower()
                 if (_md_link_possible(lowered)
-                        and _ACTIVE_MD_LINK_RE.search(lowered)) \
+                        and _md_link_has_active(lowered)) \
                         or ("&" in lowered
                             and _entity_md_link_has_active(
                                 lowered)):

@@ -156,13 +156,36 @@ _MAX_ENABLED_BACKUP_AGE_HOURS = {"daily": 24 * 8,
 # periods (daily age 191h/failures=4 refuses;
 # age 144h/failures=5 stays the Audit31 boundary).
 # build_report normalises the same edges below.
-_MAX_USERS_PER_ACTIVE = 20
+# Audit33 platform L4: the next combined inconsistency
+# sat exactly on every Audit32 boundary (200 tables x
+# 5e9 rows, 1e6 new + 1e6 updated in a day, skipped=20;
+# users 20100/1000/110/500; files 1,000,000/1 TB/
+# 100,100 new; jobs queued 900,000/done 100,000;
+# backup age 192h/failures=3/scheduled=100/size 10 GiB;
+# weekly and disabled-schedule variants too) and
+# validated. The boundaries themselves were the planted
+# shape, so each tightens a notch with producer caps to
+# match: user total <= 10x active, admins <= 5 +
+# active/20, new users <= active/4, files new <=
+# 50/day + total/20, table new/updated rows <=
+# 500,000/day, completed jobs <= 50,000, skipped <=
+# tables/20, backup size within 10x of total file
+# bytes (was 1000x: a 10 GiB backup beside 1 TB of
+# files, or 256 bytes beside 256,000 file bytes, is
+# planted; a 10 GiB backup beside 4 small files stays
+# valid), and age beside >=3 recent failures <= one
+# period per failure plus two periods (daily age
+# 192h/failures=3, 168h/4 refuse; age 144h/failures=5
+# stays the Audit31 boundary). Queued 1,000,000 alone,
+# age 8d/failures=0, scheduled_count=100 and huge
+# consistent row totals stay valid by design.
+_MAX_USERS_PER_ACTIVE = 10
 _USERS_TOTAL_FLOOR = 100
-_MAX_ADMINS_FLOOR = 10
+_MAX_ADMINS_FLOOR = 5
 _MAX_NEW_USERS_FLOOR = 10
-_MAX_NEW_FILES_PER_DAY = 100
-_MAX_NEW_ROWS_PER_DAY = 1_000_000
-_MAX_COMPLETED_JOBS = 100_000
+_MAX_NEW_FILES_PER_DAY = 50
+_MAX_NEW_ROWS_PER_DAY = 500_000
+_MAX_COMPLETED_JOBS = 50_000
 _MIN_BACKUP_SIZE_BYTES = 256
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
@@ -176,7 +199,9 @@ def _max_tables_skipped(table_count: int) -> int:
     # tables is the plausibility bound.
     if not table_count:
         return 2
-    return max(1, table_count // 10)
+    # Audit33 L4: skipped=20 beside 200 tables sat on
+    # the tenth bound; a twentieth is the bound now.
+    return max(1, table_count // 20)
 _ISO_T_RE = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z")
@@ -370,12 +395,12 @@ def _user_aggregates(conn, period_start_epoch: float) -> dict:
            # Audit32 L4 producer caps matching
            # validate_report (admins/new plausibility).
            "admins": min(_aggregate_int(row["admins"]), total,
-                         _MAX_ADMINS_FLOOR + _active // 10),
+                         _MAX_ADMINS_FLOOR + _active // 20),
            # Audit29 L5: new cannot exceed active in a
            # validated report; cap at the producer.
            "new_in_period": min(
                _aggregate_int(row["new_users"]), _active,
-               max(_MAX_NEW_USERS_FLOOR, _active // 2))}
+               max(_MAX_NEW_USERS_FLOOR, _active // 4))}
     return out
 
 
@@ -414,7 +439,7 @@ def _file_aggregates(data_dir: Path, period_start_iso: str,
                    "new_in_period": min(
                        _aggregate_int(row["new_files"]), total,
                        _MAX_NEW_FILES_PER_DAY
-                       * max(1, period_days) + total // 10)}
+                       * max(1, period_days) + total // 20)}
     except sqlite3.Error:
         pass
     finally:
@@ -593,7 +618,16 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
                 and recent_failures >= 4
                 and last_backup_age_hours
                 > PERIOD_HOURS[backup_status["cadence"]]
-                * (recent_failures + 3))):
+                * (recent_failures + 3))
+            # Audit33 L4: >=3 failures tighten too
+            # (daily age 192h/failures=3, 168h/4 planted;
+            # age 144h/failures=5 stays valid).
+            or (backup_status.get("enabled")
+                and backup_status.get("cadence") in CADENCES
+                and recent_failures >= 3
+                and last_backup_age_hours
+                > PERIOD_HOURS[backup_status["cadence"]]
+                * (recent_failures + 2))):
         last_backup_age_hours = None
     if last_backup_size is not None and (
             last_backup_size > _MAX_BACKUP_SIZE_BYTES
@@ -601,7 +635,9 @@ def build_report(*, data_dir: Path, db_path: Path, cadence: str,
             # (1-byte backup beside 1 TB of files).
             or last_backup_size < _MIN_BACKUP_SIZE_BYTES
             or last_backup_size < files_agg["total"]
-            or last_backup_size * 1000
+            # Audit33 L4: within 10x of file bytes
+            # (was 1000x; 10 GiB beside 1 TB planted).
+            or last_backup_size * 10
             < files_agg["total_bytes"]):
         last_backup_size = None
     if last_backup_age_hours is None \
@@ -1329,13 +1365,13 @@ def validate_report(data) -> dict | None:
         # completed jobs, backup size vs files.
         _period_days = PERIOD_HOURS[data["cadence"]] // 24
         if users["admins"] > _MAX_ADMINS_FLOOR \
-                + users["active"] // 10 \
+                + users["active"] // 20 \
                 or users["new_in_period"] > max(
                     _MAX_NEW_USERS_FLOOR,
-                    users["active"] // 2):
+                    users["active"] // 4):
             return None
         if files["new_in_period"] > _MAX_NEW_FILES_PER_DAY \
-                * _period_days + files["total"] // 10:
+                * _period_days + files["total"] // 20:
             return None
         if totals["new_rows"] > _MAX_NEW_ROWS_PER_DAY \
                 * _period_days \
@@ -1351,7 +1387,8 @@ def validate_report(data) -> dict | None:
                 size > _MAX_BACKUP_SIZE_BYTES
                 or size < _MIN_BACKUP_SIZE_BYTES
                 or size < files["total"]
-                or size * 1000 < files["total_bytes"]):
+                # Audit33 L4: within 10x of file bytes.
+                or size * 10 < files["total_bytes"]):
             return None
         if age is not None:
             epoch_age = max(
@@ -1383,6 +1420,16 @@ def validate_report(data) -> dict | None:
                     and failures >= 4 \
                     and age > PERIOD_HOURS[schedule_cadence] \
                     * (failures + 3):
+                return None
+            # Audit33 L4: >=3 failures tighten too
+            # (daily age 192h/failures=3, 168h/4 are
+            # planted; age 144h/failures=5 remains the
+            # Audit31 boundary, valid by design).
+            if schedule_enabled \
+                    and schedule_cadence in CADENCES \
+                    and failures >= 3 \
+                    and age > PERIOD_HOURS[schedule_cadence] \
+                    * (failures + 2):
                 return None
         report = {
             "kind": "summary",

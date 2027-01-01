@@ -999,6 +999,12 @@ SEEDS: dict[str, list[bytes]] = {
     "webdav_destination_header": [b"ok", b"dest", b"depth", b""],
     "upgrade_trailer_header": [b"ok", b"ws", b"expect", b""],
     "alt_authorization_header": [b"ok", b"basic", b"bearer", b""],
+    "api_version_header": [b"ok", b"999", b"v2", b""],
+    "alt_credential_header": [b"ok", b"sig", b"proxy", b""],
+    "underscore_header": [b"ok", b"key", b"csrf", b""],
+    "content_metadata_header": [b"ok", b"lang", b"loc", b""],
+    "negotiation_header": [b"ok", b"datetime", b"patch", b""],
+    "preflight_header": [b"ok", b"cors", b"ws", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -10717,6 +10723,102 @@ class _AdminShapesTarget:
         return self._check(cases, data, "alt-authorization")
 
 
+    # Fuzz round 48 (Task 664): version / signature /
+    # representation-metadata / negotiation / preflight
+    # headers were silently ignored -- X-API-Version: 999
+    # got the v1 shape, junk Signature/Proxy-Authorization/
+    # X-CSRFToken beside a session was never checked,
+    # Content-Location declared a representation that was
+    # not stored, Accept-Datetime got the present, CORS/
+    # WebSocket handshake headers negotiated nothing, and
+    # underscore names (X_Api_Key) are dropped or
+    # hyphen-normalised by proxies/CGI layers.
+    def api_version(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-API-Version": "999"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"Accept-Version": "999"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-Version": "2"}),
+        ]
+        return self._check(cases, data, "api-version")
+
+    def alt_credential(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Signature": 'keyId="x",signature="junk"'}),
+            ("GET", "/api/v1/auth/me", None, None,
+             "application/json",
+             {"Proxy-Authorization": "Basic " + "anVuazpqdW5r"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-CSRFToken": "junk"}),
+        ]
+        return self._check(cases, data, "alt-credential")
+
+    def underscore_header(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X_Api_Key": "junk"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X_CSRF_Token": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X_Custom_Thing": "1"}),
+        ]
+        return self._check(cases, data, "underscore-header")
+
+    def content_metadata(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-Language": "hi"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Content-Location":
+              "/api/v1/tables/notes/rows/1"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"Content-Disposition":
+              'attachment; filename="evil.csv"'}),
+        ]
+        return self._check(cases, data, "content-metadata")
+
+    def negotiation(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"Accept-Datetime":
+              "Wed, 01 Jan 2020 00:00:00 GMT"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"Accept-Patch": "text/json-patch+json"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"A-IM": "feed"}),
+        ]
+        return self._check(cases, data, "negotiation")
+
+    def preflight(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Access-Control-Request-Method": "DELETE"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"Sec-WebSocket-Key": "junk",
+              "Sec-WebSocket-Version": "13"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"Access-Control-Request-Headers": "x-thing"}),
+        ]
+        return self._check(cases, data, "preflight")
+
+
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
     api = TableAPI(":memory:")
@@ -11607,7 +11709,13 @@ def _build_targets(names):
                     "webdav_precondition_header",
                     "webdav_destination_header",
                     "upgrade_trailer_header",
-                    "alt_authorization_header")
+                    "alt_authorization_header",
+                    "api_version_header",
+                    "alt_credential_header",
+                    "underscore_header",
+                    "content_metadata_header",
+                    "negotiation_header",
+                    "preflight_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -11770,6 +11878,25 @@ def _build_targets(names):
         if "alt_authorization_header" in names:
             targets["alt_authorization_header"] = (
                 admin_target.alt_authorization, ())
+
+        if "api_version_header" in names:
+            targets["api_version_header"] = (
+                admin_target.api_version, ())
+        if "alt_credential_header" in names:
+            targets["alt_credential_header"] = (
+                admin_target.alt_credential, ())
+        if "underscore_header" in names:
+            targets["underscore_header"] = (
+                admin_target.underscore_header, ())
+        if "content_metadata_header" in names:
+            targets["content_metadata_header"] = (
+                admin_target.content_metadata, ())
+        if "negotiation_header" in names:
+            targets["negotiation_header"] = (
+                admin_target.negotiation, ())
+        if "preflight_header" in names:
+            targets["preflight_header"] = (
+                admin_target.preflight, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

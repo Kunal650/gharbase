@@ -4693,6 +4693,62 @@ def _make_handler(app: GharBaseApp):
                             "API keys work on table routes "
                             "only; login session chahiye "
                             "yahan.")
+                    # Fuzz round 48 (Task 664): version /
+                    # signature / representation-metadata /
+                    # negotiation / preflight headers were
+                    # silently ignored too -- X-API-Version:
+                    # 999 still got the v1 shape, a junk
+                    # Signature / Proxy-Authorization /
+                    # X-CSRFToken beside a session was never
+                    # checked (caller believed it was),
+                    # Content-Location/-Language/-Disposition
+                    # declared a representation that was not
+                    # stored, Accept-Datetime asked for a
+                    # past version and got the present, and
+                    # CORS-preflight / WebSocket-handshake
+                    # headers on a plain request negotiated
+                    # nothing. Underscore header names
+                    # (X_Api_Key) too: proxies/CGI layers
+                    # drop or hyphen-normalise them, so the
+                    # app and the layer in front disagree on
+                    # which credential/proof was sent.
+                    # Refuse the shapes instead of ignoring
+                    # them. Accept/-Encoding/-Language stay
+                    # advisory (browsers send them).
+                    for _name in ("X-API-Version",
+                                  "API-Version",
+                                  "Accept-Version",
+                                  "X-Version",
+                                  "Content-Version", "Version",
+                                  "Signature",
+                                  "Signature-Input",
+                                  "Proxy-Authorization",
+                                  "X-Authorization",
+                                  "X-CSRFToken",
+                                  "X-XSRF-Token",
+                                  "Content-Language",
+                                  "Content-Location",
+                                  "Content-Disposition",
+                                  "Accept-Datetime",
+                                  "Accept-Patch",
+                                  "Accept-Post",
+                                  "A-IM", "IM", "Delta-Base",
+                                  "Access-Control-Request-Method",
+                                  "Access-Control-Request-Headers",
+                                  "Sec-WebSocket-Key",
+                                  "Sec-WebSocket-Version",
+                                  "Sec-WebSocket-Protocol",
+                                  "Sec-WebSocket-Extensions"):
+                        if self.headers.get_all(_name):
+                            raise _err(
+                                400, "bad_request",
+                                f"{_name} header nahi chalta.")
+                    for _name in self.headers.keys():
+                        if "_" in _name:
+                            raise _err(
+                                400, "bad_request",
+                                "Underscore wala header naam "
+                                "nahi chalta; hyphen use karo.")
                 if method in ("GET", "HEAD") and path in _STATIC:
                     filename, ctype = _STATIC[path]
                     data = (DASHBOARD_DIR / filename).read_bytes()

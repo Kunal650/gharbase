@@ -176,7 +176,11 @@ def add_event(path, kind: str, ok: bool) -> dict:
     # long after the pilot window (30 din + 7 din grace)
     # cannot assemble safal later -- refuse at write time
     # too. Hard-fail events always record, whenever dated.
+    # Audit33 platform L3: a FAILED demo/feedback always
+    # records too -- it is the latest word on that kind
+    # however late it lands (started+38 was ignored).
     if kind in ("restore-demo", "export-demo", "feedback") \
+            and ok is True \
             and date.today() > date.fromisoformat(
                 data["started_on"]) + timedelta(
                     days=MAX_DAYS + 7):
@@ -271,8 +275,14 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # to the outer window bound (started_on+37d); an ok
     # event past its deadline still never counts (see
     # _latest_ok below).
-    fail_deadline = min(
-        today, started + timedelta(days=MAX_DAYS + 7))
+    # Audit33 platform L3: started+38 failed demo/
+    # feedback was still ignored beside ok events inside
+    # the window. A failed positive-kind event is the
+    # latest word whenever it is dated (up to today);
+    # there is no outer bound past which a failure stops
+    # counting. An ok event past its deadline still
+    # never counts.
+    fail_deadline = today
     done_events = [e for e in events
                    if first_used is not None
                    and first_used
@@ -338,6 +348,24 @@ def verdict(data: dict, today: date | None = None) -> dict:
                     if d > latest_date)
         return before >= 7 and after >= 4
 
+    # Audit33 platform L3: the combined next assembly --
+    # demos dated in the final week but 4 din after use
+    # ended (30 recorded/20 used, events day 24; 14/10,
+    # events day 14), help clustered on used days AFTER
+    # the demos (events day 8, help days 9-12, final-week
+    # position satisfied), feedback in the grace week
+    # after a long unused tail -- read safal. A positive
+    # demo counts only on/near a used day (within 2 din
+    # of one, not merely final-week/sandwich position);
+    # feedback counts on/near a used day or in the grace
+    # week only while use ran into the final recorded
+    # week; and help on used days after the event must
+    # not outnumber unaided used days after it (the demo
+    # is not "bina madad" if madad followed it).
+    def _near_used(latest_date):
+        return any(abs((latest_date - d).days) <= 2
+                   for d in used_dates_sorted)
+
     def _latest_ok(kind):
         same = [e for e in done_events if e["kind"] == kind]
         if not same:
@@ -348,6 +376,25 @@ def verdict(data: dict, today: date | None = None) -> dict:
                 or latest_date < event_floor:
             return False
         if not _position_ok(latest_date):
+            return False
+        if kind == "feedback":
+            grace_ok = last_day is not None \
+                and used_dates_sorted \
+                and used_dates_sorted[-1] >= \
+                    last_day - timedelta(days=6) \
+                and latest_date <= \
+                    last_day + timedelta(days=7)
+            if not _near_used(latest_date) and not grace_ok:
+                return False
+        elif not _near_used(latest_date):
+            return False
+        help_after = sum(
+            1 for d in days if d["used"] is True
+            and d["help_needed"] is True
+            and date.fromisoformat(d["date"]) > latest_date)
+        unaided_after = sum(
+            1 for d in unaided_dates if d > latest_date)
+        if help_after > unaided_after:
             return False
         # Audit32 L3: an ok event past the grace
         # deadline never counts, even though a failed
@@ -369,8 +416,12 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # assembly, not a pilot result. The verdict must
     # be read within 180 din of the last recorded day
     # (window + grace + reporting lag fit easily).
+    # Audit33 platform L3: +180 din exactly still read
+    # safal in the combined assembly. 90 din (a quarter:
+    # window + grace + reporting lag fit easily) is the
+    # freshness bound now.
     fresh = last_day is not None and \
-        today <= last_day + timedelta(days=180)
+        today <= last_day + timedelta(days=90)
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window and fresh,

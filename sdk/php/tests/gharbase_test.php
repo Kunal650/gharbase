@@ -243,6 +243,11 @@ foreach ([
     "https://\u{11b60}\u{00fc}.example.com", "https://\u{16120}\u{00fc}.example.com",
     "https://\u{10960}\u{00fc}.example.com", "https://\u{16ea0}\u{00fc}.example.com",
     "https://\u{18d20}\u{00fc}.example.com",
+    // Audit33 L2/L6: service/DDNS/metadata + IDNA tails.
+    'https://x.snmptrap', 'https://x.mibox', 'https://x.i2p', 'https://x.crabdance.com',
+    'https://x.plex.direct', 'https://127.0.0.1.plex.direct', 'https://metadata.oracle.com',
+    'https://metadata.aws', "https://\u{620}\u{00fc}.example.com",
+    "https://\u{16d70}\u{00fc}.example.com",
     'https://example.com..',
     'https://example.com\\evil.example',
 ] as $i => $badUrl) {

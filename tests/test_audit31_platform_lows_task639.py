@@ -137,7 +137,8 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         "profile/sync_storage/store.db"
     ).split()
     LEGIT_FILES = (
-        "notes.txt data.tar.gz users.csv users.json "
+         "notes.txt archive-notes.txt users.csv users.json "  # Audit33 L1: data.tar.gz now secret
+        
         "customers.csv orders.csv payments.csv invoices.csv "
         "payroll.csv salary.csv employees.csv patients.csv "
         "students.csv contacts.vcf address-book.vcf "

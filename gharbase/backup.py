@@ -1120,6 +1120,138 @@ DEFAULT_SECRET_EXCLUDES = (
     "matrix/data.json", "*/matrix/data.json", "briar/data.json", "*/briar/data.json",
     "session/data.json", "*/session/data.json", "threema/data.json", "*/threema/data.json",
     "wire/data.json", "*/wire/data.json", "simplex/data.json", "*/simplex/data.json",
+    # Audit33 platform L1: next secret files (password-
+    # manager/authenticator/note/mail/chat/exchange
+    # data.json paths, health/lab + Indian scheme/legal
+    # document names, seed/mnemonic/recovery/totp/otp/
+    # pin/passwords.json, api-keys/key/keys/credential/
+    # credentials/auth/history/bookmarks text+json,
+    # .passage/identities, .age/key.txt, .kube/cache,
+    # Firefox addons/extensions/prefs, package caches,
+    # *.rar + data/files/documents/photos/videos/music
+    # archives, backup.tbz2/.txz/.tzst). Classifier
+    # parity in _is_excluded is the source; these mirror
+    # the basename/path shapes. Deliberate remainders
+    # ship: notes.txt and generic data exports
+    # (users/customers/payroll/... .csv) -- ordinary /
+    # intended backup content, Audit31-32 decision.
+    "alcohol-test.pdf", "*/alcohol-test.pdf", "ancestry-report.pdf", "*/ancestry-report.pdf",
+    "answer-sheet.pdf", "*/answer-sheet.pdf", "apaar-card.pdf", "*/apaar-card.pdf",
+    "appraisal-letter.pdf", "*/appraisal-letter.pdf", "background-verification.pdf",
+    "*/background-verification.pdf", "bone-marrow-report.pdf", "*/bone-marrow-report.pdf",
+    "bonus-letter.pdf", "*/bonus-letter.pdf", "brainwave-report.pdf", "*/brainwave-report.pdf",
+    "burnout-assessment.pdf", "*/burnout-assessment.pdf", "card-expiry.pdf", "*/card-expiry.pdf",
+    "case-file.pdf", "*/case-file.pdf", "cholesterol-report.pdf", "*/cholesterol-report.pdf",
+    "cnr-letter.pdf", "*/cnr-letter.pdf", "creatinine-report.pdf", "*/creatinine-report.pdf",
+    "dental-record.pdf", "*/dental-record.pdf", "drug-test.pdf", "*/drug-test.pdf",
+    "eeg-report.pdf", "*/eeg-report.pdf", "emg-report.pdf", "*/emg-report.pdf", "epfo-letter.pdf",
+    "*/epfo-letter.pdf", "exit-interview.pdf", "*/exit-interview.pdf", "exome-report.pdf",
+    "*/exome-report.pdf", "fard.pdf", "*/fard.pdf", "glucose-report.pdf", "*/glucose-report.pdf",
+    "hall-ticket.pdf", "*/hall-ticket.pdf", "haplogroup-report.pdf", "*/haplogroup-report.pdf",
+    "hba1c-report.pdf", "*/hba1c-report.pdf", "hemoglobin-report.pdf", "*/hemoglobin-report.pdf",
+    "hepatitis-test.pdf", "*/hepatitis-test.pdf", "hiv-test.pdf", "*/hiv-test.pdf",
+    "hrv-report.pdf", "*/hrv-report.pdf", "jamabandi.pdf", "*/jamabandi.pdf", "labour-license.pdf",
+    "*/labour-license.pdf", "maiden-name-proof.pdf", "*/maiden-name-proof.pdf", "marks-memo.pdf",
+    "*/marks-memo.pdf", "mudra-loan-letter.pdf", "*/mudra-loan-letter.pdf", "nrega-job-card.pdf",
+    "*/nrega-job-card.pdf", "omr-sheet.pdf", "*/omr-sheet.pdf", "organ-donor-card.pdf",
+    "*/organ-donor-card.pdf", "performance-review.pdf", "*/performance-review.pdf",
+    "pin1-letter.pdf", "*/pin1-letter.pdf", "pip-letter.pdf", "*/pip-letter.pdf",
+    "platelet-report.pdf", "*/platelet-report.pdf", "plot-registry.pdf", "*/plot-registry.pdf",
+    "pm-svanidhi-card.pdf", "*/pm-svanidhi-card.pdf", "pm-vishwakarma-card.pdf",
+    "*/pm-vishwakarma-card.pdf", "pmegp-letter.pdf", "*/pmegp-letter.pdf", "pmfby-letter.pdf",
+    "*/pmfby-letter.pdf", "puk-letter.pdf", "*/puk-letter.pdf", "rank-card.pdf", "*/rank-card.pdf",
+    "samagra-card.pdf", "*/samagra-card.pdf", "seat-allotment.pdf", "*/seat-allotment.pdf",
+    "security-question.pdf", "*/security-question.pdf", "sleep-study.pdf", "*/sleep-study.pdf",
+    "spouse-id.pdf", "*/spouse-id.pdf", "stool-report.pdf", "*/stool-report.pdf",
+    "stress-assessment.pdf", "*/stress-assessment.pdf", "surety-bond.pdf", "*/surety-bond.pdf",
+    "survey-map.pdf", "*/survey-map.pdf", "tb-test.pdf", "*/tb-test.pdf", "urine-report.pdf",
+    "*/urine-report.pdf", "warning-letter.pdf", "*/warning-letter.pdf", "seed.json", "*/seed.json",
+    "mnemonic.json", "*/mnemonic.json", "recovery.json", "*/recovery.json", "backup-codes.json",
+    "*/backup-codes.json", "totp.json", "*/totp.json", "otp.json", "*/otp.json", "pin.json",
+    "*/pin.json", "passwords.json", "*/passwords.json", "api-keys.txt", "*/api-keys.txt",
+    "private.json", "*/private.json", "public.txt", "*/public.txt", "key.txt", "*/key.txt",
+    "keys.txt", "*/keys.txt", "key.json", "*/key.json", "credential.txt", "*/credential.txt",
+    "credentials.txt", "*/credentials.txt", "auth.txt", "*/auth.txt", "history.txt",
+    "*/history.txt", "history.json", "*/history.json", "bookmarks.txt", "*/bookmarks.txt",
+    "bookmarks.json", "*/bookmarks.json", "dump.sql.rar", "*/dump.sql.rar", "backup.rar",
+    "*/backup.rar", "archive.rar", "*/archive.rar", "export.rar", "*/export.rar", "data.7z",
+    "*/data.7z", "data.rar", "*/data.rar", "files.7z", "*/files.7z", "files.rar", "*/files.rar",
+    "documents.7z", "*/documents.7z", "documents.rar", "*/documents.rar", "photos.7z",
+    "*/photos.7z", "photos.rar", "*/photos.rar", "videos.7z", "*/videos.7z", "videos.rar",
+    "*/videos.rar", "music.7z", "*/music.7z", "music.rar", "*/music.rar", "backup.tbz2",
+    "*/backup.tbz2", "backup.txz", "*/backup.txz", "backup.tzst", "*/backup.tzst", "data.tar",
+    "*/data.tar", "data.tgz", "*/data.tgz", "files.tar", "*/files.tar", "files.tgz", "*/files.tgz",
+    "documents.tar", "*/documents.tar", "documents.tgz", "*/documents.tgz", "0x/data.json",
+    "*/0x/data.json", "1inch/data.json", "*/1inch/data.json", "aave/data.json", "*/aave/data.json",
+    "aegis/data.json", "*/aegis/data.json", "affine/data.json", "*/affine/data.json",
+    "akkoma/data.json", "*/akkoma/data.json", "amethyst/data.json", "*/amethyst/data.json",
+    "andotp/data.json", "*/andotp/data.json", "anytype/data.json", "*/anytype/data.json",
+    "appflowy/data.json", "*/appflowy/data.json", "balancer/data.json", "*/balancer/data.json",
+    "beeper/data.json", "*/beeper/data.json", "bigbluebutton/data.json",
+    "*/bigbluebutton/data.json", "binance/data.json", "*/binance/data.json", "bitstamp/data.json",
+    "*/bitstamp/data.json", "blink/data.json", "*/blink/data.json", "bluemail/data.json",
+    "*/bluemail/data.json", "bluesky/data.json", "*/bluesky/data.json", "bria/data.json",
+    "*/bria/data.json", "buttercup/data.json", "*/buttercup/data.json", "bybit/data.json",
+    "*/bybit/data.json", "calckey/data.json", "*/calckey/data.json", "capacities/data.json",
+    "*/capacities/data.json", "chatterino/data.json", "*/chatterino/data.json", "cinny/data.json",
+    "*/cinny/data.json", "coinbase/data.json", "*/coinbase/data.json", "coindcx/data.json",
+    "*/coindcx/data.json", "coinswitch/data.json", "*/coinswitch/data.json", "compound/data.json",
+    "*/compound/data.json", "coracle/data.json", "*/coracle/data.json", "cryptee/data.json",
+    "*/cryptee/data.json", "curve/data.json", "*/curve/data.json", "damus/data.json",
+    "*/damus/data.json", "deltachat/data.json", "*/deltachat/data.json", "dendron/data.json",
+    "*/dendron/data.json", "enteauth/data.json", "*/enteauth/data.json", "fastmail/data.json",
+    "*/fastmail/data.json", "ferdium/data.json", "*/ferdium/data.json", "firefish/data.json",
+    "*/firefish/data.json", "fluffychat/data.json", "*/fluffychat/data.json", "fluxer/data.json",
+    "*/fluxer/data.json", "foam/data.json", "*/foam/data.json", "fractal/data.json",
+    "*/fractal/data.json", "franz/data.json", "*/franz/data.json", "freeotp/data.json",
+    "*/freeotp/data.json", "gate/data.json", "*/gate/data.json", "gemini/data.json",
+    "*/gemini/data.json", "googleauthenticator/data.json", "*/googleauthenticator/data.json",
+    "guilded/data.json", "*/guilded/data.json", "hexchat/data.json", "*/hexchat/data.json",
+    "iawriter/data.json", "*/iawriter/data.json", "iris/data.json", "*/iris/data.json",
+    "irssi/data.json", "*/irssi/data.json", "jami/data.json", "*/jami/data.json",
+    "jitsi/data.json", "*/jitsi/data.json", "konversation/data.json", "*/konversation/data.json",
+    "kraken/data.json", "*/kraken/data.json", "kucoin/data.json", "*/kucoin/data.json",
+    "lemmy/data.json", "*/lemmy/data.json", "lido/data.json", "*/lido/data.json",
+    "linphone/data.json", "*/linphone/data.json", "loop/data.json", "*/loop/data.json",
+    "mailspring/data.json", "*/mailspring/data.json", "maker/data.json", "*/maker/data.json",
+    "marktext/data.json", "*/marktext/data.json", "mastodon/data.json", "*/mastodon/data.json",
+    "mattermost/data.json", "*/mattermost/data.json", "mem/data.json", "*/mem/data.json",
+    "mexc/data.json", "*/mexc/data.json", "microsip/data.json", "*/microsip/data.json",
+    "microsoftauthenticator/data.json", "*/microsoftauthenticator/data.json", "misskey/data.json",
+    "*/misskey/data.json", "nextcloudtalk/data.json", "*/nextcloudtalk/data.json",
+    "nheko/data.json", "*/nheko/data.json", "nostr/data.json", "*/nostr/data.json",
+    "notesnook/data.json", "*/notesnook/data.json", "okx/data.json", "*/okx/data.json",
+    "pancakeswap/data.json", "*/pancakeswap/data.json", "paraswap/data.json",
+    "*/paraswap/data.json", "passbolt/data.json", "*/passbolt/data.json", "passwordsafe/data.json",
+    "*/passwordsafe/data.json", "pleroma/data.json", "*/pleroma/data.json", "polari/data.json",
+    "*/polari/data.json", "primal/data.json", "*/primal/data.json",
+    "protonauthenticator/data.json", "*/protonauthenticator/data.json", "protonmail/data.json",
+    "*/protonmail/data.json", "qtox/data.json", "*/qtox/data.json", "quassel/data.json",
+    "*/quassel/data.json", "raivootp/data.json", "*/raivootp/data.json", "rambox/data.json",
+    "*/rambox/data.json", "reflect/data.json", "*/reflect/data.json", "revolt/data.json",
+    "*/revolt/data.json", "ring/data.json", "*/ring/data.json", "roam/data.json",
+    "*/roam/data.json", "rocketchat/data.json", "*/rocketchat/data.json", "rocketpool/data.json",
+    "*/rocketpool/data.json", "schildichat/data.json", "*/schildichat/data.json",
+    "scrivener/data.json", "*/scrivener/data.json", "sharkey/data.json", "*/sharkey/data.json",
+    "shortwave/data.json", "*/shortwave/data.json", "siyuan/data.json", "*/siyuan/data.json",
+    "skiff/data.json", "*/skiff/data.json", "snort/data.json", "*/snort/data.json",
+    "spacebar/data.json", "*/spacebar/data.json", "spike/data.json", "*/spike/data.json",
+    "station/data.json", "*/station/data.json", "stoat/data.json", "*/stoat/data.json",
+    "superhuman/data.json", "*/superhuman/data.json", "sushi/data.json", "*/sushi/data.json",
+    "tana/data.json", "*/tana/data.json", "thunderbird/data.json", "*/thunderbird/data.json",
+    "tox/data.json", "*/tox/data.json", "trilium/data.json", "*/trilium/data.json",
+    "tutanota/data.json", "*/tutanota/data.json", "typora/data.json", "*/typora/data.json",
+    "ulysses/data.json", "*/ulysses/data.json", "uniswap/data.json", "*/uniswap/data.json",
+    "vaultwarden/data.json", "*/vaultwarden/data.json", "wavebox/data.json", "*/wavebox/data.json",
+    "wazirx/data.json", "*/wazirx/data.json", "weechat/data.json", "*/weechat/data.json",
+    "yearn/data.json", "*/yearn/data.json", "zebpay/data.json", "*/zebpay/data.json",
+    "zettlr/data.json", "*/zettlr/data.json", "zoiper/data.json", "*/zoiper/data.json",
+    "zulip/data.json", "*/zulip/data.json", ".passage/identities", "*/.passage/identities",
+    ".age/key.txt", "*/.age/key.txt", ".kube/cache", "*/.kube/cache", ".kube/cache/*",
+    "*/.kube/cache/*", "firefox/*/addons.json", "*/firefox/*/addons.json",
+    "firefox/*/extensions.json", "*/firefox/*/extensions.json", "firefox/*/prefs.js",
+    "*/firefox/*/prefs.js", "_cacache", "*/_cacache", "_cacache/*", "*/_cacache/*",
+    "gcloud/configurations/*", "*/gcloud/configurations/*",
 )
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
@@ -1629,7 +1761,39 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             "board-resolution.pdf", "fixed-deposit-receipt.pdf", "recurring-deposit.pdf",
             "senior-citizen-savings.pdf", "pmvvy-policy.pdf", "wallet.mnemonic", "keys.json",
             "backup.tar.bz2", "backup.tar.xz", "backup.tar.zst", "archive.tar.gz", "export.tar.gz",
-            "data-export.zip", "notes-export.zip", "diary-export.zip",) \
+            "data-export.zip", "notes-export.zip", "diary-export.zip",
+            # Audit33 platform L1 basenames (path-shaped
+            # data.json/cache stores below; notes.txt and
+            # generic data exports ship, see
+            # DEFAULT_SECRET_EXCLUDES. credentials.txt/
+            # history.txt/keys.txt flip from neighbour to
+            # secret: Audit33 counts them credential-
+            # bearing as spelled.)
+            "alcohol-test.pdf", "ancestry-report.pdf", "answer-sheet.pdf", "apaar-card.pdf",
+            "appraisal-letter.pdf", "background-verification.pdf", "bone-marrow-report.pdf",
+            "bonus-letter.pdf", "brainwave-report.pdf", "burnout-assessment.pdf",
+            "card-expiry.pdf", "case-file.pdf", "cholesterol-report.pdf", "cnr-letter.pdf",
+            "creatinine-report.pdf", "dental-record.pdf", "drug-test.pdf", "eeg-report.pdf",
+            "emg-report.pdf", "epfo-letter.pdf", "exit-interview.pdf", "exome-report.pdf",
+            "fard.pdf", "glucose-report.pdf", "hall-ticket.pdf", "haplogroup-report.pdf",
+            "hba1c-report.pdf", "hemoglobin-report.pdf", "hepatitis-test.pdf", "hiv-test.pdf",
+            "hrv-report.pdf", "jamabandi.pdf", "labour-license.pdf", "maiden-name-proof.pdf",
+            "marks-memo.pdf", "mudra-loan-letter.pdf", "nrega-job-card.pdf", "omr-sheet.pdf",
+            "organ-donor-card.pdf", "performance-review.pdf", "pin1-letter.pdf", "pip-letter.pdf",
+            "platelet-report.pdf", "plot-registry.pdf", "pm-svanidhi-card.pdf",
+            "pm-vishwakarma-card.pdf", "pmegp-letter.pdf", "pmfby-letter.pdf", "puk-letter.pdf",
+            "rank-card.pdf", "samagra-card.pdf", "seat-allotment.pdf", "security-question.pdf",
+            "sleep-study.pdf", "spouse-id.pdf", "stool-report.pdf", "stress-assessment.pdf",
+            "surety-bond.pdf", "survey-map.pdf", "tb-test.pdf", "urine-report.pdf",
+            "warning-letter.pdf", "seed.json", "mnemonic.json", "recovery.json",
+            "backup-codes.json", "totp.json", "otp.json", "pin.json", "passwords.json",
+            "api-keys.txt", "private.json", "public.txt", "key.txt", "keys.txt", "key.json",
+            "credential.txt", "credentials.txt", "auth.txt", "history.txt", "history.json",
+            "bookmarks.txt", "bookmarks.json", "dump.sql.rar", "backup.rar", "archive.rar",
+            "export.rar", "data.7z", "data.rar", "files.7z", "files.rar", "documents.7z",
+            "documents.rar", "photos.7z", "photos.rar", "videos.7z", "videos.rar", "music.7z",
+            "music.rar", "backup.tbz2", "backup.txz", "backup.tzst", "data.tar", "data.tgz",
+            "files.tar", "files.tgz", "documents.tar", "documents.tgz",) \
             or core.startswith(".env") \
             or (core.endswith(".env") and not core.endswith(
                 (".example.env", ".sample.env",
@@ -1710,12 +1874,17 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                                ".tgz", ".tar.gz",
                                ".tar.bz2", ".tar.xz",
                                ".tar.zst",
-                               ".zip", ".7z")) \
+                               ".zip", ".7z",
+                               # Audit33 L1 archive forms.
+                               ".rar", ".tbz2", ".txz",
+                               ".tzst")) \
                 and any(stem in core for stem in (
                     "dump", "snapshot", "backup", "logs",
-                    # Audit32 L1 archive/export stems
-                    # (data.tar.gz still ships: no stem).
-                    "archive", "export"))) \
+                    "archive", "export",
+                    # Audit33 L1 archive stems
+                    # (data.tar.gz flips to secret).
+                    "data", "files", "documents",
+                    "photos", "videos", "music"))) \
             or re.fullmatch(r"\.(?:netrc|pgpass)[0-9]+", core) \
             or (core.endswith(".txt") and any(
                 stem in core for stem in (
@@ -2131,6 +2300,64 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     if _under({"keepass", "standardnotes", "joplin", "obsidian", "logseq", "notion", "evernote", "onenote", "bear", "dayone", "exodus", "electrum", "sparrow", "wasabi", "bluewallet", "green", "nunchuk", "specter", "coldcard", "ledgerlive", "trezorsuite", "keplr", "leap", "cosmostation", "solflare", "rabby", "frame", "bravewallet", "trustwallet", "atomic", "guarda", "teams", "slack", "discord", "telegram", "whatsapp", "signal", "element", "matrix", "briar", "session", "threema", "wire", "simplex"},
               {"data.json"}):
         return True
+    # Audit33 platform L1 path-shaped stores: password-
+    # manager/authenticator/note/mail/chat/exchange
+    # data.json (parent is part of the shape, folded;
+    # other/data.json ships), .passage identities,
+    # Firefox addons/extensions/prefs, package-manager
+    # caches, and the 2 restore-parity disagreements
+    # (.age/key.txt age identity, .kube/cache tree).
+    if _under({"0x", "1inch", "aave", "aegis", "affine", "akkoma", "amethyst", "andotp", "anytype", 
+              "appflowy", "balancer", "beeper", "bigbluebutton", "binance", "bitstamp", "blink", 
+              "bluemail", "bluesky", "bria", "buttercup", "bybit", "calckey", "capacities", 
+              "chatterino", "cinny", "coinbase", "coindcx", "coinswitch", "compound", "coracle", 
+              "cryptee", "curve", "damus", "deltachat", "dendron", "enteauth", "fastmail", 
+              "ferdium", "firefish", "fluffychat", "fluxer", "foam", "fractal", "franz", "freeotp", 
+              "gate", "gemini", "googleauthenticator", "guilded", "hexchat", "iawriter", "iris", 
+              "irssi", "jami", "jitsi", "konversation", "kraken", "kucoin", "lemmy", "lido", 
+              "linphone", "loop", "mailspring", "maker", "marktext", "mastodon", "mattermost", 
+              "mem", "mexc", "microsip", "microsoftauthenticator", "misskey", "nextcloudtalk", 
+              "nheko", "nostr", "notesnook", "okx", "pancakeswap", "paraswap", "passbolt", 
+              "passwordsafe", "pleroma", "polari", "primal", "protonauthenticator", "protonmail", 
+              "qtox", "quassel", "raivootp", "rambox", "reflect", "revolt", "ring", "roam", 
+              "rocketchat", "rocketpool", "schildichat", "scrivener", "sharkey", "shortwave", 
+              "siyuan", "skiff", "snort", "spacebar", "spike", "station", "stoat", "superhuman", 
+              "sushi", "tana", "thunderbird", "tox", "trilium", "tutanota", "typora", "ulysses", 
+              "uniswap", "vaultwarden", "wavebox", "wazirx", "weechat", "yearn", "zebpay", 
+              "zettlr", "zoiper", "zulip"},
+              {"data.json"}):
+        return True
+    if _under({".passage", "passage"}, {"identities"}):
+        return True
+    if any(c == "gcloud" for pc in part_cores[:-1]
+           for c in pc) and any(
+            c.startswith("config_") for c in cores):
+        return True
+    if _under({"age", ".age", "rage", ".rage"},
+              {"keys.txt", "key.txt"}):
+        return True
+    if any(c in (".kube", "kube") for pc in part_cores[:-1]
+           for c in pc) and any(
+            "cache" in pc for pc in part_cores[:-1]):
+        return True
+    if any(c in (".mozilla", "firefox")
+           for pc in part_cores[:-1] for c in pc) and any(
+            c in ("addons.json", "extensions.json",
+                  "prefs.js") for c in cores):
+        return True
+    if any("_cacache" in pc for pc in part_cores[:-1]):
+        return True
+    for _anc33, _mid33 in (
+            ({".yarn", "yarn"}, "cache"),
+            ({".gem", "gem"}, "specs"),
+            ({".cargo", "cargo"}, "registry"),
+            ({".nuget", "nuget"}, "packages"),
+            ({".m2", "m2"}, "repository"),
+            ({".gradle", "gradle"}, "caches")):
+        if any(c in _anc33 for pc in part_cores[:-1]
+               for c in pc) and any(
+                _mid33 in pc for pc in part_cores[:-1]):
+            return True
     if any(core in ("web_storage", "session_storage",
                     "local_storage", "sync_storage")
            for pc in part_cores[:-1] for core in pc):

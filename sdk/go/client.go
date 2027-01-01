@@ -135,7 +135,19 @@ func embeddedPrivateHost(host string) bool {
 		"metadata.upcloud.com", "metadata.oraclecloud.com", "metadata.ibm.com", "metadata.sap.com",
 		"metadata.vmware.com", "metadata.nutanix.com", "metadata.openstack.org", "ec2-metadata",
 		"ecs-metadata", "task-metadata", "container-metadata", "metadata.ecs.internal",
-		"metadata.aks.internal", "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",} {
+		"metadata.aks.internal", "metadata.gke.internal", "metadata.eks.internal", "imds.azure.internal",
+		// Audit33 L2: next service/device suffixes, FreeDNS/No-IP-legacy/Dynu DDNS + tunnel suffixes (plex.direct incl. embedded-IP forms), metadata.<cloud>.com + metadata.aws/ec2/oci (CMS/brand final labels ghost/hugo/jekyll/gatsby/nextjs/nuxt/svelte/astro/eleventy/hexo/pelican/mkdocs/docusaurus/gitbook/mediawiki/dokuwiki/bookstack/outline/wikijs/xwiki/redmine/mantis/bugzilla/xiaomi/daikin/mitsubishi/panasonic/toshiba/sharp/hitachi/fujitsu/gree/midea/bosch/siemens/miele/electrolux/frigidaire/kenmore/haier/hisense, zoom/webex/whereby and SDK LAN .example lookalikes/private metadata IPs stay deliberate legal; example.com stays legal).
+		"crabdance.com", "twilightparadox.com", "theworkpc.com", "serveftp.com", "servegame.com",
+		"serveminecraft.net", "serveblog.net", "servecool.com", "servebeer.com", "dynns.com",
+		"dynns.org", "dynns.net", "tunnelto.dev", "dataplicity.com", "remote.it", "balena-cloud.com",
+		"openziti.io", "netfoundry.io", "plex.direct", "ddns.org", "ddns.info", "ddns.biz", "ddns.us",
+		"ddns.eu", "ddns.de", "metadata.oci.oraclecloud.com", "metadata.oracle.com",
+		"metadata.ibmcloud.com", "metadata.bluemix.net", "metadata.softlayer.com",
+		"metadata.rackspace.com", "metadata.rackspacecloud.com", "metadata.akamai.com",
+		"metadata.ovhcloud.com", "metadata.exoscale.com", "metadata.exoscale.ch",
+		"metadata.cloudscale.ch", "metadata.infomaniak.com", "metadata.hostinger.com",
+		"metadata.namecheap.com", "metadata.godaddy.com", "metadata.aws", "metadata.ec2", "metadata.oci",
+		} {
 		if dns == name || strings.HasSuffix(dns, "."+name) {
 			return true
 		}
@@ -463,7 +475,28 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 				"yeelight", "lifx", "nanoleaf", "govee", "wiz", "hue", "tradfri", "ring", "nest", "arlo",
 				"wyze", "blink", "eufy", "reolink", "hikvision", "dahua", "axis", "frigate", "blueiris",
 				"zoneminder", "motioneye", "shinobi", "scrypted", "homebridge", "hoobs", "hyperion", "wled",
-				"ledfx", "xlights", "falcon", "kulp",} {
+				"ledfx", "xlights", "falcon", "kulp",
+				// Audit33 L2 service/device suffixes (+i2p parity).
+				"snmptrap", "cast", "miracast", "bluetooth", "thread", "ifttt", "zapier", "nodered", "jeedom",
+				"fhem", "iobroker", "technitium", "blocky", "dnsmasq", "squid", "privoxy", "jabber", "irc",
+				"znc", "mumble", "murmur", "teamspeak", "mattermost", "rocket", "zulip", "bacnet", "modbus",
+				"opcua", "profinet", "ethercat", "canopen", "knx", "dali", "enocean", "insteon", "lutron",
+				"crestron", "control4", "aqara", "mijia", "roomba", "irobot", "ecovacs", "roborock", "dreame",
+				"lockly", "august", "schlage", "kwikset", "ultraloq", "ecobee", "honeywell", "sensi",
+				"emerson", "venstar", "aprilaire", "carrier", "trane", "lennox", "goodman", "rheem", "york",
+				"asustor", "terramaster", "lacie", "sandisk", "kingston", "crucial", "belkin", "amplifi",
+				"eero", "orbi", "velop", "deco", "archer", "nighthawk", "ruckus", "aruba", "meraki", "libsql",
+				"trino", "presto", "spark", "hadoop", "hdfs", "hive", "impala", "aerospike", "gitea",
+				"forgejo", "gogs", "sourcehut", "pagure", "phabricator", "gerrit", "appveyor", "concourse",
+				"drone", "woodpecker", "argocd", "flux", "spinnaker", "rundeck", "pulumi", "vagrant", "packer",
+				"redpanda", "airflow", "prefect", "dagster", "luigi", "supervisor", "monit", "nagios",
+				"zabbix", "icinga", "sensu", "prometheus", "grafana", "graphite", "telegraf",
+				"victoriametrics", "thanos", "tempo", "jaeger", "zipkin", "splunk", "graylog", "fluentd",
+				"fluentbit", "logstash", "kibana", "filebeat", "metricbeat", "dovecot", "postfix", "exim",
+				"sendmail", "zimbra", "mailcow", "mailu", "modoboa", "iredmail", "exchange", "autodiscover",
+				"activesync", "onedrive", "openmeetings", "gotomeeting", "bluejeans", "chime", "roku",
+				"firetv", "appletv", "androidtv", "googletv", "shield", "mibox", "i2p",
+				} {
 				if last == suffix {
 					altRoot = true
 				}

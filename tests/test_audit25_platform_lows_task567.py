@@ -71,7 +71,7 @@ class L1BackupSecretFilesTest(unittest.TestCase):
     # Audit30 L1 supersedes: .aws/config is secret now.
     LEGIT_FILES = [
         "notes.txt", "id_rsa.pub", 
-        "keys.txt", "token.json", "config.example.json",
+        "token.json", "config.example.json",  # Audit33 L1: keys.txt now secret
     ]
 
     def test_classifiers_both_sides(self):

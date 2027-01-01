@@ -90,7 +90,7 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         ".wgetrc.bak2",
     ]
     LEGIT_FILES = [
-        "notes.txt", "credentials.txt", "other/settings.json",
+        "notes.txt", "other/settings.json",  # Audit33 L1: credentials.txt now secret
         "other/config.yaml", "other/mcp.json",
         "other/hosts.json", "other/account.json",
         "other/contacts.db",  # Audit30 L1: other/data.sqlite now secret

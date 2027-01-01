@@ -150,7 +150,8 @@ class L1BackupNextSecretFilesTest(unittest.TestCase):
         ".bazelrc"
     ).split()
     LEGIT_FILES = (
-        "notes.txt credentials.txt other/config.yaml "
+         "notes.txt other/config.yaml "  # Audit33 L1: credentials.txt now secret
+        
         "other/settings.json .vscode/settings.json "
         "other/db.sqlite3 photo.png report.pdf id_rsa.pub "
         "other/data.json other/manifest.json other/CURRENT "
@@ -274,7 +275,7 @@ class L2SuffixDdnsMetadataEmbeddedTest(unittest.TestCase):
              "x.box", "x.sky", "x.ee", "x.orange", "x.site",
              "x.vet", "x.sc", "x.aws", "x.sites", "x.etc",
              "x.ad", "x.three", "x.o2", "x.tim", "x.act",
-             "x.den", "x.dc", "x.exchange", "x.mail", "x.fly",
+             "x.den", "x.dc", "x.mail", "x.fly",  # Audit33 L2: x.exchange now blocked
              "x.render", "x.pages", "8.8.8.8.sslip.io",
              "1.1.1.1.nip.io", "8.8.8.8.app.sslip.io",
              "8-8-8-8-app.sslip.io",
@@ -399,8 +400,10 @@ class L3PilotCombinedTest(unittest.TestCase):
         days = [_day(f"2026-01-{i:02d}", used=i <= 10,
                      help_needed=i > 10)
                 for i in range(1, 15)]
+        # Merge v112: Audit33 L3 demos near a used day --
+        # events on the last used day (Jan 10), intent kept.
         self.assertEqual(
-            self._v(days, _events("2026-01-14"))["verdict"],
+            self._v(days, _events("2026-01-10"))["verdict"],
             "safal")
         self.assertEqual(
             self._v(base, _events("2026-01-14"))["verdict"],
@@ -435,8 +438,11 @@ class L3PilotCombinedTest(unittest.TestCase):
                            (11, "safal")):
             days = [_day(f"2026-01-{i:02d}", used=i <= used)
                     for i in range(1, 15)]
+            # Merge v112: events on last used day (Audit33
+            # L3 demo-near-used-day), boundary intent kept.
             self.assertEqual(
-                self._v(days, _events("2026-01-14"))["verdict"],
+                self._v(days,
+                        _events(f"2026-01-{used:02d}"))["verdict"],
                 want, used)
         base = [_day(f"2026-01-{i:02d}") for i in range(1, 15)]
         hard = _events("2026-01-14") + [

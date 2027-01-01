@@ -1,6 +1,6 @@
 # Public Ledger — 10,000 Agents, Ek Cloud (GharBase)
 
-Honest board: **432 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board: **434 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -679,7 +679,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 662 | QA engineer | Clean-clone v111 (UNCOUNTED) | wave115/task662-clean-clone/ | DONE-UNCOUNTED (v110, deterministic failures flagged) | 2027-01-01 |
 | 663 | Security engineer | Audit33 Lows fix | wave115/task663-lows/ | PASS (Audit33 Lows 9/9) | 2027-01-01 |
 | 664 | Security engineer | Fuzzing round 48 | wave115/task664-fuzz48/ | PASS (fuzz48 reachable, 1 fixed) | 2027-01-01 |
-| 665 | Merge engineer | Merge v112 (UNCOUNTED) | wave116/task665-merge-v112/ | RUNNING | 2027-01-01 |
-| 666 | QA engineer | Clean-clone v112 (UNCOUNTED) | wave116/task666-clean-clone/ | RUNNING | 2027-01-01 |
-| 667 | Security engineer | Security audit 34 | wave116/task667-audit34/ | RUNNING | 2027-01-01 |
-| 668 | Product engineer | User milestone: search overview 2 | wave116/task668-search2/ | RUNNING | 2027-01-01 |
+| 665 | Merge engineer | Merge v112 (UNCOUNTED) | wave116/task665-merge-v112/ | DONE-UNCOUNTED (canonical v112 board 432) | 2027-01-01 |
+| 666 | QA engineer | Clean-clone v112 (UNCOUNTED) | wave116/task666-clean-clone/ | DONE-UNCOUNTED (v111, failure isolated green) | 2027-01-01 |
+| 667 | Security engineer | Security audit 34 | wave116/task667-audit34/ | PASS (Audit34 0C/0H/1M/9L) | 2027-01-01 |
+| 668 | Product engineer | User milestone: search overview 2 | wave116/task668-search2/ | PASS (search health overview) | 2027-01-01 |
+| 669 | Merge engineer | Merge v113 (UNCOUNTED) | wave117/task669-merge-v113/ | RUNNING | 2027-01-01 |
+| 670 | QA engineer | Clean-clone v113 (UNCOUNTED) | wave117/task670-clean-clone/ | RUNNING | 2027-01-01 |
+| 671 | Security engineer | Audit34 Mediums fix | wave117/task671-fix/ | RUNNING | 2027-01-01 |
+| 672 | Product engineer | User milestone: activity overview 2 | wave117/task672-activity2/ | RUNNING | 2027-01-01 |
