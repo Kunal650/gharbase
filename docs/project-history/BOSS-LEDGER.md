@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **446 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **448 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -707,7 +707,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 690 | QA engineer | Clean-clone v118 (UNCOUNTED) | wave122/task690-clean-clone/ | DONE-UNCOUNTED (v117, board QA timeout isolated) | 2027-01-01 |
 | 691 | Security engineer | Security audit 36 | wave122/task691-audit36/ | Passed (Audit36 0C/0H/1M/8L) | 2027-01-01 |
 | 692 | Product engineer | User milestone: people overview 2 | wave122/task692-people2/ | Passed (people health overview) | 2027-01-01 |
-| 693 | Merge engineer | Merge v119 (UNCOUNTED) | wave123/task693-merge-v119/ | RUNNING | 2027-01-01 |
-| 694 | QA engineer | Clean-clone v119 (UNCOUNTED) | wave123/task694-clean-clone/ | RUNNING | 2027-01-01 |
-| 695 | Security engineer | Audit36 Medium fix | wave123/task695-fix/ | RUNNING | 2027-01-01 |
-| 696 | Product engineer | User milestone: schema overview 2 | wave123/task696-schema2/ | RUNNING | 2027-01-01 |
+| 693 | Merge engineer | Merge v119 (UNCOUNTED) | wave123/task693-merge-v119/ | DONE-UNCOUNTED (canonical v119 board 446) | 2027-01-01 |
+| 694 | QA engineer | Clean-clone v119 (UNCOUNTED) | wave123/task694-clean-clone/ | DONE-UNCOUNTED (v118, board QA timeout isolated) | 2027-01-01 |
+| 695 | Security engineer | Audit36 Medium fix | wave123/task695-fix/ | Passed (Audit36 Medium 1/1) | 2027-01-01 |
+| 696 | Product engineer | User milestone: schema overview 2 | wave123/task696-schema2/ | Passed (schema health overview) | 2027-01-01 |
+| 697 | Merge engineer | Merge v120 (UNCOUNTED) | wave124/task697-merge-v120/ | RUNNING | 2027-01-01 |
+| 698 | QA engineer | Clean-clone v120 (UNCOUNTED) | wave124/task698-clean-clone/ | RUNNING | 2027-01-01 |
+| 699 | Security engineer | Audit36 Lows fix | wave124/task699-lows/ | RUNNING | 2027-01-01 |
+| 700 | Security engineer | Fuzzing round 51 | wave124/task700-fuzz51/ | RUNNING | 2027-01-01 |

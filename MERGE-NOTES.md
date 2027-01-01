@@ -1,109 +1,95 @@
-# Merge v118 notes — Task 689 (Wave 122, 2027-01-01, UNCOUNTED)
+# Merge v119 notes — Task 693 (Wave 123, 2027-01-01, UNCOUNTED)
 
-Canonical v118 built from canonical v117
-(`wave121/task685-merge-v117/repo`, board 442/10,000, Blocked: 1,
-Rejected: 24), merging Wave 121 counted branches Task 687
-(Audit35 Lows fix) and Task 688 (fuzz round 50). Both branches
-were based on canonical v116, so both were merged 3-way against
-that base. Tasks 685 (merge v117) and 686 (clean-clone)
+Canonical v119 built from canonical v118
+(`wave122/task689-merge-v118/repo`, board 444/10,000, Blocked: 1,
+Rejected: 24), merging Wave 122 counted branches Task 691
+(Audit36) and Task 692 (people-health overview). Both branches
+were based on canonical v117, so both were merged 3-way against
+that base. Tasks 689 (merge v118) and 690 (clean-clone)
 uncounted, no PASS entries. Routine merge, **uncounted**.
 Nothing pushed by this task (boss pushes); repo is LIVE at
 https://github.com/Kunal650/gharbase. Users 0, revenue ₹0,
-cost ₹0. v2–v117 notes alongside.
+cost ₹0. v2–v118 notes alongside.
 
 ## Board (generated, not typed)
 
-**444 / 10,000 tasks passed (4.44%) · 0 users · Revenue ₹0 ·
-Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 924 entries,
-head `e82441c0dfa8`; open-books head `52bae3bb7347`. Tasks 687
-and 688 appended ASSIGNED+PASS via `ledger.append_entry` from
-`WAVE121-REPORT.md` boss verdicts (442 + 2 = 444; seq 921–924).
+**446 / 10,000 tasks passed (4.46%) · 0 users · Revenue ₹0 ·
+Cost ₹0 · Blocked: 1 · Rejected: 24** — ledger 928 entries,
+head `485d0961351c`; open-books head `52bae3bb7347`. Tasks 691
+and 692 appended ASSIGNED+PASS via `ledger.append_entry` from
+`WAVE122-REPORT.md` boss verdicts (444 + 2 = 446; seq 925–928).
 BOARD/LEDGER/OPEN-BOOKS/DECISIONS/Weekly/HEAD-ANCHORS
 regenerated; generate_public --check/--verify OK.
-**Audit35 fully fixed canonical** (Mediums v117, Lows v118).
+**Audit36 findings recorded open** (0 Critical / 0 High /
+1 Medium / 8 Low; fixes follow). Audit35 fully fixed canonical.
 
 ## Merged
 
-- **687 Audit35 Lows 11/11** (fuzz48/49 header refusal hoisted
-  above static/health/public dispatch; PDF FlateDecode bounded
-  decompression; zip-inner execution-by-position refusals;
-  page-box digit-run evasion fail-closed; CSV delimiter-embedded
-  formula quote-marking; XLSX macro refusal; backup next secret
-  excludes + restore parity 3,114/3,635 → 1/3,635; webhook/SDK
-  next suffix/DDNS/metadata refusals across all six SDKs;
-  pilot/report combined-next tightening; jobs/scanner
-  passkey-dense CPU gates).
-- **688 fuzz round 50** (async-schedule / retention-TTL /
-  privacy-encrypt / callback-notify / concurrency-lock /
-  audit-reason / force-bypass headers typed-refused; registry
-  296 → 303).
-- Docs synced 442→444 (README/SECURITY/LAUNCH-GATE/VERSIONING/
+- **691 Audit36** (report-only, branch diff-identical to v117;
+  `docs/audits/AUDIT36.md` recorded — 0C/0H/1M/8L, findings
+  **open**: platform next leak shapes Medium; Lows include
+  identity-assertion header next set, zip-inner next set, PDF
+  RunLengthDecode amplification, backup/webhook/SDK next
+  candidates, pilot/report combined-next assemblies, scrub
+  CPU constants).
+- **692 People-health overview** (Hindi
+  `#/people-health-overview`, admin-only, counts/rates-only
+  over users list, own API keys, latest 50 audit events and
+  reports aggregate; names/emails never stored or rendered,
+  actor names transient-counted and discarded; zero backend
+  changes).
+- Docs synced 444→446 (README/SECURITY/LAUNCH-GATE/VERSIONING/
   release-notes/tag-checklist/Hindi FAQ, `qa_browser6.py`
-  board expectation; README/SECURITY Audit35 status now fully
-  fixed). Boss scanner-comment fix in v94 `tools/scanner.py`
+  board expectation; README/SECURITY Audit36 status recorded
+  open). Boss scanner-comment fix in v94 `tools/scanner.py`
   kept. No check weakened.
 
 ## Conflicts / merge fixes
 
-- CHANGELOG ordering only: 688, then 687, above Wave 120.
-- `gharbase/app.py` union (pinned by
-  `tests/test_merge_v118_regressions_task689.py`): Task 688's
-  fuzz50 header set landed in Task 687's hoisted refusal block,
-  so those headers are 400 on every route (health, static
-  shell, unknown paths), not only `/api/v1` — live-probed at
-  merge (health plain 200, health + X-Async 400, shell +
-  X-TTL 400, unknown + X-Force 400, unknown plain 404).
-- Jobs/scanner provider CPU gate union: Task 683's new
-  distinct provider prefixes (dp.sa./hvb./pul-/sqa_/squ_/
-  ico-) are arm-initial in the provider regex, so Task 687's
-  boundary gate stays an exact necessary condition; the
-  non-initial trigger tuple is unchanged.
-- Superseded pin updated to stronger behaviour (found by full
-  suite, fixed + re-run green): `outline` is now a refused
-  suffix under Audit35 L2, so
-  `test_audit33_platform_a_lows_task663` pins it refused
-  instead of legal; stale board pins 442→444 (21 files).
-- One union regression fixed, not pinned away: Task 687's
-  webhook invalid-`xn--` refusal also refused `xn--fa-hia`
-  (sharp-s), which Python's IDNA2003 codec rejects on
-  round-trip but which is the correct distinct domain
-  (Audit20 pin). The check now accepts an exact punycode
-  round-trip to a non-ASCII label with no control/space/dot
-  characters; `xn--2`/`xn--b`/`xn--n3h2` still refuse.
-- App suite in 4 parallel chunks: **4,157 tests** —
-  1069/7 failures+9 errors, 962/4, 1070/1+1, 1056/1, under
-  shared-VM parallel load. Apart from the superseded pin and
-  the `xn--` union fix above, all failures are timing bounds
-  (PDF/OOXML/scanner fast shapes) or board cold-fold timeouts,
-  v95–v117 same class, not a merge regression. Isolated
-  re-run of the 12 timing/fuzz methods: 11/12 green, fuzz
-  small-run board timeout remained; Audit4 board module
-  isolated 14/15, one board timeout; no bound raised.
+- CHANGELOG ordering only: 692, then 691, above Wave 121.
+- Dashboard `app.js`/`index.html` clean 3-way (dashboard
+  unchanged v117→v118, so the 692 files land directly;
+  42/42 sections, `clearPhOv` in `clearPerUserState`
+  alongside clearShhOv/clearMhOv/clearAhOv/clearShOv),
+  `node --check` OK, no conflict markers, pinned by
+  `tests/test_merge_v119_regressions_task693.py`.
+- Stale board pins 444→446 (22 files); dashboard section
+  pin 41→42; fixed and re-run green. No superseded pins.
+- App suite in 4 parallel chunks: **4,165 tests** —
+  1145/2 failures+7 errors, 967/3, 1016/1, 1037/1, under
+  shared-VM parallel load. All failures are timing bounds
+  (PDF/OOXML fast shapes), board cold-fold timeouts
+  (Audit4 board module errors, fuzz small-run), v95–v118
+  same class, not a merge regression. Isolated re-run of
+  the 6 timing methods: 6/6 green; fuzz board timeout
+  remained; no bound raised.
 
-## Suites
+## Verification
 
-New 687/688 + regressions + related 70/70 · Audit33/Audit20/
-Audit35-platform re-run 36/36 · static ALL PASSED ·
-`node --check` OK · tools 134/134 · pilot 19/19 ·
-Python SDK 52/52 · JS 78 pass · conformance rc=0 (JS 82/82) ·
-Dart/Go/PHP/Ruby changed by Task 687 (no local toolchains, CI
-runs them) · templates 78 ALL VALID · claims 0/440 docs ·
-generate/build verify+check OK · decisions 10 OK ·
-open-books ₹0/₹0/0 · scanner clean incl. `--no-exemptions`
-full tree, exit code 0 checked directly · CI jobs exactly
-`[test, sdk-dart, sdk-go, sdk-php, sdk-ruby]`.
-Live QA and fuzz seed 689 timed out on board cold-fold
-(`GET /api/v1/board`), same known class; board cold-fold
-perf still needs a real fix, no bound raised.
+- New 692 + regressions + related 20/20 · static ALL
+  PASSED · `node --check` OK · tools 134/134 · pilot
+  19/19 + restore-proof PASS (fake data) · Python SDK
+  52/52 · JS 78 pass · conformance rc=0 (JS 82/82) ·
+  Dart/Go/PHP/Ruby unchanged from v118 (no local
+  toolchains, CI runs them) · templates 78 ALL VALID ·
+  claims 0/441 docs · generate/build verify+check OK ·
+  decisions 10 OK · open-books ₹0/₹0/0 · scanner clean
+  incl. `--no-exemptions` full tree (1,168 files; 4-worker
+  parallel, both modes, all chunks rc=0 checked directly;
+  MERGE-NOTES.md re-scanned clean rc=0 after writing) ·
+  CI jobs exactly `[test, sdk-dart, sdk-go, sdk-php,
+  sdk-ruby]`.
+- Honest limits: live QA and fuzz seed 693 timed out on
+  board cold-fold (`GET /api/v1/board`); board cold-fold
+  perf still needs a real fix, no bound raised.
 
-## Remaining blockers (unchanged)
+## Remaining blockers
 
-Launch gate 17/24 (IP India, contact/conduct emails,
-phone/screen-reader, boss clean-clone of final tree, launch
-decision, no tag), Task 100 BLOCKED, Audit35 fully fixed
-canonical, pilot startable not started, users 0, ₹0/₹0.
-Flag: Padding Audit 6 overdue (Task 550/600 triggers passed,
-gate unchanged).
+Launch gate 17/24, Task 100 BLOCKED, Audit36 findings
+open, pilot startable not started, users 0, ₹0/₹0.
+Flag: Padding Audit 6 overdue (Task 550/600 triggers
+passed, gate unchanged).
 
-**Nothing pushed — boss syncs v118 to the push tree, scans by
-exit code directly, commits, pushes, and verifies CI.**
+**Nothing pushed — boss syncs v119 to the push tree,
+scans by exit code directly, commits, pushes, and
+verifies CI.**

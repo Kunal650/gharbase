@@ -22,6 +22,36 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 122 — People-health overview (Task 692, 2027-01-01)
+
+### Added
+
+- Hindi people-health overview (`#/people-health-overview`,
+  admin-only, counts/rates-only) over the existing aggregates:
+  users list, own API keys, the latest 50 audit events and reports
+  aggregate. Shows active/admin/member shares, account-age
+  shape, login success rate, actor concentration, key-hygiene
+  shares and report freshness, with plain-language warnings.
+  Names and emails are never stored or rendered; actor names
+  are transient-counted and discarded; missing data says so
+  honestly. Distinct from the Task 624 people overview
+  (totals). Zero backend changes.
+
+## Wave 122 — Audit36 recorded (Task 691, 2027-01-01)
+
+### Security
+- Audit36 recorded open: 0 Critical / 0 High / 1 Medium /
+  8 Low (see `docs/audits/AUDIT36.md`). Medium: next leak
+  shapes across the shared scrub table (names, separators,
+  phrasings, paths, query/headers, CLI, commands, provider
+  prefixes, i18n PIN/login/verification labels, held-name
+  tails; live jobs stored next payloads verbatim). Lows
+  include identity-assertion header next set, zip-inner
+  next set, PDF RunLengthDecode amplification, backup/
+  webhook/SDK next candidates, pilot/report combined-next
+  assemblies, scrub CPU constants. Findings open; fixes
+  follow in later waves. Audit35 is fully fixed canonical.
+
 ## Wave 121 — Fuzz round 50 (Task 688, 2027-01-01)
 
 ### Security

@@ -134,7 +134,10 @@ canonical v115, Task 675 —
 (13 findings: 0 Critical, 0 High, 2 Medium, 11 Low;
 Mediums fixed in canonical v117, Task 683; Lows fixed in
 canonical v118, Task 687 —
-`docs/audits/AUDIT35.md`).
+`docs/audits/AUDIT35.md`), and Wave 122 Task 691 Audit36
+(9 findings: 0 Critical, 0 High, 1 Medium, 8 Low;
+findings open —
+`docs/audits/AUDIT36.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

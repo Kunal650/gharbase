@@ -65,6 +65,7 @@
   <a href="#/activity-health-overview" data-nav="activity-health-overview" data-i18n="nav_ahov" hidden>गतिविधि की सेहत</a>
   <a href="#/machine-health-overview" data-nav="machine-health-overview" data-i18n="nav_mhov" hidden>Machine की सेहत</a>
   <a href="#/settings-health-overview" data-nav="settings-health-overview" data-i18n="nav_shhov" hidden>सेटिंग की सेहत</a>
+  <a href="#/people-health-overview" data-nav="people-health-overview" data-i18n="nav_phov" hidden>लोगों की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1302,6 +1303,29 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/settings-overview" data-i18n="shhov_open_settings">सुरक्षा-सेटिंग का हाल page खोलो</a>
         <button type="button" id="shhov-refresh-btn" class="btn ghost" data-i18n="shhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Task 692: people-health overview (admin, counts-only) over
+       the users list + own API keys + the latest 50 audit events +
+       reports aggregate: active/admin/member shares, account-age
+       shape, login success rate, actor concentration, key
+       hygiene shares, report freshness. Names/emails never
+       rendered; actor names transient-counted and discarded.
+       Distinct from Task 624 #/users-overview. Non-admins:
+       note, no fetch. -->
+  <section id="view-people-health-overview" class="view" aria-labelledby="phov-title" hidden>
+    <h2 id="phov-title" tabindex="-1" data-i18n="phov_title">लोगों की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="phov_note">लोगों के account कितने सेहतमंद हैं: चालू account की दर, admin का सहारा, नए/पुराने account का हिस्सा, login सफलता दर, एक ही user का दबदबा और API key की सफ़ाई। सिर्फ़ गिनती, दर और समय दिखता है — किसी का नाम या email नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="phov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="phov-main" hidden>
+      <p class="note" id="phov-verdict" aria-live="polite"></p>
+      <ul id="phov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/users-overview" data-i18n="phov_open_users">लोगों का हाल page खोलो</a>
+        <button type="button" id="phov-refresh-btn" class="btn ghost" data-i18n="phov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>
