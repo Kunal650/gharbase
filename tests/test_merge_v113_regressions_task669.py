@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class MergeV113(unittest.TestCase):
     def test_board_434(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("440 / 10,000", board)
+        self.assertIn("442 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -49,8 +49,8 @@ class MergeV113(unittest.TestCase):
         self.assertIn("clearShOv();", app)
         self.assertNotIn("<<<<<<<", app)
         html = (ROOT / "gharbase/dashboard/index.html").read_text()
-        self.assertEqual(html.count("<section"), 40)
-        self.assertEqual(html.count("</section>"), 40)
+        self.assertEqual(html.count("<section"), 41)
+        self.assertEqual(html.count("</section>"), 41)
         self.assertIn('id="view-search-health-overview"', html)
 
 

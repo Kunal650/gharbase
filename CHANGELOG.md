@@ -22,6 +22,65 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+## Wave 120 — Settings-health overview (Task 684, 2027-01-01)
+
+### Added
+
+- Hindi settings-health overview (`#/settings-health-overview`,
+  admin-only, counts/rates/posture-only) over the existing
+  aggregates: admin health detail, users list, own API keys,
+  backup aggregate + schedule, report schedule, table rules
+  (first 50) and webhooks list. Shows how many safety settings
+  are on, schedule failure counts, key/webhook pressure and
+  table-openness shares, with plain-language warnings. Names,
+  emails, addresses and row data are never stored or rendered;
+  missing data says so honestly. Distinct from the Task 620
+  security-settings overview (posture totals). Zero backend
+  changes.
+
+
+## Wave 120 — Audit35 Mediums fix (Task 683, 2027-01-01)
+
+### Security
+
+- Audit35 data Medium M1 fixed: markdown/txt
+  `data:image/svg+xml` image-embed scan no longer
+  tokenises the full 8192-char bound per embed
+  (64,000 embeds 45.2 s -> 0.4 s measured); clean-label
+  fast path plus backward chunk scan, 8192 fail-closed
+  bound kept, verdict differential 0 mismatches.
+
+- Audit35 platform Medium M1 next leak shapes fixed in
+  the shared audit/scanner/board/jobs shape table:
+  PET/DEXA/endoscopy/genomic/fertility/mental-health/
+  lab, scheme/licence, pension/tax-notice, history/
+  discharge, legal/family and passkey/WebAuthn/FIDO/
+  PUK3 names (836 probe names, 723 imperfect / 431
+  all-leak → 44/35, deliberate generic supplier/
+  vendor/mentor/intern-class, public-geography and
+  court/judge labels only), variation-
+  selector/musical/Braille/CJK-stroke/enclosed-
+  ideographic and double-emoji/spaced/repeated-symbol
+  separators (323 → 0), the-code/key-is and value-is-
+  the-passkey/auth-code phrasings with core ++/--/__/??
+  tails, /pet-scan/-class URL paths (263 → 14
+  deliberate generic paths) plus query/header/CLI
+  forms (85/85/255 → 0), next command forms
+  (77 → 0), distinct provider prefixes dp.sa./hvb./
+  pul-/sqa_/squ_/ico- (invented brand_ shapes remain
+  unflagged, 90/98 probe cases by design), next i18n
+  secret-code/access-code labels (2,392 → 0) and
+  held-name emoji/dingbat/star/section/supplemental
+  tails (2,040 → 0). Live jobs: 17 next payloads
+  accepted / 15 stored verbatim → refused at enqueue
+  or screened, scheduler refused, innocent accepted.
+  Deliberate exclusions unchanged (router/modem/
+  set_top_box/dth, emp_id/badge_number, library_fine/
+  meter_reading, utility bills, sb_publishable_,
+  metadata tails, boarding_pass). Worker branch only;
+  boss verification and merge owed, board unchanged.
+
+
 ## Wave 119 — Machine-health overview (Task 680, 2027-01-01)
 
 ### Added

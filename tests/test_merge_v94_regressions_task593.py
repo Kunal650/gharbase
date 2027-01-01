@@ -45,7 +45,7 @@ class MergeV94Test(unittest.TestCase):
 
     def test_board_404(self):
         board = (ROOT / "public" / "BOARD.md").read_text()
-        self.assertIn("440 / 10,000", board)
+        self.assertIn("442 / 10,000", board)
 
 
 if __name__ == "__main__":

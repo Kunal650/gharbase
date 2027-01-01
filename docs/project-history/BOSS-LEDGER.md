@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **442 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **444 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -699,7 +699,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 682 | QA engineer | Clean-clone v116 (UNCOUNTED) | wave120/task682-clean-clone/ | DONE-UNCOUNTED (v115, board QA timeout isolated) | 2027-01-01 |
 | 683 | Security engineer | Audit35 Mediums fix | wave120/task683-fix/ | Passed (Audit35 Mediums 2/2) | 2027-01-01 |
 | 684 | Product engineer | User milestone: settings overview 2 | wave120/task684-settings2/ | Passed (settings health overview) | 2027-01-01 |
-| 685 | Merge engineer | Merge v117 (UNCOUNTED) | wave121/task685-merge-v117/ | RUNNING | 2027-01-01 |
-| 686 | QA engineer | Clean-clone v117 (UNCOUNTED) | wave121/task686-clean-clone/ | RUNNING | 2027-01-01 |
-| 687 | Security engineer | Audit35 Lows fix | wave121/task687-lows/ | RUNNING | 2027-01-01 |
-| 688 | Security engineer | Fuzzing round 50 | wave121/task688-fuzz50/ | RUNNING | 2027-01-01 |
+| 685 | Merge engineer | Merge v117 (UNCOUNTED) | wave121/task685-merge-v117/ | DONE-UNCOUNTED (canonical v117 board 442) | 2027-01-01 |
+| 686 | QA engineer | Clean-clone v117 (UNCOUNTED) | wave121/task686-clean-clone/ | DONE-UNCOUNTED (v116, board cold-fold 10.49s isolated) | 2027-01-01 |
+| 687 | Security engineer | Audit35 Lows fix | wave121/task687-lows/ | Passed (Audit35 Lows 11/11) | 2027-01-01 |
+| 688 | Security engineer | Fuzzing round 50 | wave121/task688-fuzz50/ | Passed (fuzz50 reachable, 1 fixed) | 2027-01-01 |
+| 689 | Merge engineer | Merge v118 (UNCOUNTED) | wave122/task689-merge-v118/ | RUNNING | 2027-01-01 |
+| 690 | QA engineer | Clean-clone v118 (UNCOUNTED) | wave122/task690-clean-clone/ | RUNNING | 2027-01-01 |
+| 691 | Security engineer | Security audit 36 | wave122/task691-audit36/ | RUNNING | 2027-01-01 |
+| 692 | Product engineer | User milestone: people overview 2 | wave122/task692-people2/ | RUNNING | 2027-01-01 |

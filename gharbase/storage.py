@@ -2386,6 +2386,19 @@ _MD_LABEL_TOKEN_RE = re.compile(
     r"|#[xX]0*+(?:5[bB]|5[dD]|21|5[cC])"
     r"(?![0-9A-Fa-f]);?)")
 _MD_LABEL_SCAN_CHARS = 8192
+# Audit35 data-M1: the first backward chunk; it grows x4
+# up to the bound above, so a short label is judged from
+# a short token list instead of the whole 8192-char
+# window every embed used to pay for.
+_MD_LABEL_FIRST_CHUNK = 32
+# Last character an entity-spelled label token can end
+# with ("&#91;" / "&#x5b" and twins); used to prove no
+# entity token crosses a chunk edge (see below).
+_MD_ENTITY_END_CHARS = "0123456789bBdDcC;"
+# Characters that can open or be a label token other
+# than "!": a label holding none of them holds no
+# nested/escaped/entity bracket token at all.
+_MD_LABEL_TOKEN_CHAR_RE = re.compile(r"[\[\]\\&]")
 
 
 def _md_image_embed(window: str, close_pos: int) -> bool:
@@ -2393,50 +2406,152 @@ def _md_image_embed(window: str, close_pos: int) -> bool:
     embed (Audit33 data-L1). Bounded backward token scan
     with bracket balancing; an opening bracket outside
     the bound, or none at all, is not provably an image
-    and the caller refuses fail-closed."""
-    start = max(0, close_pos - _MD_LABEL_SCAN_CHARS)
-    tokens = []
-    for match in _MD_LABEL_TOKEN_RE.finditer(
-            window, start, close_pos):
-        text = match.group(0)
-        if text in ("\\", "!", "[", "]"):
-            kind = text
-        else:
-            digits = text[2:].rstrip(";")
-            code = int(digits[1:], 16) \
-                if digits[:1] in ("x", "X") \
-                else int(digits, 10)
-            kind = chr(code)
-        tokens.append((kind, match.start(), match.end()))
+    and the caller refuses fail-closed.
 
-    def escaped(index: int) -> bool:
-        count = 0
-        pos = tokens[index][1]
-        index -= 1
-        while index >= 0 and tokens[index][0] == "\\" \
-                and tokens[index][2] == pos:
-            count += 1
+    Audit35 data-M1: tokenising the full 8192-char bound
+    for every embed made dense short embeds cost ~15
+    us/B (46 s for 2.6 MB). The scan now tokenises a
+    short chunk ending at ``close_pos`` and walks it
+    backwards, stopping at the matching "["; the chunk
+    grows x4 only while the verdict is not yet provable
+    inside it, and the last chunk is exactly the old
+    bounded window, so every verdict is unchanged and
+    the 8192 fail-closed bound is not raised.
+
+    A chunk verdict is provable when the matching "["
+    is found and the tokens the verdict reads -- the
+    bracket balance inside the label, the contiguous
+    backslash runs that decide escaping, and the "!"
+    directly before the "[" -- are all settled inside
+    the chunk. Tokenising from the chunk edge cannot
+    invent a token (an entity token's spelling holds
+    no literal token character and no second "&", so a
+    token starting inside the chunk is a token of the
+    full window too) and can only miss a token that
+    starts before the edge: such a token ends before
+    the matching "[" (its spelling cannot contain that
+    "["), so it can matter only as the "!" or as part
+    of a backslash run directly before a token the
+    verdict reads. That is possible only when the run
+    reaches the first chunk token and the character
+    before it could end an entity spelling; every
+    other shape is settled, and the unsettled shapes
+    grow the chunk instead of guessing."""
+    bound = max(0, close_pos - _MD_LABEL_SCAN_CHARS)
+    if 0 <= close_pos <= len(window):
+        # Common shape, settled in C: the last literal
+        # "[" in the bound with a token-free label after
+        # it is the matching bracket (no nested, escaped
+        # or entity bracket can sit in such a label, and
+        # a "!" inside it changes no balance). It is an
+        # embed exactly when an unescaped "!" directly
+        # precedes it inside the bound; a preceding
+        # character that could end an entity backslash
+        # or bang, or a literal backslash, is left to
+        # the chunk scan below.
+        pos = window.rfind("[", bound, close_pos)
+        if pos >= 0 and _MD_LABEL_TOKEN_CHAR_RE.search(
+                window, pos + 1, close_pos) is None:
+            if pos == bound:
+                return False
+            prev = window[pos - 1]
+            if prev == "!":
+                if pos - 1 == bound:
+                    return True
+                before = window[pos - 2]
+                if before != "\\" and before not in \
+                        _MD_ENTITY_END_CHARS:
+                    return True
+            elif prev != "\\" and prev not in \
+                    _MD_ENTITY_END_CHARS:
+                return False
+    size = _MD_LABEL_FIRST_CHUNK
+    while True:
+        start = max(bound, close_pos - size)
+        whole = start == bound
+        tokens = []
+        for match in _MD_LABEL_TOKEN_RE.finditer(
+                window, start, close_pos):
+            text = match.group(0)
+            if text in ("\\", "!", "[", "]"):
+                kind = text
+            else:
+                digits = text[2:].rstrip(";")
+                code = int(digits[1:], 16) \
+                    if digits[:1] in ("x", "X") \
+                    else int(digits, 10)
+                kind = chr(code)
+            tokens.append(
+                (kind, match.start(), match.end()))
+
+        def escaped(index: int):
+            """Odd contiguous backslashes before a token:
+            True/False, or None when the run reaches the
+            chunk edge and a backslash token crossing it
+            could still flip the parity."""
+            count = 0
             pos = tokens[index][1]
             index -= 1
-        return count % 2 == 1
+            while index >= 0 \
+                    and tokens[index][0] == "\\" \
+                    and tokens[index][2] == pos:
+                count += 1
+                pos = tokens[index][1]
+                index -= 1
+            if index < 0 and not whole and (
+                    pos == start
+                    or window[pos - 1]
+                    in _MD_ENTITY_END_CHARS):
+                return None
+            return count % 2 == 1
 
-    depth = 0
-    for index in range(len(tokens) - 1, -1, -1):
-        kind = tokens[index][0]
-        if kind not in ("[", "]") or escaped(index):
-            continue
-        if kind == "]":
-            depth += 1
-        elif depth:
-            depth -= 1
-        else:
-            # The opening bracket: an image embed only
-            # when an unescaped "!" directly precedes it.
-            return index > 0 \
-                and tokens[index - 1][0] == "!" \
-                and tokens[index - 1][2] == tokens[index][1] \
-                and not escaped(index - 1)
-    return False
+        depth = 0
+        verdict = None
+        for index in range(len(tokens) - 1, -1, -1):
+            kind = tokens[index][0]
+            if kind not in ("[", "]"):
+                continue
+            esc = escaped(index)
+            if esc is None:
+                break
+            if esc:
+                continue
+            if kind == "]":
+                depth += 1
+            elif depth:
+                depth -= 1
+            else:
+                # The opening bracket: an image embed
+                # only when an unescaped "!" directly
+                # precedes it.
+                if index == 0:
+                    if whole:
+                        verdict = False
+                    elif tokens[0][1] > start and window[
+                            tokens[0][1] - 1] not in \
+                            _MD_ENTITY_END_CHARS + "!":
+                        # No literal "!" (it would be a
+                        # chunk token) and no entity "!"
+                        # can end here, so none precedes.
+                        verdict = False
+                    # Else a "!" crossing the edge could
+                    # precede it: grow the chunk.
+                elif tokens[index - 1][0] != "!" \
+                        or tokens[index - 1][2] \
+                        != tokens[index][1]:
+                    verdict = False
+                else:
+                    esc = escaped(index - 1)
+                    if esc is not None:
+                        verdict = not esc
+                break
+        if verdict is not None:
+            return verdict
+        if whole:
+            # The old bounded window, tokenised whole:
+            # no matching "[" inside it is fail-closed.
+            return False
+        size *= 4
 
 
 def _md_link_has_active(window: str) -> bool:

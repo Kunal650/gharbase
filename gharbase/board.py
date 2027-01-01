@@ -2236,7 +2236,7 @@ def _audit27_csv_hit(text: str) -> bool:
     return False
 
 
-# Audit28+29+30+31+32+33+34 platform M1: next leak shapes across audit/
+# Audit28+29+30+31+32+33+34+35 platform M1: next leak shapes across audit/
 # scanner/board/jobs -- biometric/health/sensitive-attribute/
 # Indian-ID names (Audit29: nostr nsec, *_macaroon,
 # channel_backup, rh_factor/cd4/viral_load/hba1c/genotype,
@@ -2332,6 +2332,29 @@ def _audit27_csv_hit(text: str) -> bool:
 # doo1_/AWS key-id prefixes) and structured
 # Plivo/Intercom/DeepL/Salesforce/Asana/OVH shapes,
 # next i18n names and the arrow/star/section class
+# Audit35 (Task 683): PET/DEXA/endoscopy/genomic/
+# fertility/mental-health/lab, scheme/licence,
+# pension/tax-notice, history/discharge, legal/
+# family names, passkey/WebAuthn/FIDO/PUK3 next
+# names, variation-selector/musical/Braille/CJK-
+# stroke/enclosed-ideographic separators, double
+# emoji and spaced/repeated-symbol separators,
+# the-code/key-is and value-is-the-passkey/auth-
+# code phrasings, password++/--/__/?? tails,
+# /pet-scan/-class URL paths, next command forms
+# (age/minisign/signify/cosign/sops/op/gopass/
+# keepassxc/bitwarden-class logins, keygen forms,
+# bb/gcloud/linode/vultr/hcloud/swift/ceph/mc/
+# borg/duplicacy/velero), distinct provider
+# prefixes (dp.sa./hvb./pul-/sqa_/squ_/ico-),
+# next i18n secret-code/access-code labels and
+# held-name emoji/dingbat/star/section/supple-
+# mental tails for every i18n name. Invented
+# brand_ provider shapes stay unflagged, as
+# before. Generic supplier/vendor/mentor/
+# intern-class, public-geography and court/
+# judge labels stay unflagged (shipped
+# template fields; benign differential).
 # tails for every i18n name. Deliberate benign
 # exclusions (Audit34): router_id / modem_id /
 # set_top_box / dth_id (home device labels),
@@ -2835,6 +2858,252 @@ _AUDIT28_NAMES = (
     'seed_words', 'mnemonic_words', 'private_key_id', 'heart_rate',
     'vitamin_b12_level', 'form16_number', 'secret_code', 'p_word',
     'puk2', 'otp_hash', 'pin_hash', 'api_key_hash',
+    # Audit35 platform M1 names.
+    'pet_scan', 'dexa_scan', 'doppler_report', 'angiogram_report',
+    'colonoscopy_report', 'gastroscopy_report', 'bronchoscopy_report',
+    'laparoscopy_report', 'arthroscopy_report', 'cystoscopy_report',
+    'hysteroscopy_report', 'myelogram_report', 'discogram_report',
+    'venogram_report', 'lymphangiogram_report', 'sialogram_report',
+    'dacryocystogram_report', 'fistulogram_report', 'sinogram_report',
+    'pyelogram_report', 'urogram_report', 'cystogram_report',
+    'hysterosalpingogram_report', 'mammography_report',
+    'thermography_report', 'elastography_report', 'echogram_report',
+    'sonogram_report', 'cardiotocogram_report', 'spirometry_report',
+    'audiogram_report', 'tympanogram_report', 'perimetry_report',
+    'pachymetry_report', 'gonioscopy_report', 'fundoscopy_report',
+    'slit_lamp_report', 'dental_chart', 'periodontal_chart',
+    'orthodontic_record', 'implant_record', 'crown_record',
+    'root_canal_record', 'extraction_record', 'amniocentesis_report',
+    'chorionic_villus_report', 'nipt_report', 'karyotype_report',
+    'microarray_report', 'exome_report', 'genome_report',
+    'pharmacogenomic_report', 'nutrigenomic_report', 'microbiome_report',
+    'metabolomics_report', 'proteomics_report', 'lipidomics_report',
+    'glycomics_report', 'epigenetic_age', 'telomere_length',
+    'mitochondrial_dna', 'y_chromosome', 'haplogroup_value',
+    'ancestry_composition', 'sperm_morphology', 'sperm_motility',
+    'sperm_vitality', 'semen_volume', 'semen_ph', 'ovarian_reserve',
+    'antral_follicle_count', 'endometrial_thickness', 'cervical_length',
+    'fetal_weight', 'fetal_heart_rate', 'nuchal_translucency',
+    'nasal_bone', 'ductus_venosus', 'gestational_age',
+    'expected_delivery_date', 'last_menstrual_period', 'mania_score',
+    'psychosis_score', 'ocd_score', 'eating_disorder_score',
+    'insomnia_score', 'sleep_apnea_score', 'narcolepsy_status',
+    'restless_leg_status', 'migraine_frequency', 'seizure_frequency',
+    'tremor_score', 'parkinson_score', 'als_score', 'ms_relapse_count',
+    'stroke_risk_score', 'dementia_score', 'alzheimer_score',
+    'parkinson_risk', 'grip_strength', 'gait_speed', 'balance_score',
+    'frailty_score', 'sarcopenia_score', 'bone_density', 't_score',
+    'z_score', 'muscle_mass', 'visceral_fat', 'subcutaneous_fat',
+    'resting_heart_rate', 'vo2_max', 'lactate_threshold', 'blood_lactate',
+    'blood_ketone', 'blood_ammonia', 'blood_osmolality', 'anion_gap',
+    'base_excess', 'bicarbonate_level', 'chloride_level',
+    'magnesium_level', 'phosphate_level', 'zinc_level', 'copper_level',
+    'selenium_level', 'chromium_level', 'manganese_level', 'lead_level',
+    'mercury_level', 'arsenic_level', 'cadmium_level', 'aluminium_level',
+    'homocysteine_level', 'crp_level', 'esr_value', 'procalcitonin_level',
+    'd_dimer_level', 'troponin_level', 'bnp_level', 'nt_probnp_level',
+    'ck_mb_level', 'myoglobin_level', 'lipase_level', 'amylase_level',
+    'albumin_level', 'globulin_level', 'total_protein', 'prealbumin_level',
+    'transferrin_level', 'tibc_value', 'uibc_value', 'saturation_index',
+    'reticulocyte_count', 'rbc_count', 'hematocrit_value', 'mcv_value',
+    'mch_value', 'mchc_value', 'rdw_value', 'mpv_value',
+    'neutrophil_count', 'lymphocyte_count', 'monocyte_count',
+    'eosinophil_count', 'basophil_count', 'blast_count', 'atypical_cells',
+    'urine_protein', 'urine_glucose', 'urine_ketone', 'urine_blood',
+    'urine_ph', 'urine_specific_gravity', 'stool_occult_blood',
+    'stool_culture', 'sputum_culture', 'blood_culture', 'wound_culture',
+    'csf_protein', 'csf_glucose', 'csf_cell_count', 'pleural_fluid',
+    'ascitic_fluid', 'synovial_fluid', 'anti_ccp_level', 'ana_titer',
+    'anti_dsdna_level', 'rf_factor', 'complement_c3', 'complement_c4',
+    'ige_level', 'igg_level', 'iga_level', 'igm_level', 'ige_specific',
+    'allergen_panel', 'hbsag_status', 'anti_hbs_level', 'hbeag_status',
+    'hbv_dna_level', 'hcv_rna_level', 'hiv_viral_load', 'cd8_count',
+    'hiv_genotype', 'tb_culture', 'tb_pcr', 'dengue_ns1',
+    'malaria_parasite_count', 'widal_titer', 'dengue_igg', 'dengue_igm',
+    'chikungunya_igm', 'leptospira_igm', 'scrub_typhus_igm',
+    'brucella_titer', 'syphilis_titer', 'vdrl_titer', 'tpha_result',
+    'hiv_elisa', 'hiv_western_blot', 'pm_suraksha_id', 'pm_jeevan_id',
+    'pm_vaya_id', 'pm_shram_id', 'e_shram_id', 'udyog_aadhaar',
+    'dpiit_number', 'trade_license', 'factory_license', 'boiler_license',
+    'explosives_license', 'petroleum_license', 'arms_license',
+    'liquor_license', 'excise_license', 'entertainment_license',
+    'cinema_license', 'theatre_license', 'hotel_license',
+    'restaurant_license', 'lodging_license', 'nursing_home_license',
+    'clinic_registration', 'hospital_registration', 'diagnostic_centre_id',
+    'blood_bank_license', 'organ_transplant_id', 'surrogacy_clinic_id',
+    'art_clinic_id', 'ivf_centre_id', 'de_addiction_centre_id',
+    'mental_health_establishment_id', 'cooperative_society_id',
+    'society_registration', 'trust_registration', 'ngo_registration',
+    'fcra_number', 'csr_number', 'section8_number', 'producer_company_id',
+    'nidhi_company_id', 'chit_fund_id', 'nidhi_id', 'microfinance_id',
+    'nbfc_id', 'hfc_id', 'arc_id', 'sebi_registration', 'amfi_number',
+    'euin_number', 'ria_number', 'research_analyst_id',
+    'investment_adviser_id', 'stock_broker_id', 'clearing_member_id',
+    'custodian_id', 'registrar_id', 'debenture_trustee_id',
+    'merchant_banker_id', 'credit_rating_id', 'insurance_broker_id',
+    'insurance_agent_id', 'surveyor_license', 'tpa_id',
+    'health_insurer_id', 'general_insurer_id', 'life_insurer_id',
+    'reinsurance_id', 'pension_fund_id', 'apy_pran', 'epf_uan',
+    'esi_number', 'family_pension', 'commuted_pension', 'dearness_relief',
+    'arrears_amount', 'ex_gratia_amount', 'voluntary_retirement_amount',
+    'golden_handshake', 'severance_amount', 'notice_pay',
+    'encashment_amount', 'leave_encashment', 'medical_reimbursement',
+    'travel_allowance', 'house_rent_allowance', 'dearness_allowance',
+    'conveyance_allowance', 'special_allowance',
+    'city_compensatory_allowance', 'washing_allowance',
+    'uniform_allowance', 'risk_allowance', 'hardship_allowance',
+    'field_allowance', 'deputation_allowance', 'officiating_pay',
+    'personal_pay', 'stagnation_increment', 'annual_increment',
+    'performance_bonus', 'productivity_bonus', 'festival_advance',
+    'salary_advance', 'loan_recovery', 'pf_deduction', 'esi_deduction',
+    'professional_tax', 'labour_welfare_fund', 'income_tax_deduction',
+    'tds_deduction', 'surcharge_amount', 'cess_amount', 'rebate_amount',
+    'relief_amount', 'exemption_amount', 'deduction_amount',
+    'chapter_vi_a_deduction', 'section_80c_amount', 'section_80d_amount',
+    'hra_exemption', 'lta_exemption', 'standard_deduction',
+    'professional_receipts', 'business_turnover', 'gross_receipts',
+    'net_profit', 'gross_profit', 'operating_profit', 'ebitda_value',
+    'depreciation_amount', 'amortisation_amount', 'impairment_amount',
+    'provision_amount', 'contingent_liability',
+    'related_party_transaction', 'director_remuneration',
+    'auditor_remuneration', 'secretarial_audit', 'cost_audit',
+    'internal_audit', 'statutory_audit', 'tax_audit', 'gst_audit',
+    'gst_return', 'gst_notice', 'gst_demand', 'income_tax_notice',
+    'income_tax_demand', 'scrutiny_notice', 'reassessment_notice',
+    'appeal_number', 'tribunal_case_number', 'consumer_case_number',
+    'arbitration_case_number', 'mediation_case_number',
+    'lok_adalat_case_number', 'vakalatnama_number', 'notarised_document',
+    'registration_fee', 'circle_rate', 'guideline_value', 'market_value',
+    'stamp_value', 'sale_consideration', 'agreement_value', 'token_amount',
+    'booking_amount', 'maintenance_charges', 'society_charges',
+    'parking_charges', 'club_charges', 'property_tax_amount',
+    'water_tax_amount', 'sewerage_tax_amount', 'fire_tax_amount',
+    'advertisement_tax_amount', 'entertainment_tax_amount',
+    'luxury_tax_amount', 'entry_tax_amount', 'octroi_amount',
+    'toll_amount', 'congestion_charge', 'fastag_balance', 'fastag_number',
+    'etc_tag_number', 'vehicle_challan_number', 'traffic_challan_number',
+    'e_challan_number', 'court_challan_number', 'driving_test_result',
+    'learner_test_result', 'fitness_certificate_number',
+    'insurance_claim_number', 'claim_amount', 'claim_settlement',
+    'claim_rejection_reason', 'no_claim_bonus', 'idv_value',
+    'insured_declared_value', 'renewal_premium', 'policy_expiry_date',
+    'policy_start_date', 'policy_term', 'sum_insured', 'deductible_amount',
+    'copay_amount', 'room_rent_limit', 'waiting_period',
+    'pre_existing_disease', 'exclusion_list', 'upload_history',
+    'print_history', 'scan_history', 'copy_history', 'paste_history',
+    'commute_history', 'workout_history', 'diet_history', 'meal_history',
+    'sleep_history', 'mood_history', 'symptom_history',
+    'medication_history', 'vaccination_history', 'allergy_history',
+    'surgery_history', 'hospitalisation_history', 'referral_letter',
+    'lab_history', 'radiology_history', 'dental_history', 'eye_history',
+    'hearing_history', 'vision_history', 'spectacle_power',
+    'contact_lens_power', 'hearing_aid_setting', 'prosthetic_record',
+    'orthotic_record', 'wheelchair_record', 'mobility_aid',
+    'caregiver_name', 'attendant_name', 'home_nurse_name',
+    'physiotherapist_name', 'dietitian_name', 'psychologist_name',
+    'psychiatrist_name', 'counsellor_name', 'social_worker_name',
+    'case_manager_name', 'probation_officer_name', 'parole_officer_name',
+    'investigating_officer_name', 'station_house_officer',
+    'public_prosecutor_name', 'defence_counsel_name', 'amicus_name',
+    
+    'registrar_name', 'convict_name', 'undertrial_name', 'guarantor_name',
+    'beneficiary_name', 'assignee_name', 'licensor_name', 'licensee_name',
+    'franchisor_name', 'franchisee_name', 
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    'electoral_roll_number', 'voter_serial_number',
+    'polling_station_number', 'assembly_constituency',
+    'parliamentary_constituency', 
+    
+    
+    'household_number', 'family_id', 'ration_card_member_id',
+    'job_card_number', 'mgnrega_id', 'pmay_g_id', 'pmay_u_id',
+    'lpg_distributor_code', 'subsidy_amount', 'dbt_amount',
+    'scholarship_amount', 'fellowship_amount', 'stipend_amount',
+    'honorarium_amount', 'sitting_fee', 'appearance_fee',
+    'consultation_fee', 'retainer_fee', 'success_fee', 'contingency_fee',
+    'referral_fee', 'commission_amount', 'brokerage_amount',
+    'royalty_amount', 'licence_fee', 'franchise_fee', 'admission_fee',
+    'tuition_fee', 'examination_fee', 'hostel_fee', 'mess_fee',
+    'transport_fee', 'library_fee', 'laboratory_fee', 'sports_fee',
+    'development_fee', 'caution_deposit', 'security_deposit',
+    'earnest_money', 'performance_guarantee', 'bank_guarantee',
+    'letter_of_credit', 'bill_of_lading', 'bill_of_entry_number',
+    'igst_amount', 'cgst_amount', 'sgst_amount', 'utgst_amount',
+    'cess_on_imports', 'anti_dumping_duty', 'safeguard_duty',
+    'countervailing_duty', 'export_incentive', 'duty_drawback',
+    'rodtep_amount', 'meis_amount', 'foreign_remittance',
+    'inward_remittance', 'outward_remittance', 'swift_code_value',
+    'iban_number', 'sort_code', 'routing_number', 'transit_number',
+    'ifsc_code_value', 'customer_id_value', 'account_holder_name',
+    'joint_holder_name', 'mandate_number', 'standing_instruction_id',
+    'auto_debit_id', 'nach_mandate_number', 'ecs_mandate_number',
+    'cheque_amount', 'pay_order_number', 'bankers_cheque_number',
+    'travelers_cheque_number', 'gift_cheque_number', 'meal_voucher_number',
+    'fuel_card_number', 'fleet_card_number', 'corporate_card_number',
+    'business_card_number', 'credit_card_number', 'prepaid_card_number',
+    'virtual_card_number', 'add_on_card_number',
+    'supplementary_card_number', 'card_expiry_date', 'card_issue_date',
+    'card_block_reason', 'card_limit', 'cash_limit', 'drawing_power',
+    'stock_statement', 'book_debt_statement', 'receivable_ageing',
+    'payable_ageing', 'inventory_value', 'stock_value', 'work_in_progress',
+    'finished_goods_value', 'raw_material_value', 'stores_value',
+    'spares_value', 'scrap_value', 'fixed_asset_value',
+    'intangible_asset_value', 'goodwill_value', 'brand_value',
+    'patent_value', 'trademark_value', 'copyright_value', 'design_value',
+    'geographical_indication', 'plant_variety_id',
+    'semiconductor_layout_id', 'integrated_circuit_id', 'layout_design_id',
+    'industrial_design_id', 'trade_secret_value', 'know_how_value',
+    'technical_know_how', 'source_code_value', 'algorithm_value',
+    'model_weights', 'dataset_value', 'training_data_value',
+    'validation_data_value', 'test_data_value', 'prompt_history',
+    'chat_transcript', 'voice_transcript', 'call_transcript',
+    'meeting_transcript', 'interview_transcript', 'deposition_transcript',
+    'confession_statement', 'dying_declaration', 'witness_statement',
+    'victim_statement', 'accused_statement', 'complainant_statement',
+    'medical_opinion', 'postmortem_report', 'viscera_report',
+    'forensic_report', 'ballistic_report', 'fingerprint_report',
+    'handwriting_report', 'dna_report', 'narco_analysis_report',
+    'polygraph_report', 'brain_mapping_report', 'lie_detector_result',
+    'voice_stress_result', 'eye_tracking_result', 'gait_analysis_result',
+    'facial_recognition_result', 'iris_recognition_result',
+    'palm_recognition_result', 'vein_recognition_result',
+    'ear_recognition_result', 'odor_signature', 'breath_signature',
+    'heart_signature', 'eeg_pattern', 'meg_pattern', 'fnirs_pattern',
+    'pet_pattern', 'spect_pattern', 'fmri_pattern', 'dt_pattern',
+    'diffusion_pattern', 'perfusion_pattern', 'angiography_pattern',
+    'venography_pattern', 'lymphography_pattern', 'myelography_pattern',
+    'discography_pattern', 'arthrography_pattern', 'sialography_pattern',
+    'dacryocystography_pattern', 'fistulography_pattern',
+    'sinography_pattern', 'pyelography_pattern', 'urography_pattern',
+    'cystography_pattern', 'hsg_pattern', 'mammography_pattern',
+    'thermography_pattern', 'elastography_pattern', 'echography_pattern',
+    'sonography_pattern', 'cardiotocography_pattern', 'spirometry_pattern',
+    'audiometry_pattern', 'tympanometry_pattern', 'perimetry_pattern',
+    'pachymetry_pattern', 'gonioscopy_pattern', 'fundoscopy_pattern',
+    'passphrases', 'passphrase_hash', 'passkey_id',
+    'passkey_credential_id', 'webauthn_credential_id',
+    'fido_credential_id', 'assertion_signature', 'client_data_json',
+    'public_key_credential_id', 'user_handle', 'resident_key_id',
+    'discoverable_credential_id', 'platform_authenticator_id',
+    'roaming_authenticator_id', 'security_key_id', 'hardware_token_id',
+    'smart_card_id', 'piv_card_id', 'cac_card_id', 'yubikey_id',
+    'titan_key_id', 'feitian_key_id', 'solokey_id', 'nitrokey_id',
+    'onlykey_id', 'trezor_id', 'ledger_device_id', 'keepkey_id',
+    'coldcard_id', 'bitbox_id', 'jade_device_id', 'passport_device_id',
+    'seed_signer_id', 'foundation_device_id', 'blockstream_jade_id',
+    'fido2_code', 'u2f_code', 'ctap_code', 'puk3_code', 'puk4_code',
+    'puk3', 'puk4', 'otp_code', 'gift_card', 'biometric_template',
+    'webauthn', 'fido_code', 'u2f', 'ctap', 'access_code', 'secret_word',
+    'auth_code_value',
+    'tax_notice',
 )
 _AUDIT28_I18N = (
     'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
@@ -2923,6 +3192,69 @@ _AUDIT28_I18N = (
     'وشەی نهێنی', 'вăрттăн сăмах', 'ereyga sirta ah', 'jecha iccitii',
     'awal uffer', 'awal n tuffra', 'sao a nalimed', 'garudo lav',
     'peraule segrete', 'passwoord', 'hesło', 'gopniya baat',
+    # Audit35 platform M1 i18n names.
+    'रहस्य कोड', 'गोपनीय कोड', 'निजी कोड', 'सुरक्षा कोड', 'प्रवेश कोड',
+    'पहचान कोड', 'निजी शब्द', 'सुरक्षा शब्द', 'प्रवेश शब्द', 'রহস্য কোড',
+    'গোপনীয় কোড', 'ব্যক্তিগত কোড', 'নিরাপত্তা কোড', 'மறை குறியீடு',
+    'தனிப்பட்ட குறியீடு', 'பாதுகாப்பு குறியீடு', 'గోప్య కోడ్',
+    'వ్యక్తిగత కోడ్', 'భద్రతా కోడ్', 'ಗೋಪ್ಯ ಕೋಡ್', 'ವೈಯಕ್ತಿಕ ಕೋಡ್',
+    'ಭದ್ರತಾ ಕೋಡ್', 'ഗോപ്യ കോഡ്', 'വ്യക്തിഗത കോഡ്', 'സുരക്ഷാ കോഡ്',
+    'ગુપ્ત કોડ', 'રહસ્ય કોડ', 'ગોપનીય કોડ', 'વ્યક્તિગત કોડ', 'સુરક્ષા કોડ',
+    'ਗੁਪਤ ਕੋਡ', 'ਰਹੱਸ ਕੋਡ', 'ਗੋਪਨੀ ਕੋਡ', 'ਨਿੱਜੀ ਕੋਡ', 'ਸੁਰੱਖਿਆ ਕੋਡ',
+    'ଗୋପ୍ତ କୋଡ୍', 'ରହସ୍ୟ କୋଡ୍', 'ଗୋପନୀୟ କୋଡ୍', 'ବ୍ୟକ୍ତିଗତ କୋଡ୍',
+    'ব্যক্তিগত শব্দ', 'மறை சொல்', 'தனிப்பட்ட சொல்', 'பாதுகாப்பு சொல்',
+    'గోప్య పదం', 'వ్యక్తిగత పదం', 'భద్రతా పదం', 'ರಹಸ್ಯ ಪದ', 'ಗೋಪ್ಯ ಪದ',
+    'ವೈಯಕ್ತಿಕ ಪದ', 'ಭದ್ರತಾ ಪದ', 'ഗോപ്യ വാക്ക്', 'വ്യക്തിഗത വാക്ക്',
+    'സുരക്ഷാ വാക്ക്', 'રહસ્ય શબ્દ', 'ગોપનીય શબ્દ', 'વ્યક્તિગત શબ્દ',
+    'ਰਹੱਸ ਸ਼ਬਦ', 'ਗੋਪਨੀ ਸ਼ਬਦ', 'ਨਿੱਜੀ ਸ਼ਬਦ', 'ରହସ୍ୟ ଶବ୍ଦ', 'mot secret',
+    'code secret', 'mot de code', 'clé secrète', "code d'accès",
+    'palabra secreta', 'código secreto', 'clave secreta',
+    'código de acceso', 'palavra secreta', 'chave secreta',
+    'código de acesso', 'geheimes Wort', 'geheimer Code', 'Geheimcode',
+    'Zugangscode', 'Sicherheitscode', 'parola segreta', 'codice segreto',
+    'chiave segreta', 'codice di accesso', 'geheim woord', 'geheime code',
+    'toegangscode', 'veiligheidscode', 'hemligt ord', 'hemlig kod',
+    'åtkomstkod', 'säkerhetskod', 'hemmeligt ord', 'hemmelig kode',
+    'sikkerhedskode', 'salainen sana', 'salainen koodi', 'pääsykoodi',
+    'turvakoodi', 'hemmelig ord', 'tilgangskode', 'sikkerhetskode',
+    'leyniorð', 'leynikóði', 'aðgangskóði', 'öryggiskóði', 'rúnfhocal',
+    'cód rúnda', 'eochair rúnda', 'cód rochtana', 'gair gyfrinachol',
+    'cod cyfrinachol', 'allwedd gyfrinachol', 'facal dìomhair',
+    'còd dìomhair', 'iuchair dhìomhair', 'ger yezh', 'kod kuzh',
+    "alc'hwez kuzh", 'kod mont tre', 'hitza sekretua', 'kode sekretua',
+    'gako sekretua', 'sarbide kodea', 'paraula secreta', 'codi secret',
+    'clau secreta', "codi d'accés", 'tajna riječ', 'tajni kod',
+    'tajni ključ', 'pristupni kod', 'tajna reč', 'tajna beseda',
+    'tajna koda', 'dostopna koda', 'tajné slovo', 'tajný kód',
+    'tajný klíč', 'přístupový kód', 'tajný kľúč', 'prístupový kód',
+    'tajne słowo', 'tajny kod', 'tajny klucz', 'kod dostępu', 'titkos szó',
+    'titkos kód', 'titkos kulcs', 'hozzáférési kód', 'cuvânt secret',
+    'cod secret', 'cheie secretă', 'cod de acces', 'тайное слово',
+    'тайный код', 'тайный ключ', 'код доступа', 'таємне слово',
+    'таємний код', 'таємний ключ', 'код доступу', 'тайна дума', 'таен код',
+    'таен ключ', 'код за достъп', 'тајна реч', 'тајни код', 'тајни кључ',
+    'код за пристап', 'slaptas kodas', 'slaptas raktas', 'prieigos kodas',
+    'slepenais kods', 'slepenā atslēga', 'pieejas kods', 'salasõna',
+    'salajane kood', 'salajane võti', 'juurdepääsukood', 'μυστική λέξη',
+    'μυστικός κωδικός', 'μυστικό κλειδί', 'gizli kelime', 'gizli kod',
+    'gizli anahtar', 'erişim kodu', 'كلمة سرية', 'رمز سري', 'مفتاح سري',
+    'رمز الوصول', 'מילה סודית', 'קוד סודי', 'מפתח סודי', 'קוד גישה',
+    'کلمه مخفی', 'کد مخفی', 'کلید مخفی', 'کد دسترسی', 'خفيه کلمه',
+    'خفيه کوډ', 'خفيه کیلي', 'د لاسرسي کوډ', 'خفیہ چابی', 'رسائی کوڈ',
+    '秘密の言葉', '秘密のコード', '秘密の鍵', 'アクセスコード', '秘密词', '秘密代码', '秘密钥匙', '访问代码',
+    '秘密詞', '秘密代碼', '秘密鑰匙', '存取代碼', '비밀 단어', '비밀 코드', '비밀 열쇠', '접근 코드',
+    'từ bí mật', 'mã bí mật', 'khóa bí mật', 'mã truy cập', 'คำลับ',
+    'กุญแจลับ', 'รหัสเข้าถึง', 'kata rahasia', 'kode rahasia',
+    'kunci rahasia', 'kode akses', 'kodigong lihim', 'susing lihim',
+    'kodigong pag-access', 'neno la siri', 'msimbo wa siri',
+    'ufunguo wa siri', 'msimbo wa kufikia', 'lambar sirri',
+    'mabudin sirri', 'lambar shiga', 'ọ̀rọ̀ ìkọ̀kọ̀', 'kóòdù ìkọ̀kọ̀',
+    'kọ́kọ́rọ́ ìkọ̀kọ̀', 'koodu nzuzo', 'igodo nzuzo', 'koodu ohere',
+    'igama eliyimfihlo', 'ikhodi eyimfihlo', 'ukhiye oyimfihlo',
+    'lebitso la lekunutu', 'khoutu ea lekunutu', 'senotlolo sa lekunutu',
+    'isihluthulelo esiyimfihlo',
+    'geheimes wort', 'geheimer code', 'geheimcode',
+    'zugangscode', 'sicherheitscode',
 )
 def _audit28_i18n_variant(name):
     # Scanner/board normalisation strips combining
@@ -3008,16 +3340,20 @@ def _audit28_name_hit(raw):
             return True
     # Audit33: digit-tailed spellings (password1,
     # token2) judge like the plain name.
-    _stripped33 = [seg.rstrip("0123456789") or seg
-                   for seg in segments]
-    if _stripped33 != segments and (
-            any(tuple(_stripped33[at:])
-                in _AUDIT28_NAME_SEGMENTS
-                for at in range(len(_stripped33)))
-            or "".join(_stripped33) in _AUDIT28_JOINED
-            or "".join(_stripped33)
-            in _AUDIT28_CORE_JOINED):
-        return True
+    # Audit35: digit-strip every trailing-strip
+    # variant too (portfolio2_value must judge as
+    # portfolio_value before value is popped).
+    for _variant35 in variants:
+        _stripped33 = [seg.rstrip("0123456789") or seg
+                       for seg in _variant35]
+        if _stripped33 != _variant35 and (
+                any(tuple(_stripped33[at:])
+                    in _AUDIT28_NAME_SEGMENTS
+                    for at in range(len(_stripped33)))
+                or "".join(_stripped33) in _AUDIT28_JOINED
+                or "".join(_stripped33)
+                in _AUDIT28_CORE_JOINED):
+            return True
     # Audit31: short password-prefix env names
     # (PASSWORD_APP) are the credential, whatever the
     # suffix names; metadata tails (policy/length/
@@ -3171,6 +3507,39 @@ _AUDIT28_SEP = (
     r"|[ \t]*(?:\|\|\|+|&&&+|@@@+|\.\.\.\.+|~~~+"
     r"|\^\^\^+|%%%+|\$\$\$+|!!!+|\?\?\?+|,,+|!!"
     r"|::::+)[ \t]*"
+    # Audit35: variation selectors, musical symbols,
+    # Braille, CJK strokes, modifier tone letters,
+    # mahjong/domino/cards, enclosed ideographic,
+    # specials and deprecated-format separators,
+    # double emoji, repeated ;/+ and ++/??/--/__
+    # runs, spaced repeated symbols, doubled low
+    # quotes and next supplemental punctuation.
+    r"|[ \t]*[\ufe00-\ufe0f\U0001d165-\U0001d1ad"
+    r"\u2800-\u28ff\u31c0-\u31ef\ua700-\ua71f"
+    r"\U0001f000-\U0001f0ff\U0001f200-\U0001f25f"
+    r"\ufff0-\uffff\u2065\ua4fe\ua4ff\ua673-\ua67a"
+    r"\U00010a50-\U00010a5f\u201e\u201a]+[ \t]*"
+    r"|[ \t]*(?:\U0001f50f|\U0001f513|\U0001f6e1"
+    r"|\u26a0|\u26d4|\U0001f6ab|\U0001f480"
+    r"|\u2620|\U0001f441|\U0001f440|\U0001f9e0"
+    r"|\U0001f489|\U0001f3e5|\U0001f4b0"
+    r"|\U0001f4b3|\U0001f3e6|\U0001f4f1"
+    r"|\U0001f4bb|\U0001f511|\U0001f5dd"
+    r"|\U0001f510|\U0001f512|\U0001f9ec"
+    r"|\U0001faaa)\ufe0f?"
+    r"(?:\U0001f50f|\U0001f513|\U0001f6e1"
+    r"|\u26a0|\u26d4|\U0001f6ab|\U0001f480"
+    r"|\u2620|\U0001f441|\U0001f440|\U0001f9e0"
+    r"|\U0001f489|\U0001f3e5|\U0001f4b0"
+    r"|\U0001f4b3|\U0001f3e6|\U0001f4f1"
+    r"|\U0001f4bb|\U0001f511|\U0001f5dd"
+    r"|\U0001f510|\U0001f512|\U0001f9ec"
+    r"|\U0001faaa)\ufe0f?[ \t]*"
+    r"|[ \t]*(?:;;;+|\+\+\++|\+\+|\?\?|--|__)[ \t]*"
+    r"|[ \t]+(?:[|&@.~^%$!?][ \t]+){2,}"
+    r"|[ \t]*[\u10a5\u2017\u2023\u2030-\u205f]+[ \t]*"
+    r"|[ \t]*(?:\U0001f480|\U0001f440|\U0001f9e0"
+    r"|\U0001f4bb|\u2620|\u26a0|\u26d4)\ufe0f?[ \t]*"
     r"|[ \t]+)")
 
 
@@ -3203,7 +3572,20 @@ _AUDIT28_I18N_RE = re.compile(
     r"|[ \t]*(?:\U0001f50f|\U0001f9ec|\u2192|\u21d2"
     r"|\u2605|\u2726|\u00a7|\u00b6|\u2020|\u2030"
     r"|\u203b|\u2043|\u2e00|\uff01|\uff1f|\u2014"
-    r")\ufe0f?[ \t]*)"
+    r")\ufe0f?[ \t]*"
+    # Audit35: held-name emoji/dingbat/star/section/
+    # supplemental tails for every i18n name.
+    r"|[ \t]*[\u2190-\u2bff\u00a7\u00b6\u2017\u2020"
+    r"\u2021\u2023\u2030-\u205f\u2060-\u2067"
+    r"\ufe00-\ufe0f]+"
+    r"\ufe0f?[ \t]*"
+    r"|[ \t]*(?:\U0001f50f|\U0001f513|\U0001f6e1"
+    r"|\u26a0|\u26d4|\U0001f6ab|\U0001f480|\u2620"
+    r"|\U0001f441|\U0001f440|\U0001f9e0|\U0001f489"
+    r"|\U0001f3e5|\U0001f4b0|\U0001f4b3|\U0001f3e6"
+    r"|\U0001f4f1|\U0001f4bb|\U0001f511|\U0001f5dd"
+    r"|\U0001f510|\U0001f512|\U0001f9ec|\U0001faaa)"
+    r"\ufe0f?(?:\U0001f511|\U0001f5dd)?\ufe0f?[ \t]*)"
     r"(?P<value>" + _AUDIT28_VALUE + r")",
     re.IGNORECASE)
 _AUDIT28_PROVIDER_RE = re.compile(
@@ -3325,6 +3707,15 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"[A-Za-z0-9]{30,127}:fx(?![A-Za-z0-9])"
     r"|(?<![A-Za-z0-9_])(?-i:00D)"
     r"[A-Za-z0-9]{12,64}!AQ[A-Za-z0-9]{8,127}"
+    # Audit35 distinct provider prefixes, short
+    # tail: Doppler service-account, Vault batch,
+    # Pulumi, Sonar and Infracost. Invented brand_
+    # shapes stay unflagged.
+    r"|(?<![A-Za-z0-9_])(?:dp\.sa\.|hvb\.|pul-"
+    r"|sqa_|squ_|ico-)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
     # Audit33 Evernote structured token.
     r"|(?<![A-Za-z0-9_])S=s1:[A-Za-z0-9:=]{0,64}?"
     r":H=[A-Za-z0-9]{8,127}",
@@ -3381,7 +3772,54 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"consignment|airway-bill|customs-duty|"
         r"stamp-duty|property-tax|professional-tax|"
         # Audit33 /eeg/-class path words.
-        r"eeg|brainwave|dental|glucose|hba1c|ctc|appraisal|disciplinary|witness|accused|fastag|challan|nominee|balance|pran|epfo|esi|apaar|samagra|mnrega|gps|drafts|maiden-name|spouse|marks|cgpa|hepatitis|medication|blood-group|haplogroup|ancestry|cholesterol|drug-test|chargesheet|engine-number|policy-number|overdraft|trade-license|job-card|soil-health|crop-insurance|live-location|coordinates|advertising-id|device-fingerprint|clipboard|screen-time|app-usage|download-history|blocked-users|voice-notes|security-answer|child-dob|percentile|hall-ticket|tongue-print|eeg-trace|vaccination-record|mri|ct-scan|xray|biopsy|mammogram|fertility|sexual-history|std|syphilis|addiction|rehab|suicide-risk|iq-score|blood-pressure|tsh|vitamin-d|ferritin|psa|rna|brca|hla|fingerprint-template|face-template|pm-kisan|atal-pension|kisan-credit|tan|iec|drug-license|bar-council|oci|portfolio|holdings|capital-gains|tds|deleted-messages|diary|journal|therapy-notes|employee-id|leave-balance|transcript|victim|prisoner|power-of-attorney|gift-deed|lease-deed|alimony|custody|caste-certificate|domicile|transfer-certificate|permit|ip-address|license-key|gift-card|recovery-code|blood-pressure-report|menstrual-cycle|pregnancy-test|iq-score-report|portfolio-value|taxable-income|visa-number|permit-number)"
+        r"eeg|brainwave|dental|glucose|hba1c|ctc|appraisal|disciplinary|witness|accused|fastag|challan|nominee|balance|pran|epfo|esi|apaar|samagra|mnrega|gps|drafts|maiden-name|spouse|marks|cgpa|hepatitis|medication|blood-group|haplogroup|ancestry|cholesterol|drug-test|chargesheet|engine-number|policy-number|overdraft|trade-license|job-card|soil-health|crop-insurance|live-location|coordinates|advertising-id|device-fingerprint|clipboard|screen-time|app-usage|download-history|blocked-users|voice-notes|security-answer|child-dob|percentile|hall-ticket|tongue-print|eeg-trace|vaccination-record|mri|ct-scan|xray|biopsy|mammogram|fertility|sexual-history|std|syphilis|addiction|rehab|suicide-risk|iq-score|blood-pressure|tsh|vitamin-d|ferritin|psa|rna|brca|hla|fingerprint-template|face-template|pm-kisan|atal-pension|kisan-credit|tan|iec|drug-license|bar-council|oci|portfolio|holdings|capital-gains|tds|deleted-messages|diary|journal|therapy-notes|employee-id|leave-balance|transcript|victim|prisoner|power-of-attorney|gift-deed|lease-deed|alimony|custody|caste-certificate|domicile|transfer-certificate|permit|ip-address|license-key|gift-card|recovery-code|blood-pressure-report|menstrual-cycle|pregnancy-test|iq-score-report|portfolio-value|taxable-income|visa-number|permit-number|"
+        # Audit35 /pet-scan/-class path words.
+        r"pet-scan|dexa|doppler|angiogram|colonoscopy|gastroscopy|"
+        r"bronchoscopy|laparoscopy|arthroscopy|cystoscopy|"
+        r"hysteroscopy|myelogram|venogram|urogram|cystogram|karyotype|"
+        r"exome|microbiome|metabolomics|proteomics|telomere|"
+        r"sperm-morphology|ovarian-reserve|fetal-weight|"
+        r"depression-score|mania-score|psychosis-score|ocd-score|"
+        r"insomnia-score|migraine|tremor|dementia|alzheimer|"
+        r"grip-strength|gait-speed|frailty|bone-density|muscle-mass|"
+        r"vo2-max|lactate|troponin|homocysteine|crp|esr|d-dimer|"
+        r"allergen-panel|hbsag|hbv|hcv|hiv-viral-load|cd4|cd8|"
+        r"tb-culture|dengue|malaria|widal|brucella|vdrl|e-shram|"
+        r"factory-license|liquor-license|clinic-registration|"
+        r"hospital-registration|blood-bank|fcra|csr|sebi|amfi|arn|"
+        r"euin|gratuity|severance|notice-pay|encashment|lta|"
+        r"gst-notice|tax-notice|appeal|tribunal|arbitration|"
+        r"vakalatnama|affidavit|circle-rate|sale-consideration|"
+        r"fitness-certificate|insurance-claim|claim-amount|"
+        r"sum-assured|browser-history|clipboard-history|"
+        r"workout-history|diet-history|sleep-history|mood-history|"
+        r"symptom-history|medication-history|vaccination-history|"
+        r"allergy-history|surgery-history|discharge-summary|referral|"
+        r"lab-history|dental-history|eye-history|caregiver|attendant|"
+        r"physiotherapist|psychologist|psychiatrist|counsellor|"
+        r"complainant|convict|surety|guarantor|beneficiary|assignee|"
+        r"licensor|licensee|franchisor|"
+        r""
+        r"electoral-roll|voter-serial|"
+        r"polling-station|constituency|ration-card|mgnrega|pmay|"
+        r"ujjwala|lpg|fellowship|stipend|honorarium|commission|"
+        r"brokerage|royalty|franchise-fee|admission-fee|tuition-fee|"
+        r"hostel-fee|mess-fee|transport-fee|caution-deposit|"
+        r"security-deposit|earnest-money|bank-guarantee|"
+        r"letter-of-credit|bill-of-lading|shipping-bill|bill-of-entry|"
+        r"igst|cgst|sgst|export-incentive|duty-drawback|remittance|"
+        r"swift|iban|sort-code|routing|cif|demand-draft|pay-order|"
+        r"meal-voucher|fuel-card|fleet-card|debit-card|credit-card|"
+        r"prepaid-card|virtual-card|card-expiry|card-limit|cash-limit|"
+        r"inventory|stock-statement|receivable|payable|fixed-asset|"
+        r"intangible|goodwill|patent|trademark|copyright|trade-secret|"
+        r"source-code|model-weights|training-data|prompt-history|"
+        r"chat-transcript|voice-transcript|call-transcript|"
+        r"meeting-transcript|confession|dying-declaration|postmortem|"
+        r"viscera|forensic|ballistic|handwriting|narco|polygraph|"
+        r"brain-mapping|fido|attestation|authenticator|security-key|"
+        r"hardware-token|smart-card|yubikey|trezor|ledger-device|"
+        r"coldcard|bnp|ria|pension|hra|household)"
         r"/(?P<value>"
         + _AUDIT28_VALUE + r")",
         r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
@@ -3596,6 +4034,56 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         + r")[ \t]+is[ \t]+(?:the|my|your|our)[ \t]+"
         r"(?:password|passwd|passphrase|secret|token|"
         r"pin|otp|api[_-]?key)\b",
+        # Audit35 command/phrasing forms.
+        r"\bthe[ \t]+(?:code|key)[ \t]+is[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"(?<![A-Za-z0-9_])(?P<value>" + _AUDIT28_VALUE
+        + r")[ \t]+is[ \t]+(?:the|my|your|our)[ \t]+"
+        r"(?:passkey|auth[ \t]+code|secret[ \t]+code|"
+        r"access[ \t]+code|security[ \t]+code)\b",
+        r"\b(?:age|rage)[ \t]+-p\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bminisign\b[^\r\n]{0,64}?"
+        r"[ \t](?:-W|-G)\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bsignify\b[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:cosign|notation)\b[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bsops\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bop[ \t]+signin\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bgopass[ \t]+show\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bkeepassxc-cli\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:bitwarden|dashlane|nordpass|pass-cli|"
+        r"dcli|lpass)\b[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:age-keygen|rage-keygen)\b"
+        r"[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bbb[ \t]+auth\b[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bgcloud[ \t]+auth[ \t]+login\b"
+        r"[^\r\n]{0,64}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:linode-cli|vultr-cli|hcloud)\b"
+        r"[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bswift\b[^\r\n]{0,96}?[ \t]-K[ \t]*"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bceph[ \t]+auth\b[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\bmc[ \t]+alias[ \t]+set\b"
+        r"[^\r\n]{0,128}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:borg|duplicacy)\b[^\r\n]{0,96}?"
+        r"[ \t](?P<value>" + _AUDIT28_VALUE + r")",
+        r"\b(?:velero|ark)\b[^\r\n]{0,96}?"
+        r"--secret-file[= \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
     ))
 # Redis AUTH is uppercase-only above via the AUTH arm being
 # case-insensitive in the tuple; narrow it in the judge:
@@ -3640,7 +4128,10 @@ _AUDIT28_PROVIDER_TRIGGERS = (
     "fsq3", "sgp_", "alcht_", "doo1_",
     "agpa", "aida", "aipa", "anpa", "anva",
     "apka", "aroa", "asca", "dg9r", ":fx",
-    "!aq")
+    "!aq",
+    # Audit35 provider triggers.
+    "dp.sa.", "hvb.", "pul-", "sqa_", "squ_",
+    "ico-")
 # Audit29: bare "pat" is too common a substring (path) to
 # trigger the provider arm; require the token shape after it.
 _AUDIT28_PAT_TRIGGER_RE = re.compile(
@@ -3735,7 +4226,65 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      "/child-dob/", "/percentile/", "/hall-ticket/",
      "/tongue-print/", "/eeg-trace/", "/vaccination-record/",
      # Audit34 /mri/-class path triggers.
-     "/mri/", "/ct-scan/", "/xray/", "/biopsy/", "/mammogram/", "/fertility/", "/sexual-history/", "/std/", "/syphilis/", "/addiction/", "/rehab/", "/suicide-risk/", "/iq-score/", "/blood-pressure/", "/tsh/", "/vitamin-d/", "/ferritin/", "/psa/", "/rna/", "/brca/", "/hla/", "/fingerprint-template/", "/face-template/", "/pm-kisan/", "/atal-pension/", "/kisan-credit/", "/tan/", "/iec/", "/drug-license/", "/bar-council/", "/oci/", "/portfolio/", "/holdings/", "/capital-gains/", "/tds/", "/deleted-messages/", "/diary/", "/journal/", "/therapy-notes/", "/employee-id/", "/leave-balance/", "/transcript/", "/victim/", "/prisoner/", "/power-of-attorney/", "/gift-deed/", "/lease-deed/", "/alimony/", "/custody/", "/caste-certificate/", "/domicile/", "/transfer-certificate/", "/permit/", "/ip-address/", "/license-key/", "/gift-card/", "/recovery-code/", "/blood-pressure-report/", "/menstrual-cycle/", "/pregnancy-test/", "/iq-score-report/", "/portfolio-value/", "/taxable-income/", "/visa-number/", "/permit-number/"),
+     "/mri/", "/ct-scan/", "/xray/", "/biopsy/", "/mammogram/", "/fertility/", "/sexual-history/", "/std/", "/syphilis/", "/addiction/", "/rehab/", "/suicide-risk/", "/iq-score/", "/blood-pressure/", "/tsh/", "/vitamin-d/", "/ferritin/", "/psa/", "/rna/", "/brca/", "/hla/", "/fingerprint-template/", "/face-template/", "/pm-kisan/", "/atal-pension/", "/kisan-credit/", "/tan/", "/iec/", "/drug-license/", "/bar-council/", "/oci/", "/portfolio/", "/holdings/", "/capital-gains/", "/tds/", "/deleted-messages/", "/diary/", "/journal/", "/therapy-notes/", "/employee-id/", "/leave-balance/", "/transcript/", "/victim/", "/prisoner/", "/power-of-attorney/", "/gift-deed/", "/lease-deed/", "/alimony/", "/custody/", "/caste-certificate/", "/domicile/", "/transfer-certificate/", "/permit/", "/ip-address/", "/license-key/", "/gift-card/", "/recovery-code/", "/blood-pressure-report/", "/menstrual-cycle/", "/pregnancy-test/", "/iq-score-report/", "/portfolio-value/", "/taxable-income/", "/visa-number/", "/permit-number/",
+     # Audit35 /pet-scan/-class path triggers.
+     '/pet-scan/', '/dexa/', '/doppler/', '/angiogram/',
+     '/colonoscopy/', '/gastroscopy/', '/bronchoscopy/', '/laparoscopy/',
+     '/arthroscopy/', '/cystoscopy/', '/hysteroscopy/', '/myelogram/',
+     '/venogram/', '/urogram/', '/cystogram/', '/karyotype/',
+     '/exome/', '/microbiome/', '/metabolomics/', '/proteomics/',
+     '/telomere/', '/sperm-morphology/', '/ovarian-reserve/', '/fetal-weight/',
+     '/depression-score/', '/mania-score/', '/psychosis-score/', '/ocd-score/',
+     '/insomnia-score/', '/migraine/', '/tremor/', '/dementia/',
+     '/alzheimer/', '/grip-strength/', '/gait-speed/', '/frailty/',
+     '/bone-density/', '/muscle-mass/', '/vo2-max/', '/lactate/',
+     '/troponin/', '/homocysteine/', '/crp/', '/esr/',
+     '/d-dimer/', '/allergen-panel/', '/hbsag/', '/hbv/',
+     '/hcv/', '/hiv-viral-load/', '/cd4/', '/cd8/',
+     '/tb-culture/', '/dengue/', '/malaria/', '/widal/',
+     '/brucella/', '/vdrl/', '/e-shram/', '/factory-license/',
+     '/liquor-license/', '/clinic-registration/', '/hospital-registration/', '/blood-bank/',
+     '/fcra/', '/csr/', '/sebi/', '/amfi/',
+     '/arn/', '/euin/', '/gratuity/', '/severance/',
+     '/notice-pay/', '/encashment/', '/lta/', '/gst-notice/',
+     '/tax-notice/', '/appeal/', '/tribunal/', '/arbitration/',
+     '/vakalatnama/', '/affidavit/', '/circle-rate/', '/sale-consideration/',
+     '/fitness-certificate/', '/insurance-claim/', '/claim-amount/', '/sum-assured/',
+     '/browser-history/', '/clipboard-history/', '/workout-history/', '/diet-history/',
+     '/sleep-history/', '/mood-history/', '/symptom-history/', '/medication-history/',
+     '/vaccination-history/', '/allergy-history/', '/surgery-history/', '/discharge-summary/',
+     '/referral/', '/lab-history/', '/dental-history/', '/eye-history/',
+     '/caregiver/', '/attendant/', '/physiotherapist/', '/psychologist/',
+     '/psychiatrist/', '/counsellor/', '/complainant/', '/convict/',
+     '/surety/', '/guarantor/', '/beneficiary/', '/assignee/',
+     '/licensor/', '/licensee/', '/franchisor/', 
+     
+     
+     '/electoral-roll/',
+     '/voter-serial/', '/polling-station/', '/constituency/', 
+     '/ration-card/', '/mgnrega/', '/pmay/', '/ujjwala/',
+     '/lpg/', '/fellowship/', '/stipend/', '/honorarium/',
+     '/commission/', '/brokerage/', '/royalty/', '/franchise-fee/',
+     '/admission-fee/', '/tuition-fee/', '/hostel-fee/', '/mess-fee/',
+     '/transport-fee/', '/caution-deposit/', '/security-deposit/', '/earnest-money/',
+     '/bank-guarantee/', '/letter-of-credit/', '/bill-of-lading/', '/shipping-bill/',
+     '/bill-of-entry/', '/igst/', '/cgst/', '/sgst/',
+     '/export-incentive/', '/duty-drawback/', '/remittance/', '/swift/',
+     '/iban/', '/sort-code/', '/routing/', '/cif/',
+     '/demand-draft/', '/pay-order/', '/meal-voucher/', '/fuel-card/',
+     '/fleet-card/', '/debit-card/', '/credit-card/', '/prepaid-card/',
+     '/virtual-card/', '/card-expiry/', '/card-limit/', '/cash-limit/',
+     '/inventory/', '/stock-statement/', '/receivable/', '/payable/',
+     '/fixed-asset/', '/intangible/', '/goodwill/', '/patent/',
+     '/trademark/', '/copyright/', '/trade-secret/', '/source-code/',
+     '/model-weights/', '/training-data/', '/prompt-history/', '/chat-transcript/',
+     '/voice-transcript/', '/call-transcript/', '/meeting-transcript/', '/confession/',
+     '/dying-declaration/', '/postmortem/', '/viscera/', '/forensic/',
+     '/ballistic/', '/handwriting/', '/narco/', '/polygraph/',
+     '/brain-mapping/', '/fido/', '/attestation/', '/authenticator/',
+     '/security-key/', '/hardware-token/', '/smart-card/', '/yubikey/',
+     '/trezor/', '/ledger-device/', '/coldcard/', '/bnp/', '/ria/',
+     '/pension/', '/hra/', '/household/'),
     ("[",), ("name",), ("set", "password"), ("AUTH",),
     ("secrets.",), ("authorization",),
     ("ssh-keygen", "zip", "unzip"), ("openssl",),
@@ -3784,7 +4333,23 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      "is the pin", "is my pin",
      "is the otp", "is my otp",
      "is the passphrase", "is my passphrase",
-     "is the passwd", "is my passwd"))
+     "is the passwd", "is my passwd"),
+    # Audit35 command-form triggers (parallel).
+    ("the code is", "the key is"),
+    ("is the passkey", "is my passkey",
+     "is the auth code", "is the secret code",
+     "is the access code", "is the security code"),
+    ("age -p", "rage -p"), ("minisign",),
+    ("signify",), ("cosign", "notation"),
+    ("sops",), ("op signin",), ("gopass show",),
+    ("keepassxc-cli",),
+    ("bitwarden", "dashlane", "nordpass",
+     "pass-cli", "dcli", "lpass"),
+    ("age-keygen", "rage-keygen"), ("bb auth",),
+    ("gcloud auth login",),
+    ("linode-cli", "vultr-cli", "hcloud"),
+    ("swift",), ("ceph auth",), ("mc alias set",),
+    ("borg", "duplicacy"), ("velero", "ark"))
 
 
 def _audit28_matches(text):

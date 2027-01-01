@@ -64,6 +64,7 @@
   <a href="#/search-health-overview" data-nav="search-health-overview" data-i18n="nav_shov" hidden>खोज की सेहत</a>
   <a href="#/activity-health-overview" data-nav="activity-health-overview" data-i18n="nav_ahov" hidden>गतिविधि की सेहत</a>
   <a href="#/machine-health-overview" data-nav="machine-health-overview" data-i18n="nav_mhov" hidden>Machine की सेहत</a>
+  <a href="#/settings-health-overview" data-nav="settings-health-overview" data-i18n="nav_shhov" hidden>सेटिंग की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1280,6 +1281,27 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/health" data-i18n="mhov_open_health">Machine page खोलो</a>
         <button type="button" id="mhov-refresh-btn" class="btn ghost" data-i18n="mhov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 684: settings-health overview (admin, counts-only) over
+       health detail + users + own API keys + backup/report
+       schedules + table rules (first 50) + webhooks: safety
+       checks on, schedule failures, key/webhook pressure,
+       table-openness shares. Names/emails/addresses/row data
+       never rendered. Distinct from Task 620
+       #/settings-overview. Non-admins: note, no fetch. -->
+  <section id="view-settings-health-overview" class="view" aria-labelledby="shhov-title" hidden>
+    <h2 id="shhov-title" tabindex="-1" data-i18n="shhov_title">सेटिंग की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="shhov_note">सेटिंग कितनी सेहतमंद है: कितनी सुरक्षा-सेटिंग चालू हैं, backup/report अपने-आप बनते हैं या नहीं, API key और webhook का दबाव, और तालिकाएँ कितनी खुली हैं। सिर्फ़ गिनती, दर और हालत दिखती है — किसी का नाम, email, पता या row का data नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="shhov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="shhov-main" hidden>
+      <p class="note" id="shhov-verdict" aria-live="polite"></p>
+      <ul id="shhov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/settings-overview" data-i18n="shhov_open_settings">सुरक्षा-सेटिंग का हाल page खोलो</a>
+        <button type="button" id="shhov-refresh-btn" class="btn ghost" data-i18n="shhov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

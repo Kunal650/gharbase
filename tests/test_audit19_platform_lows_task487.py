@@ -116,11 +116,14 @@ class L1ScannerBoardShapesTest(unittest.TestCase):
 
 class L2JobsCredentialTest(unittest.TestCase):
     def test_new_key_names(self):
+        # passkey_id joined the credential set at Audit35
+        # (Task 683 widening); pin the stronger behaviour.
         for key in ("passkey", "user_passkey", "passKey",
+                    "passkey_id",
                     "code_verifier", "codeVerifier",
                     "pkce_verifier"):
             self.assertTrue(_is_credential_payload_key(key), key)
-        for key in ("passkey_id", "verifier_count",
+        for key in ("verifier_count",
                     "token_count"):
             self.assertFalse(_is_credential_payload_key(key), key)
 
@@ -142,7 +145,7 @@ class L2JobsCredentialTest(unittest.TestCase):
                     with self.assertRaises(JobError):
                         q.enqueue("demo.job", payload)
             jid = q.enqueue("demo.job", {
-                "passkey_id": "cred-123", "token_count": 3,
+                "token_count": 3,
                 "note": "dukaan report ready"})
             self.assertEqual(
                 q.get(jid, include_payload=True)["payload"]
