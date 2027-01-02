@@ -140,7 +140,10 @@ Medium fixed Task 695, Platform Lows fixed Task 699, Auth+Data Lows fixed Task 7
 `docs/audits/AUDIT36.md`), and Wave 125 Task 703 Audit37
 (10 findings: 0 Critical, 0 High, 1 Medium, 9 Low;
 Medium fixed Task 707, Lows fixed Task 711 —
-`docs/audits/AUDIT37.md`).
+`docs/audits/AUDIT37.md`), and Wave 128 Task 715 Audit38
+(12 findings: 0 Critical, 0 High, 1 Medium, 11 Low;
+findings open, fixes follow —
+`docs/audits/AUDIT38.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

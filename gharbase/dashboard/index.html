@@ -69,6 +69,7 @@
   <a href="#/schema-health-overview" data-nav="schema-health-overview" data-i18n="nav_schhov" hidden>ढाँचे की सेहत</a>
   <a href="#/jobs-queue-overview" data-nav="jobs-queue-overview" data-i18n="nav_jqov" hidden>कतार की सेहत</a>
   <a href="#/storage-health-overview" data-nav="storage-health-overview" data-i18n="nav_sthov" hidden>जगह की सेहत</a>
+  <a href="#/backup-readiness-overview" data-nav="backup-readiness-overview" data-i18n="nav_brov" hidden>वापसी की तैयारी</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1393,6 +1394,29 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/jobs" data-i18n="jqov_open_jobs">काम (Jobs) page खोलो</a>
         <button type="button" id="jqov-refresh-btn" class="btn ghost" data-i18n="jqov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- Task 716: backup restore-readiness overview (admin,
+       counts/rates/sizes/times) over the backup aggregate +
+       health disk state + latest report + latest-50 audit
+       backup/restore events: copy mix, days of cover, age vs
+       cadence, next-copy timing, restore on record. Backup
+       names and error text never rendered. Distinct from
+       Task 584 #/backups-overview and Task 648
+       #/backup-health-overview. Non-admins: note, no fetch. -->
+  <section id="view-backup-readiness-overview" class="view" aria-labelledby="brov-title" hidden>
+    <h2 id="brov-title" tabindex="-1" data-i18n="brov_title">वापसी की तैयारी (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="brov_note">अगर आज machine बंद हो जाए तो कितनी वापसी तैयार है: कुल copies, encrypted हिस्सा, कितने दिन का cover, आख़िरी copy कितनी पुरानी, अगली copy कब, हाल की नाकामियाँ और restore की कोशिश दर्ज है या नहीं। सिर्फ़ गिनती, दर, आकार और समय दिखता है — किसी backup का नाम या error का text नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="brov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="brov-main" hidden>
+      <p class="note" id="brov-verdict" aria-live="polite"></p>
+      <ul id="brov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/backup" data-i18n="brov_open_backup">Backup page खोलो</a>
+        <button type="button" id="brov-refresh-btn" class="btn ghost" data-i18n="brov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

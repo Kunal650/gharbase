@@ -23,6 +23,42 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 128 — Backup restore-readiness overview (Task 716, 2027-01-02)
+
+### Added
+
+- Hindi backup restore-readiness overview
+  (`#/backup-readiness-overview`, admin-only) over the existing
+  backup aggregate, admin health disk state, latest report backup
+  figures and latest-50 audit backup/restore events: copy mix
+  (plain/encrypted/scheduled/manual shares), retention fill and
+  days of cover, newest scheduled copy age vs cadence, next-copy
+  timing/overdue hours, scheduled failure burden, backup success
+  rate, restore events on record, report difference. Counts,
+  rates, sizes and times only — backup names and error text are
+  never stored or rendered. Distinct from Task 584
+  `#/backups-overview` and Task 648 `#/backup-health-overview`.
+  Non-admins get an honest note and no fetch; state clears on
+  logout/session-death/user-switch/non-admin.
+
+## Wave 128 — Audit38 recorded (Task 715, 2027-01-02)
+
+### Security
+- Audit38 recorded open: 0 Critical / 0 High / 1 Medium /
+  11 Low (see `docs/audits/AUDIT38.md`). Medium: next-next
+  leak shapes across the shared scrub table (names,
+  Coptic/Grantha/Newa/Zanabazar combining separators,
+  phrasings, paths, query/headers, CLI, commands, distinct
+  provider prefixes, i18n labels; live jobs stored next-next
+  payloads verbatim). Lows include identity-assertion header
+  next-next-next set, login cross-site fetch metadata, PDF
+  decompression next shapes, zip-inner next-next set,
+  handler-scheme next set, OOXML non-XML parts, backup/
+  webhook/SDK next candidates, pilot/report combined-next
+  assemblies, provider-dense scanner CPU. Findings open;
+  fixes follow in later waves. Audit36 and Audit37 fully
+  fixed canonical.
+
 ## Wave 127 — Fuzz round 52 (Task 712, 2027-01-02)
 
 ### Security
