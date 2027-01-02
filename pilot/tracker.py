@@ -517,12 +517,44 @@ def verdict(data: dict, today: date | None = None) -> dict:
     calendar_days = (last_day - started).days + 1 \
         if last_day is not None and last_day >= started \
         else 0
+    # Audit37 platform L3: the next combined assembly
+    # sat exactly on the Audit36 two-thirds density
+    # floor (20 recorded / 30 calendar, 16/24, 14/21,
+    # a 7-din started gap then dense recording, help
+    # exactly a quarter, feedback at grace +7, verdict
+    # at freshness +30) and read safal. Recording must
+    # cover at least 7/10 of the calendar (a genuine
+    # weekday-only pilot, 20 recorded over 28 calendar
+    # din, still passes; every-third-din recording and
+    # the started-gap assembly do not). Weak evidence
+    # also cannot stack: density under 4/5, a started
+    # gap over 2 din, help over a fifth of used din,
+    # feedback only in the grace week, and a verdict
+    # read over 14 din after the last recorded din are
+    # each tolerated alone (dense genuine pilots sit on
+    # up to three), but four together is an assembly,
+    # not a pilot result -- beech-ka.
     recording_dense = calendar_days > 0 \
-        and distinct_days * 3 >= calendar_days * 2
+        and distinct_days * 10 >= calendar_days * 7
+    _weak37 = 0
+    if calendar_days > 0 \
+            and distinct_days * 5 < calendar_days * 4:
+        _weak37 += 1
+    if day_dates and (day_dates[0] - started).days > 2:
+        _weak37 += 1
+    if used_days and help_total * 5 > used_days:
+        _weak37 += 1
+    if _feedback_date is not None and last_day is not None \
+            and date.fromisoformat(_feedback_date) > last_day:
+        _weak37 += 1
+    if last_day is not None \
+            and (today - last_day).days > 14:
+        _weak37 += 1
+    evidence_strong = _weak37 < 4
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window and fresh
-        and recording_dense,
+        and recording_dense and evidence_strong,
         # Audit34 platform L3: used-early clustering
         # (10 used of 14, demos on the last used day,
         # final din unused; 20 of 30 likewise) read

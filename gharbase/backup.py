@@ -873,6 +873,336 @@ def _audit36_secret_excludes() -> tuple:
 
 _AUDIT36_SECRET_EXCLUDES = _audit36_secret_excludes()
 
+# Audit37 platform L1: next secret files. One shared
+# shape table drives the create-side excludes
+# (generated mirror below, appended to
+# DEFAULT_SECRET_EXCLUDES) and is_secret_restore_path,
+# so the two cannot drift (the *.lock / wallet3.db /
+# credentials2.tfrc.json parity gaps were exactly
+# that drift). Shapes: next app data.json parents
+# (any root), health/legal/finance doc stems
+# (-report.pdf + .json/.csv/.xlsx/.docx), bare
+# credential stems in next extensions (incl. .lock,
+# which is secret-classified now so restore parity
+# agrees with the runtime exclude), numbered archive
+# bases/extensions, Chromium/Firefox/Safari/Messages/
+# Mail/Health/Wallet/Keychain next files and
+# cloud/dev dotfile next forms (numbered twins
+# normalised by stripping trailing digits from the
+# basename stem, so wallet3.db / cert10.db /
+# credentials3 classify like their numbered
+# predecessors). Deliberate remainders ship:
+# notes.txt and generic data exports
+# (users/customers/vendors/suppliers .csv/.xlsx/.json,
+# other/data.json, other/account.json,
+# other/wallet2.db, other/profile.json, token.json,
+# id_rsa.pub, client.crt, bare composer.json,
+# .vscode/settings.json).
+_AUDIT37_APP_DATA_PARENTS = frozenset({
+    "switchbot", "meross", "tapo", "kasa", "hikvision",
+    "hanwha", "sharp", "sanyo", "jvc", "kenwood",
+    "clarion", "alpine", "gskill", "teamgroup", "pny",
+    "lexar", "adata", "corsair", "kingston", "crucial",
+    "wd", "seagate", "sandisk", "micron", "skhynix",
+    "kioxia", "phison", "marvell", "broadcom",
+    "qualcomm", "mediatek", "realtek", "atheros",
+    "ralink", "intel", "amd", "nvidia", "arm",
+    "sifive", "ambarella", "novatek", "hisilicon",
+    "rockchip", "allwinner", "amlogic", "unisoc",
+    "spreadtrum", "exynos", "kirin", "tensor",
+    "snapdragon", "dimensity", "helio",
+})
+_AUDIT37_DOC_STEMS = frozenset({
+    "elastography", "fibroscan", "spirometry",
+    "polysomnography", "audiometry", "urodynamics",
+    "liquid-biopsy", "germline-panel", "somatic-panel",
+    "hla-typing", "charlson", "frailty", "cystatin",
+    "homocysteine", "lipoprotein", "sperm-count",
+    "semen", "ration-card", "driving-licence",
+    "vehicle-rc", "challan", "fastag", "eway-bill",
+    "itr-ack", "form26as", "ais", "tis", "labour-card",
+    "widow-pension", "jan-dhan", "mudra-loan",
+    "girdawari", "khewat", "dag", "porcha", "parcha",
+    "dakhil-kharij", "circle-rate", "stamp-duty",
+    "experian", "equifax", "crif", "transunion",
+    "nach-mandate", "ecs-mandate", "ckyc", "video-kyc",
+    "fatca", "pep", "aml", "affidavit",
+    "power-of-attorney", "arbitration", "mediation",
+    "lok-adalat", "parole", "furlough",
+    "joining-letter", "appraisal", "pip",
+    "warning-letter", "marksheet", "transcript",
+    "bonafide", "location-history", "login-history",
+    "session-history", "security-key", "hardware-token",
+    "yubikey", "duress-code", "decoy-password",
+    "mac-address", "android-id", "advertising-id",
+    "device-serial",
+})
+_AUDIT37_BARE_SECRET_STEMS = frozenset({
+    "security-key", "hardware-token", "smart-card",
+    "yubikey", "duress-code", "panic-code", "wipe-code",
+    "decoy-password", "hidden-volume", "mac-address",
+    "bluetooth-address", "android-id", "advertising-id",
+    "idfa", "idfv", "gaid", "device-serial",
+    "build-fingerprint", "bootloader", "elastography",
+    "fibroscan", "spirometry", "charlson", "frailty",
+    "cystatin", "ration-card", "driving-licence",
+    "vehicle-rc", "fastag", "eway-bill", "form26as",
+    "jan-dhan", "girdawari", "khewat", "experian",
+    "equifax", "nach-mandate", "ckyc", "video-kyc",
+    "affidavit", "arbitration", "parole", "marksheet",
+    "transcript", "location-history", "login-history",
+    "session-history",
+})
+_AUDIT37_BARE_SECRET_EXTS = frozenset({
+    "p12", "pfx", "jks", "keystore", "truststore",
+    "kdbx", "agilekeychain", "opvault", "vault",
+    "safe", "luks", "snap", "snapshot", "checkpoint",
+    "state", "tfstate", "tfvars", "envrc", "secrets",
+    "credentials", "netrc", "npmrc", "dockercfg",
+    "kubeconfig", "talosconfig", "boto", "s3cfg",
+    "dump", "sql", "lock", "pid", "sock", "fifo",
+    "sqlite-wal", "db-wal", "db-shm",
+})
+_AUDIT37_ARCHIVE_EXTS = (
+    "tar.lzma", "tar.zip", "tar.xz2", "tar.zst2",
+    "tbz", "tbr", "tlz", "txz2", "tzst2", "zip2",
+    "7z2", "rar2", "gz2", "xz2", "zst2", "lz42",
+    "br2",
+)
+# Path-shaped stores: ancestor dir is part of the
+# shape, so the same basename elsewhere stays
+# ordinary (other/wallet2.db, other/data.json ship).
+# Basenames are digit-normalised (trailing digits of
+# the stem stripped) on both sides.
+_AUDIT37_PATH_STORES = (
+    (frozenset({"chromium", "google-chrome",
+                "brave-browser", "microsoft-edge",
+                "opera", "vivaldi", "arc"}),
+     frozenset({"web_data", "top_sites", "shortcuts",
+                "favicons", "media_history",
+                "network_action_predictor",
+                "quotamanager", "local_state",
+                "secure_preferences",
+                "extension_state", "sync_data",
+                "autofill_states",
+                "feature_engagement_tracker",
+                "site_engagement"})),
+    (frozenset({"firefox", ".mozilla", "thunderbird",
+                ".thunderbird"}),
+     frozenset({"cert.db", "pkcs.txt",
+                "formhistory.sqlite",
+                "permissions.sqlite",
+                "content-prefs.sqlite",
+                "webappsstore.sqlite",
+                "storage.sqlite",
+                "protections.sqlite",
+                "logins.json", "key.db",
+                "credentialstate.sqlite",
+                "identity.sqlite"})),
+    (frozenset({"safari"}),
+     frozenset({"history.db", "downloads.plist",
+                "lastsession.plist", "topsites.plist",
+                "bookmarks.plist", "cloudtabs.db"})),
+    (frozenset({"messages"}),
+     frozenset({"chat.db", "sms.db",
+                "call_history.db"})),
+    (frozenset({"addressbook"}),
+     frozenset({"addressbook.sqlitedb"})),
+    (frozenset({"calendars", "calendar"}),
+     frozenset({"calendar.sqlitedb"})),
+    (frozenset({"notes"}),
+     frozenset({"notesv.storedata", "notes.sqlite"})),
+    (frozenset({"photos"}),
+     frozenset({"photos.sqlite"})),
+    (frozenset({"health"}),
+     frozenset({"healthdb.sqlite"})),
+    (frozenset({"wallet"}),
+     frozenset({"wallet.db"})),
+    (frozenset({"keychains"}),
+     frozenset({"login.keychain-db",
+                "metadata.keychain",
+                "metadata.keychain-db"})),
+    (frozenset({"cookies"}),
+     frozenset({"cookies.binarycookies"})),
+    (frozenset({"mail"}),
+     frozenset({"envelope_index"})),
+    (frozenset({".azure", "azure"}),
+     frozenset({"accesstokens.json",
+                "azureprofile.json",
+                "msal_token_cache.json"})),
+    (frozenset({"gcloud"}),
+     frozenset({"access_tokens.db",
+                "credentials.db"})),
+    (frozenset({".kube", "kube"}),
+     frozenset({"discovery.json", "config"})),
+    (frozenset({".docker", "docker"}),
+     frozenset({"config.json", "config"})),
+    (frozenset({".terraform.d", "terraform.d"}),
+     frozenset({"credentials.tfrc.json",
+                "lock.json"})),
+    (frozenset({"glab-cli"}),
+     frozenset({"config.yml", "config.yaml"})),
+    (frozenset({".gem", "gem"}),
+     frozenset({"credentials", "gemrc"})),
+    (frozenset({".cargo", "cargo"}),
+     frozenset({"credentials.toml", "config.toml"})),
+    (frozenset({".m2", "m2"}),
+     frozenset({"settings.xml",
+                "settings-security.xml"})),
+    (frozenset({".gradle", "gradle"}),
+     frozenset({"gradle.properties"})),
+    (frozenset({".ivy2", "ivy2"}),
+     frozenset({"credentials", "ivysettings.xml"})),
+    (frozenset({".sbt", "sbt"}),
+     frozenset({"credentials", "repositories"})),
+    (frozenset({"pip", ".pip"}),
+     frozenset({"pip.conf", "pip.ini"})),
+    (frozenset({".jupyter", "jupyter"}),
+     frozenset({"jupyter_config.json"})),
+    (frozenset({".ipython", "ipython"}),
+     frozenset({"profile.json"})),
+    (frozenset({".android", "android"}),
+     frozenset({"adbkey", "debug.keystore",
+                "adb_usb.ini"})),
+    (frozenset({".fastlane", "fastlane"}),
+     frozenset({"appfile"})),
+    (frozenset({"keepassxc", ".keepassxc"}),
+     frozenset({"keepassxc.ini"})),
+    (frozenset({"bitwarden", ".bitwarden"}),
+     frozenset({"data.json"})),
+    (frozenset({"1password", ".1password"}),
+     frozenset({"settings.json", "data.json"})),
+    (frozenset({"keyrings"}),
+     frozenset({"login.keyring", "user.keystore"})),
+    (frozenset({".aws", "aws"}),
+     frozenset({"credentials", "credentials.json",
+                "config"})),
+    (frozenset({"sso"}),
+     frozenset({"token.json"})),
+)
+_AUDIT37_NUMBERED_BASENAME_RE = re.compile(
+    r"(?:credentials[0-9]+\.tfrc\.json"
+    r"|\.pypirc[0-9]+|\.condarc[0-9]+"
+    r"|\.renviron[0-9]+|pkcs[0-9]+\.txt"
+    r"|cert[0-9]+\.db|logins[0-9]+\.json"
+    r"|adbkey[0-9]+|appfile[0-9]*"
+    r"|notesv[0-9]+\.storedata"
+    r"|gradle[0-9]+\.properties"
+    r"|cookies[0-9]+\.binarycookies"
+    r"|wallet[0-9]+\.db\.lock)\Z")
+_AUDIT37_ARCHIVE_EXTS_ALL = frozenset(
+    _AUDIT34_ARCHIVE_EXTS) | frozenset(
+    _AUDIT35_ARCHIVE_EXTS) | frozenset(
+    _AUDIT36_ARCHIVE_EXTS) | frozenset(
+    _AUDIT37_ARCHIVE_EXTS)
+
+
+def _audit37_digit_norm(core: str) -> str:
+    stem, dot, rest = core.partition(".")
+    return stem.rstrip("0123456789") + (
+        dot + rest if dot else "")
+
+
+def _audit37_core_secret(core: str) -> bool:
+    """Audit37 L1 basename shapes (see table above)."""
+    if core.endswith(".lock"):
+        # Parity: *.lock is runtime-excluded from
+        # every backup; classify secret too so the
+        # restore check agrees it never ships/restores.
+        return True
+    if _AUDIT37_NUMBERED_BASENAME_RE.match(core):
+        return True
+    if core in _AUDIT37_BARE_SECRET_STEMS:
+        return True
+    stem, dot, ext = core.rpartition(".")
+    if dot and stem in _AUDIT37_BARE_SECRET_STEMS \
+            and ext in _AUDIT37_BARE_SECRET_EXTS:
+        return True
+    if core.endswith("-report.pdf") \
+            and core[:-len("-report.pdf")] \
+            in _AUDIT37_DOC_STEMS:
+        return True
+    if dot and stem in _AUDIT37_DOC_STEMS and ext in (
+            "json", "csv", "xlsx", "docx"):
+        return True
+    # Numbered archive bases/extensions
+    # (backup2.tar.lz4, data2.zip2, photos2.tgz):
+    # base with trailing digits stripped, extension
+    # exact or with one trailing digit stripped
+    # (zip2 -> zip, lz42 -> lz4, tar.xz2 -> tar.xz).
+    base, dot, rest = core.partition(".")
+    if dot and base.rstrip("0123456789") \
+            in _AUDIT34_ARCHIVE_BASES and (
+                rest in _AUDIT37_ARCHIVE_EXTS_ALL
+                or (rest[-1:].isdigit()
+                    and rest[:-1]
+                    in _AUDIT37_ARCHIVE_EXTS_ALL)):
+        return True
+    return False
+
+
+def _audit37_path_secret(part_cores, cores) -> bool:
+    """Audit37 L1 path-shaped stores (see table)."""
+    ancestors = {c for pc in part_cores[:-1] for c in pc}
+    if "data.json" in cores and ancestors & \
+            _AUDIT37_APP_DATA_PARENTS:
+        return True
+    normed = {_audit37_digit_norm(c) for c in cores}
+    for anc_set, names in _AUDIT37_PATH_STORES:
+        if ancestors & anc_set and normed & names:
+            return True
+    return False
+
+
+def _audit37_secret_excludes() -> tuple:
+    """fnmatch mirror of the Audit37 shapes above."""
+    patterns = []
+    for app in sorted(_AUDIT37_APP_DATA_PARENTS):
+        patterns += [f"{app}/data.json",
+                     f"*/{app}/data.json"]
+    for stem in sorted(_AUDIT37_DOC_STEMS):
+        for name in (f"{stem}-report.pdf",
+                     f"{stem}.json", f"{stem}.csv",
+                     f"{stem}.xlsx", f"{stem}.docx"):
+            patterns += [name, f"*/{name}"]
+    for stem in sorted(_AUDIT37_BARE_SECRET_STEMS):
+        patterns += [stem, f"*/{stem}"]
+        for ext in sorted(_AUDIT37_BARE_SECRET_EXTS):
+            patterns += [f"{stem}.{ext}",
+                         f"*/{stem}.{ext}"]
+    for base in sorted(_AUDIT34_ARCHIVE_BASES):
+        for ext in sorted(_AUDIT37_ARCHIVE_EXTS_ALL):
+            patterns += [f"{base}[0-9]*.{ext}",
+                         f"*/{base}[0-9]*.{ext}"]
+    for anc_set, names in _AUDIT37_PATH_STORES:
+        for anc in sorted(anc_set):
+            for name in sorted(names):
+                stem, dot, rest = name.partition(".")
+                numbered = stem + "[0-9]*" + (
+                    dot + rest if dot else "")
+                for pat_name in (name, numbered):
+                    patterns += [
+                        f"{anc}/*/{pat_name}",
+                        f"*/{anc}/*/{pat_name}",
+                        f"{anc}/{pat_name}",
+                        f"*/{anc}/{pat_name}"]
+    patterns += ["*.lock", "*/*.lock",
+                 "credentials[0-9]*.tfrc.json",
+                 "*/credentials[0-9]*.tfrc.json",
+                 ".pypirc[0-9]*", "*/.pypirc[0-9]*",
+                 ".condarc[0-9]*", "*/.condarc[0-9]*",
+                 "pkcs[0-9]*.txt", "*/pkcs[0-9]*.txt",
+                 "cert[0-9]*.db", "*/cert[0-9]*.db"]
+    prior = set(_AUDIT34_SECRET_EXCLUDES) | \
+        set(_AUDIT35_SECRET_EXCLUDES) | \
+        set(_AUDIT36_SECRET_EXCLUDES)
+    return tuple(p for p in dict.fromkeys(patterns)
+                 if p not in prior)
+
+
+_AUDIT37_SECRET_EXCLUDES = _audit37_secret_excludes()
+
+
 # Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
 # config.json holds the generated server secret; WAL/SHM sidecars can hold
 # recent session rows; tmp/extracts are derived data. Only an explicit
@@ -2031,7 +2361,8 @@ DEFAULT_SECRET_EXCLUDES = (
     # Safari/Messages files, Cookies.binarycookies).
 ) + _AUDIT34_SECRET_EXCLUDES \
     + _AUDIT35_SECRET_EXCLUDES \
-    + _AUDIT36_SECRET_EXCLUDES
+    + _AUDIT36_SECRET_EXCLUDES \
+    + _AUDIT37_SECRET_EXCLUDES
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
 # (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
@@ -2717,7 +3048,8 @@ def is_secret_restore_path(restore_rel: str) -> bool:
                     "chassis"))) \
             or _audit34_core_secret(core) \
             or _audit35_core_secret(core) \
-            or _audit36_core_secret(core)
+            or _audit36_core_secret(core) \
+            or _audit37_core_secret(core)
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -3131,6 +3463,14 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # other/data.json, other/wallet2.db and notes.txt
     # ship).
     if _audit36_path_secret(part_cores, cores):
+        return True
+    # Audit37 platform L1 path-shaped stores (next
+    # app data.json parents, numbered browser/Safari/
+    # Messages/Wallet/Keychain and cloud/dev twins
+    # incl. wallet3.db / credentials2.tfrc.json
+    # parity; other/data.json, other/wallet2.db and
+    # notes.txt ship).
+    if _audit37_path_secret(part_cores, cores):
         return True
     if _under({".passage", "passage"}, {"identities"}):
         return True
@@ -4048,6 +4388,93 @@ def _recordable_path(rel: str) -> str:
 # Create
 # --------------------------------------------------------------------------
 
+# Audit37 platform L1: indexed exclude matcher. The
+# generated secret-exclude mirror is tens of thousands
+# of fnmatch patterns; scanning every pattern for
+# every non-secret file paid ~11 ms/file. Patterns
+# are indexed by shape (exact, */literal suffix,
+# *literal, literal*, literal/*, */literal/*) with
+# the remaining complex patterns compiled into one
+# combined regex. Verdict-identical to
+# any(fnmatchcase(folded, pat) for pat in patterns):
+# differential-tested on the probe/legit corpora.
+_EXCLUDE_MATCHER_CACHE: dict = {}
+
+
+def _exclude_matcher(patterns):
+    key = (len(patterns), hash(patterns))
+    cached = _EXCLUDE_MATCHER_CACHE.get(key)
+    if cached is not None and cached[0] == patterns:
+        return cached[1]
+    exact = set()
+    suffixes = set()       # */literal
+    star_suffix = []       # *literal
+    star_prefix = []       # literal*
+    dir_prefix = []        # literal/*
+    dir_middle = []        # */literal/*
+    complex_pats = []
+    for pat in patterns:
+        if not any(c in pat for c in "*?["):
+            exact.add(pat)
+        elif pat.startswith("*/") and pat.endswith("/*") \
+                and not any(c in pat[2:-2]
+                            for c in "*?["):
+            dir_middle.append("/" + pat[2:-2] + "/")
+        elif pat.startswith("*/") \
+                and not any(c in pat[2:] for c in "*?["):
+            suffixes.add(pat[2:])
+        elif pat.endswith("/*") \
+                and not any(c in pat[:-2] for c in "*?["):
+            dir_prefix.append(pat[:-1])
+        elif pat.startswith("*") \
+                and not any(c in pat[1:] for c in "*?["):
+            star_suffix.append(pat[1:])
+        elif pat.endswith("*") \
+                and not any(c in pat[:-1] for c in "*?["):
+            star_prefix.append(pat[:-1])
+        else:
+            complex_pats.append(pat)
+    complex_re = None
+    if complex_pats:
+        complex_re = re.compile("|".join(
+            fnmatch.translate(p) for p in complex_pats))
+    matcher = (exact, suffixes, tuple(star_suffix),
+               tuple(star_prefix), tuple(dir_prefix),
+               tuple(dir_middle), complex_re)
+    if len(_EXCLUDE_MATCHER_CACHE) > 4:
+        _EXCLUDE_MATCHER_CACHE.clear()
+    _EXCLUDE_MATCHER_CACHE[key] = (patterns, matcher)
+    return matcher
+
+
+def _exclude_matcher_match(patterns, folded) -> bool:
+    (exact, suffixes, star_suffix, star_prefix,
+     dir_prefix, dir_middle, complex_re) = \
+        _exclude_matcher(patterns)
+    if folded in exact:
+        return True
+    # */literal: some suffix after a '/' is literal.
+    start = 0
+    while True:
+        slash = folded.find("/", start)
+        if slash < 0:
+            break
+        if folded[slash + 1:] in suffixes:
+            return True
+        start = slash + 1
+    if star_suffix and folded.endswith(star_suffix):
+        return True
+    if star_prefix and folded.startswith(star_prefix):
+        return True
+    if dir_prefix and folded.startswith(dir_prefix):
+        return True
+    if dir_middle and any(mid in folded
+                          for mid in dir_middle):
+        return True
+    return complex_re is not None \
+        and complex_re.match(folded) is not None
+
+
 def create_backup(
     data_dir: str | os.PathLike,
     db_path: str | os.PathLike | None,
@@ -4250,8 +4677,10 @@ def _create_backup_once(
         # not once per pattern per file (the generated
         # mirror makes the list long; folding is pure).
         folded = fold_restore_path(rel)
-        return any(fnmatch.fnmatchcase(folded, pat)
-                   for pat in _folded_exclude)
+        # Audit37 L1 indexed matcher (see above);
+        # verdict-identical to the fnmatch scan.
+        return _exclude_matcher_match(
+            _folded_exclude, folded)
 
     _folded_exclude = tuple(fold_restore_path(pat)
                             for pat in exclude)

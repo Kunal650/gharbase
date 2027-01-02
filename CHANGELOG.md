@@ -23,6 +23,100 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 127 — Fuzz round 52 (Task 712, 2027-01-02)
+
+### Security
+
+- Visibility-share / money-payment / geo-device /
+  import-export / tags-labels / notify-channel /
+  attribution-source headers (49 names, e.g.
+  `X-Visibility`, `X-Share-With`, `X-Amount`,
+  `X-Payment`, `X-Latitude`, `X-Device-Id`,
+  `X-Export`, `X-Snapshot`, `X-Tags`, `X-Channel`,
+  `X-Email-To`, `X-Source`, `X-Campaign`) were
+  silently ignored on every route (pre-fix probe:
+  49/49 accepted, 49 rows landed — nothing was
+  shared, charged, located, exported, tagged, sent
+  or attributed). They are now refused with a typed
+  400 in the hoisted fuzz48–51 refusal block, on
+  every route and method. Advisory `Accept` /
+  `Cache-Control` / `Priority` stay. Fuzz registry
+  310 → 317.
+
+## Wave 127 — Audit37 platform Lows (Task 711 platform slice, 2027-01-02)
+
+### Security
+
+- Audit37 platform L1-L5 fixed: backup next secret
+  files held (probe 2857/2858 held, notes.txt ships,
+  restore parity 0 disagreements); webhook/SDK
+  suffix, DDNS TLD-variant, metadata and embedded-IP
+  sets refused in webhooks and all six SDKs
+  (registrable-label matching); pilot combined-next
+  assembly reads beech-ka, genuine weekday safal
+  kept; report combined-next refused by extremity
+  stacking, individual boundaries still valid;
+  credential/provider-dense scrub CPU gated
+  (jobs ~0.7-1.2 us/char, differential 0 diffs).
+
+## Wave 127 — Audit37 data Lows (Task 711 data slice, 2027-01-02)
+
+### Security
+
+- Audit37 data L1 fixed, together with the still-open
+  Audit36 data L2: PDF stream decompression judging
+  now arms for every amplifying filter chain, not
+  only Flate -- LZWDecode is decoded (EarlyChange
+  from direct/indirect DecodeParms), RunLength and
+  LZW chains without Flate, [/Crypt/RunLengthDecode],
+  /RL and /LZW abbreviations, escaped spellings and
+  indirect /Filter objects (before or after the
+  stream; unresolved references judged under each
+  amplifying hypothesis) are bounded by the same
+  16 MiB per stream / 64 MiB per file caps, with
+  every amplifying stage's output counted. Legit
+  small Flate/LZW/RunLength/image-filter PDFs still
+  store.
+- Audit37 data L2 fixed, together with Audit36 data
+  L1 names: the zip-inner refusal sets now cover the
+  next shell-startup/editor/mail-forward/CI/build/
+  credential/launch/script-extension/data-leak
+  groups (424/424 candidate names refused, was
+  419/424 stored; OOXML templates .dotx/.xltx refuse
+  like .pptx rather than storing unscanned inner
+  macro/DDE). notes.txt and generic config/settings/
+  tasks JSON still store and extract.
+- Audit37 data L3 fixed: a CSV cell with an embedded
+  pipe-formula segment (`x;|2+2`) now exports
+  quote-marked (`x;'|2+2`) like the `x;=2+2` twin;
+  legit pipes (`a|b`, `a||b`) stay byte-identical.
+
+## Wave 127 — Audit37 auth Low (Task 711 auth slice, 2027-01-02)
+
+### Security
+
+- Audit37 auth L1 fixed, together with the still-open
+  Audit36 auth L1: the next-next proxy/IdP/mTLS
+  identity-assertion headers (Authentik, Authelia,
+  oauth2-proxy, Keycloak gatekeeper, Pomerium, ALB,
+  GCP IAP, Azure EasyAuth, Cloudflare service tokens,
+  Envoy XFCC, plus generic `X-User` / `X-Roles` /
+  `X-Groups` / `X-Jwt` / `X-Session-Id` / `X-Otp`
+  spellings) are now typed-refused 400 `bad_request`
+  on every route (hoisted refusal block) instead of
+  silently ignored. All 126 Audit37 spellings and all
+  22 Audit36 spellings refuse (148 total;
+  `X-Actor`/`X-Actor-Id` already refused via fuzz51,
+  `X-Auth-Token`/`Api-Key` hoisted from the
+  `/api/v1`-only fuzz46 block). No bypass existed
+  (anon 401 / member 403 pre-fix); anon/member now
+  get the same typed 400. Behaviour change for API
+  callers sending those headers; dashboard/SDKs send
+  none of them (dashboard CSRF is `X-CSRF-Token`,
+  not the refused `X-Csrf`/`X-Xsrf`). `Accept`,
+  forwarding, tracing and SSE `Last-Event-ID` stay
+  advisory/held.
+
 ## Wave 126 — Jobs-queue overview (Task 708, 2027-01-02)
 
 ### Added

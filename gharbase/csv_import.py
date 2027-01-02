@@ -1640,9 +1640,22 @@ def cell_is_formula(text: Any) -> bool:
 # is then judged by cell_is_formula, so a signed number
 # segment (``x;-5``) and ordinary ``;``/tab text stay
 # byte-identical.
+# Audit37 data-L3: a pipe-formula segment after a
+# semicolon/tab (``x;|2+2``) exported unmarked -- the
+# segment-end scan treated the formula-lead pipe itself
+# as the segment delimiter, so the segment was empty
+# and never judged, while a leading ``|...`` cell and
+# ``x;=2+2`` segments were marked. A pipe in lead
+# position after a ``;``/tab delimiter is segment
+# content, not its end, so the end scan starts past
+# it. A pipe after a pipe delimiter is an empty cell
+# between pipes (``a||b`` stays byte-identical), and
+# the segment after it is judged on its own.
 _EMBEDDED_FORMULA_DELIM_RE = re.compile(
     r"[;\t|](?=[\"']?" + FORMULA_LEAD_JUNK + r"*[\"']?[=@|+-])")
 _SEGMENT_END_RE = re.compile(r"[,;\t|\r\n]")
+_SEGMENT_PIPE_LEAD_RE = re.compile(
+    r"[\"']?" + FORMULA_LEAD_JUNK + r"*[\"']?\|")
 
 
 def _segment_is_formula(segment: str) -> bool:
@@ -1669,7 +1682,13 @@ def _embedded_formula_safe(text: str) -> str:
     inserts = []
     for match in _EMBEDDED_FORMULA_DELIM_RE.finditer(text):
         start = match.end()
-        end_match = _SEGMENT_END_RE.search(text, start)
+        search_from = start
+        if text[match.start()] in ";\t":
+            pipe_lead = _SEGMENT_PIPE_LEAD_RE.match(
+                text, start)
+            if pipe_lead:
+                search_from = pipe_lead.end()
+        end_match = _SEGMENT_END_RE.search(text, search_from)
         segment = text[start:end_match.start()
                        if end_match else len(text)]
         if _segment_is_formula(segment):

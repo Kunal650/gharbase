@@ -7021,6 +7021,297 @@ _REDACTED_TAIL_RE = re.compile(
     r"[^\s]{16,})+")
 
 
+# Audit37 platform L5: credential/provider-dense
+# repeats paid the big alternation scans (patterns
+# 7/46/50) at every word although matches can only
+# start at anchored positions: pattern 46 at a
+# candidate name immediately before a separator,
+# provider patterns at a literal arm head (parsed
+# from the pattern source, so arms added later are
+# covered; an unparseable arm bypasses to the full
+# scan). On dense-repeat text the anchored starts
+# are attempted with pattern.match on the full text
+# and leftmost-sub semantics reconstructed, so
+# verdicts are identical to pattern.sub. Varied
+# text, backslash text (pattern 46 quoted-separator
+# shape) and JWT-generic shapes (dot after a long
+# token run) bypass to the old scan.
+_AUDIT37_DENSE_TOKEN_RE = re.compile(
+    r"[a-z0-9]+(?:[_-][a-z0-9]+)*")
+_AUDIT37_TELEGRAM_RE = re.compile(r"(?<!\d)\d{5,12}:")
+_AUDIT37_JWT_SHAPE_RE = re.compile(
+    r"[A-Za-z0-9_-]{24,}\.")
+_AUDIT37_PROVIDER_HEADS = {}
+
+
+_AUDIT37_DENSE_CACHE = {}
+
+
+def _audit37_dense_repeat(text) -> bool:
+    if len(text) < 1024 or not text.isascii():
+        return False
+    key = (len(text), hash(text))
+    hit = _AUDIT37_DENSE_CACHE.get(key)
+    if hit is not None and hit[0] == text:
+        return hit[1]
+    tokens = _AUDIT37_DENSE_TOKEN_RE.findall(
+        text.lower())
+    result = len(tokens) >= 64 \
+        and len(set(tokens)) <= 64 \
+        and len(set(tokens)) * 8 <= len(tokens)
+    if len(_AUDIT37_DENSE_CACHE) > 4:
+        _AUDIT37_DENSE_CACHE.clear()
+    _AUDIT37_DENSE_CACHE[key] = (text, result)
+    return result
+
+
+def _audit37_split_arms(src):
+    out, depth, cls, esc, start = [], 0, False, False, 0
+    for i, c in enumerate(src):
+        if esc:
+            esc = False
+            continue
+        if c == "\\":
+            esc = True
+            continue
+        if cls:
+            if c == "]":
+                cls = False
+            continue
+        if c == "[":
+            cls = True
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif c == "|" and depth == 0:
+            out.append(src[start:i])
+            start = i + 1
+    out.append(src[start:])
+    return out
+
+
+def _audit37_arm_heads(arm, _min_len=2):
+    """Literal heads an arm match can start with.
+
+    Returns (heads, case_insensitive), the strings
+    "telegram"/"jwt" for the two generic arms, or
+    None when unparseable (caller bypasses).
+    """
+    ci = False
+    a = arm
+    while True:
+        if a.startswith(r"\b"):
+            a = a[2:]
+        elif a.startswith("(?i:"):
+            ci, a = True, a[4:]
+        elif a.startswith(r"(?<!\d)"):
+            a = a[7:]
+        else:
+            break
+    if a.startswith(r"\d{5,12}:"):
+        return ("telegram", ci)
+    if a.startswith("[A-Za-z0-9"):
+        return ("jwt", ci)
+    if a.startswith("(?:"):
+        depth, cls, esc = 0, False, False
+        for i, c in enumerate(a):
+            if esc:
+                esc = False
+                continue
+            if c == "\\":
+                esc = True
+                continue
+            if cls:
+                if c == "]":
+                    cls = False
+                continue
+            if c == "[":
+                cls = True
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    inside, rest = a[3:i], a[i + 1:]
+                    if rest.startswith("?"):
+                        got = _audit37_arm_heads(rest[1:])
+                        if got is None:
+                            return None
+                        return (got[0], ci or got[1])
+                    out = []
+                    for alt in _audit37_split_arms(inside):
+                        got = _audit37_arm_heads(alt)
+                        if got is None or isinstance(
+                                got[0], str):
+                            return None
+                        out.extend(got[0])
+                    if rest and not rest.startswith("["):
+                        got = _audit37_arm_heads(rest, 1)
+                        if got is None or isinstance(
+                                got[0], str):
+                            return None
+                        suffix = got[0][0]
+                        out = [o + suffix for o in out]
+                    return (out, ci)
+        return None
+    out, i = [""], 0
+    while i < len(a):
+        c = a[i]
+        if c == "\\":
+            nxt = a[i + 1] if i + 1 < len(a) else ""
+            if nxt in "./$":
+                out = [o + nxt for o in out]
+                i += 2
+                continue
+            break
+        if c == "[":
+            try:
+                j = a.index("]", i)
+            except ValueError:
+                return None
+            cls = a[i + 1:j]
+            if "-" in cls or "^" in cls or "\\" in cls:
+                break
+            out = [o + ch for o in out for ch in cls]
+            i = j + 1
+            continue
+        if c in "()+*?{}.|^$":
+            break
+        out = [o + c for o in out]
+        i += 1
+    if not out or len(out[0]) < _min_len:
+        return None
+    return (out, ci)
+
+
+def _audit37_provider_heads(index):
+    if index not in _AUDIT37_PROVIDER_HEADS:
+        heads, ok = [], True
+        source = _RESULT_STRING_PATTERNS[index][0].pattern
+        for arm in _audit37_split_arms(source):
+            got = _audit37_arm_heads(arm)
+            if got is None:
+                ok = False
+                break
+            if got[0] == "telegram":
+                heads.append(("telegram", False))
+            elif got[0] == "jwt":
+                heads.append(("jwt", False))
+            else:
+                heads.extend(
+                    (head, got[1]) for head in got[0])
+        _AUDIT37_PROVIDER_HEADS[index] = \
+            heads if ok else None
+    return _AUDIT37_PROVIDER_HEADS[index]
+
+
+def _audit37_anchored_sub(pattern, replacement,
+                          text, starts):
+    out, cursor = [], 0
+    cache = {}
+    for start in sorted(set(starts)):
+        if start < cursor:
+            continue
+        key = text[start:start + 128]
+        hit = cache.get(key)
+        if hit is not None:
+            end, expanded = start + hit[0], hit[1]
+            out.append(text[cursor:start])
+            out.append(expanded)
+            cursor = end
+            continue
+        match = pattern.match(text, start)
+        if match is None or match.end() == start:
+            continue
+        expanded = match.expand(replacement)
+        if match.end() - start <= 96:
+            cache[key] = (match.end() - start, expanded)
+        out.append(text[cursor:match.start()])
+        out.append(expanded)
+        cursor = match.end()
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def _audit37_dense_sub(index, pattern, replacement,
+                       text):
+    """Anchored sub on dense repeats; None = bypass."""
+    if index not in (7, 46, 50) \
+            or not _audit37_dense_repeat(text):
+        return None
+    if index == 46:
+        if "\\" in text:
+            return None
+        global _NAME46_RE
+        if _NAME46_RE is None:
+            source = _RESULT_STRING_PATTERNS[46][0].pattern
+            cut = source.index("sid))((?:") + len("sid))")
+            _NAME46_RE = re.compile(
+                source[:cut] + r"\Z")
+        folded = text.lower()
+        starts = []
+        verdicts = {}
+        windows = {}
+        for sep in _CANDIDATE46_SEP_RE.finditer(folded):
+            window_start = max(0, sep.start() - 192)
+            window = folded[window_start:sep.start()]
+            relative = windows.get(window)
+            if relative is None:
+                tail = _CANDIDATE46_TAIL_RE.search(window)
+                if tail is None:
+                    relative = ()
+                elif tail.start() == 0 \
+                        and window_start > 0:
+                    return None
+                else:
+                    candidate = tail.group(1)
+                    base = tail.start(1)
+                    found = []
+                    offset = 0
+                    for group in re.split(
+                            r"([_\- ])", candidate):
+                        if group and group not in "_- ":
+                            suffix = candidate[offset:]
+                            verdict = verdicts.get(suffix)
+                            if verdict is None:
+                                verdict = bool(
+                                    _NAME46_RE.match(suffix))
+                                verdicts[suffix] = verdict
+                            if verdict:
+                                found.append(base + offset)
+                        offset += len(group)
+                    relative = tuple(found)
+                windows[window] = relative
+            starts.extend(
+                window_start + rel for rel in relative)
+        return _audit37_anchored_sub(
+            pattern, replacement, text, starts)
+    heads = _audit37_provider_heads(index)
+    if heads is None:
+        return None
+    if _AUDIT37_JWT_SHAPE_RE.search(text):
+        return None
+    folded = text.lower()
+    starts = []
+    for head, ci in heads:
+        if head == "telegram":
+            starts.extend(
+                m.start() for m in
+                _AUDIT37_TELEGRAM_RE.finditer(text))
+            continue
+        if head == "jwt":
+            continue
+        haystack = folded if ci else text
+        needle = head.lower() if ci else head
+        pos = haystack.find(needle)
+        while pos >= 0:
+            starts.append(pos)
+            pos = haystack.find(needle, pos + 1)
+    return _audit37_anchored_sub(
+        pattern, replacement, text, starts)
+
+
 def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
     # Fuzz round 32: a non-text value crashed the regex raw and a
     # 100k string scrubbed unbounded. Absurd shapes redact whole;
@@ -7049,7 +7340,13 @@ def _scrub_result_string(value: str, *, bare_tokens: bool = False) -> str:
                         _RESULT_PATTERN_TRIGGERS[index],
                         folded, text, bigrams, ctx):
                 continue
-            rewritten = pattern.sub(replacement, text)
+            # Audit37 L5 anchored dense sub for the
+            # big alternations; None bypasses to the
+            # full scan (verdict-identical either way).
+            rewritten = _audit37_dense_sub(
+                index, pattern, replacement, text)
+            if rewritten is None:
+                rewritten = pattern.sub(replacement, text)
             if rewritten != text:
                 text = rewritten
                 folded = _scrub_fold(text)

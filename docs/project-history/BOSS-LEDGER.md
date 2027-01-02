@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **456 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **458 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -727,7 +727,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 710 | QA engineer | Clean-clone v123 (UNCOUNTED) | wave127/task710-clean-clone/ | DONE-UNCOUNTED (v122, board QA timeout isolated) | 2027-01-02 |
 | 711 | Security engineer | Audit37 Lows fix | wave127/task711-lows/ | Passed (Audit37 Lows 9/9 + Audit36 Auth/Data Lows) | 2027-01-02 |
 | 712 | Security engineer | Fuzzing round 52 | wave127/task712-fuzz52/ | Passed (fuzz52) | 2027-01-02 |
-| 713 | Merge engineer | Merge v124 (UNCOUNTED) | wave128/task713-merge-v124/ | RUNNING | 2027-01-02 |
-| 714 | QA engineer | Clean-clone v124 (UNCOUNTED) | wave128/task714-clean-clone/ | RUNNING | 2027-01-02 |
-| 715 | Security engineer | Security audit 38 | wave128/task715-audit38/ | RUNNING | 2027-01-02 |
-| 716 | Product engineer | User milestone: backups overview 2 | wave128/task716-backups2/ | RUNNING | 2027-01-02 |
+| 713 | Merge engineer | Merge v124 (UNCOUNTED) | wave128/task713-merge-v124/ | DONE-UNCOUNTED (canonical v124 board 456) | 2027-01-02 |
+| 714 | QA engineer | Clean-clone v124 (UNCOUNTED) | wave128/task714-clean-clone/ | DONE-UNCOUNTED (v123, board QA timeout isolated) | 2027-01-02 |
+| 715 | Security engineer | Security audit 38 | wave128/task715-audit38/ | Passed (Audit38 0C/0H/1M/11L) | 2027-01-02 |
+| 716 | Product engineer | User milestone: backups overview 2 | wave128/task716-backups2/ | Passed (backup readiness overview) | 2027-01-02 |
+| 717 | Merge engineer | Merge v125 (UNCOUNTED) | wave129/task717-merge-v125/ | RUNNING | 2027-01-02 |
+| 718 | QA engineer | Clean-clone v125 (UNCOUNTED) | wave129/task718-clean-clone/ | RUNNING | 2027-01-02 |
+| 719 | Security engineer | Audit38 Medium fix | wave129/task719-fix/ | RUNNING | 2027-01-02 |
+| 720 | Product engineer | User milestone: webhooks overview 2 | wave129/task720-webhooks2/ | RUNNING | 2027-01-02 |

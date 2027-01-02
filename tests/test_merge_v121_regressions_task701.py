@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV121(unittest.TestCase):
-    def test_board_454(self):
+    def test_board_456(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("454 / 10,000", board)
+        self.assertIn("456 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -49,11 +49,11 @@ class MergeV121(unittest.TestCase):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("Wave 122 Task 691 Audit36", readme)
         self.assertIn("Platform Lows fixed Task 699", readme)
-        self.assertIn("Auth+Data Lows (3) open", readme)
+        self.assertIn("Auth+Data Lows fixed Task 711", readme)
         security = (ROOT / "SECURITY.md").read_text()
         self.assertIn("Wave 122 Task 691 Audit36", security)
         self.assertIn("Platform Lows fixed Task 699", security)
-        self.assertIn("Auth+Data Lows (3) open", security)
+        self.assertIn("Auth+Data Lows fixed Task 711", security)
 
 
 if __name__ == "__main__":

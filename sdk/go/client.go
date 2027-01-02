@@ -87,6 +87,107 @@ func isLoopbackHost(host string) bool {
 }
 
 
+// Audit37 platform L2: registrable-label TLD-variant
+// matching (fake-TLD final labels, DDNS/tunnel/VPN
+// registrable labels under any TLD, metadata.<cloud>
+// .<any-tail>, metadata-prefix registrable labels).
+// Legit: example.com, intel.com, hostinger.com,
+// x.vercel.app, siemens.example.com; SDK LAN/private
+// deliberate accepts untouched.
+var audit37FinalLabels = map[string]bool{
+	"switchbot": true, "meross": true, "tapo": true, "kasa": true,
+	"wyze": true, "blink": true, "ring": true, "nest": true, "arlo":
+	true, "eufy": true, "reolink": true, "dahua": true, "hikvision":
+	true, "uniview": true, "axis": true, "hanwha": true, "bosch": true,
+	"panasonic": true, "sony": true, "samsung": true, "lg": true,
+	"sharp": true, "sanyo": true, "jvc": true, "kenwood": true,
+	"clarion": true, "alpine": true, "gskill": true, "teamgroup": true,
+	"pny": true, "lexar": true, "adata": true, "corsair": true,
+	"kingston": true, "crucial": true, "wd": true, "seagate": true,
+	"toshiba": true, "hitachi": true, "sandisk": true, "micron": true,
+	"skhynix": true, "kioxia": true, "phison": true, "siliconmotion":
+	true, "marvell": true, "broadcom": true, "qualcomm": true,
+	"mediatek": true, "realtek": true, "atheros": true, "ralink": true,
+	"intel": true, "amd": true, "nvidia": true, "arm": true, "riscv":
+	true, "sifive": true, "ambarella": true, "novatek": true,
+	"hisilicon": true, "rockchip": true, "allwinner": true, "amlogic":
+	true, "unisoc": true, "spreadtrum": true, "exynos": true, "kirin":
+	true, "tensor": true, "snapdragon": true, "dimensity": true,
+	"helio": true,}
+var audit37DDNSLabels = map[string]bool{
+	"no-ip": true, "ddns": true, "dyndns": true, "feste-ip": true,
+	"spdns": true, "goip": true, "selfhost": true, "twodns": true,
+	"myfritz": true, "duckdns": true, "localtunnel": true, "pagekite":
+	true, "inlets": true, "frp": true, "nps": true, "devtunnels": true,
+	"lhr": true, "netmaker": true, "nebula": true, "defined": true,
+	"firezone": true, "wireguard": true, "openvpn": true, "pritunl":
+	true, "outline": true, "shadowsocks": true, "v2ray": true, "ngrok":
+	true, "trycloudflare": true, "cfargotunnel": true, "ts": true,
+	"zerotier": true, "netbird": true, "twingate": true,
+	"cloudflareaccess": true, "banyan": true, "perimeter81": true,
+	"catonetworks": true, "aryaka": true, "cradlepoint": true,
+	"peplink": true, "teltonika": true, "digi": true, "lantronix": true,
+	"moxa": true, "advantech": true, "siemens": true, "rockwell": true,
+	"schneider": true, "abb": true, "noip": true, "dynu": true,
+	"changeip": true, "pinggy": true, "zrok": true, "serveo": true,
+	"telebit": true, "tunnelmole": true,}
+var audit37MetadataClouds = map[string]bool{
+	"hostinger": true, "bluehost": true, "godaddy": true, "namecheap":
+	true, "dreamhost": true, "siteground": true, "a2hosting": true,
+	"inmotion": true, "greengeeks": true, "hostgator": true,
+	"liquidweb": true, "wpengine": true, "kinsta": true, "pantheon":
+	true, "platformsh": true, "acquia": true, "heroku": true, "render":
+	true, "railway": true, "flyio": true, "deno": true, "netlify": true,
+	"vercel": true, "surge": true, "firebase": true, "supabase": true,
+	"planetscale": true, "neon": true, "turso": true, "upstash": true,
+	"cockroach": true, "yugabyte": true, "tidb": true, "singlestore":
+	true, "snowflake": true, "databricks": true, "confluent": true,
+	"aiven": true, "instaclustr": true, "atlas": true, "cosmos": true,
+	"dynamodb": true, "firestore": true, "spanner": true, "bigtable":
+	true, "aurora": true, "rds": true, "elasticache": true,
+	"memorystore": true, "valkey": true, "dragonfly": true, "keydb":
+	true, "garnet": true, "memcached": true, "hazelcast": true,
+	"ignite": true, "gridgain": true, "coherence": true, "infinispan":
+	true,}
+var audit37MetadataPrefixes = map[string]bool{
+	"metadata-server": true, "metadata-api": true, "instance-identity":
+	true, "identity-credentials": true, "credentials": true, "token":
+	true, "oauth-token": true, "access-token": true, "iam": true,
+	"security-credentials": true, "meta-data": true, "userdata": true,
+	"user-data": true, "cloud-init": true, "configdrive": true,
+	"latest-metadata": true, "instance-token": true,}
+var audit37SecondLevel = map[string]bool{
+	"co": true, "com": true, "org": true, "net": true,
+	"ac": true, "gov": true, "edu": true}
+
+func audit37HostBlocked(host string) bool {
+	labels := strings.Split(
+		strings.ToLower(strings.TrimSuffix(host, ".")), ".")
+	if audit37FinalLabels[labels[len(labels)-1]] {
+		return true
+	}
+	if len(labels) == 1 {
+		return audit37DDNSLabels[labels[0]]
+	}
+	idx := len(labels) - 2
+	if len(labels) >= 3 && len(labels[len(labels)-1]) == 2 &&
+		audit37SecondLevel[labels[len(labels)-2]] {
+		idx = len(labels) - 3
+	}
+	if audit37DDNSLabels[labels[idx]] ||
+		audit37MetadataPrefixes[labels[idx]] {
+		return true
+	}
+	for i := 0; i+2 < len(labels); i++ {
+		if labels[i] == "metadata" &&
+			audit37MetadataClouds[labels[i+1]] {
+			return true
+		}
+	}
+	return false
+}
+
+
 // Audit28 platform L2: wildcard-DNS names embedding a
 // private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
 // loopback/router resolver hosts refuse at config time,
@@ -852,6 +953,9 @@ func validateBaseURL(raw string) (normalized, scheme, host string, err error) {
 			}
 		}
 		if net.ParseIP(dns) == nil && embeddedPrivateHost(dns) {
+			return bad()
+		}
+		if net.ParseIP(dns) == nil && audit37HostBlocked(dns) {
 			return bad()
 		}
 		for _, label := range labels {

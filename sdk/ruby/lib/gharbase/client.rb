@@ -977,6 +977,65 @@ module GharBase
     # query, no fragment, path empty or "/" only. Plain http is
     # refused for non-loopback hosts. Errors never echo the raw
     # value, so userinfo can never leak into logs/inspect.
+    # Audit37 platform L2: registrable-label TLD-variant
+    # matching (fake-TLD final labels, DDNS/tunnel/VPN
+    # registrable labels under any TLD, metadata.<cloud>
+    # .<any-tail>, metadata-prefix registrable labels).
+    # Legit: example.com, intel.com, hostinger.com,
+    # x.vercel.app, siemens.example.com; SDK LAN/private
+    # deliberate accepts untouched.
+    def audit37_host_blocked?(host)
+      labels = host.downcase.sub(/\.\z/, "").split(".")
+      final = %w[
+        switchbot meross tapo kasa wyze blink ring nest arlo eufy reolink
+        dahua hikvision uniview axis hanwha bosch panasonic sony samsung
+        lg sharp sanyo jvc kenwood clarion alpine gskill teamgroup pny
+        lexar adata corsair kingston crucial wd seagate toshiba hitachi
+        sandisk micron skhynix kioxia phison siliconmotion marvell
+        broadcom qualcomm mediatek realtek atheros ralink intel amd nvidia
+        arm riscv sifive ambarella novatek hisilicon rockchip allwinner
+        amlogic unisoc spreadtrum exynos kirin tensor snapdragon dimensity
+        helio]
+      ddns = %w[
+        no-ip ddns dyndns feste-ip spdns goip selfhost twodns myfritz
+        duckdns localtunnel pagekite inlets frp nps devtunnels lhr
+        netmaker nebula defined firezone wireguard openvpn pritunl outline
+        shadowsocks v2ray ngrok trycloudflare cfargotunnel ts zerotier
+        netbird twingate cloudflareaccess banyan perimeter81 catonetworks
+        aryaka cradlepoint peplink teltonika digi lantronix moxa advantech
+        siemens rockwell schneider abb noip dynu changeip pinggy zrok
+        serveo telebit tunnelmole]
+      clouds = %w[
+        hostinger bluehost godaddy namecheap dreamhost siteground
+        a2hosting inmotion greengeeks hostgator liquidweb wpengine kinsta
+        pantheon platformsh acquia heroku render railway flyio deno
+        netlify vercel surge firebase supabase planetscale neon turso
+        upstash cockroach yugabyte tidb singlestore snowflake databricks
+        confluent aiven instaclustr atlas cosmos dynamodb firestore
+        spanner bigtable aurora rds elasticache memorystore valkey
+        dragonfly keydb garnet memcached hazelcast ignite gridgain
+        coherence infinispan]
+      prefixes = %w[
+        metadata-server metadata-api instance-identity
+        identity-credentials credentials token oauth-token access-token
+        iam security-credentials meta-data userdata user-data cloud-init
+        configdrive latest-metadata instance-token]
+      return true if final.include?(labels[-1])
+      return ddns.include?(labels[0]) if labels.length == 1
+
+      idx = labels.length - 2
+      if labels.length >= 3 && labels[-1].length == 2 &&
+         %w[co com org net ac gov edu].include?(labels[-2])
+        idx = labels.length - 3
+      end
+      return true if ddns.include?(labels[idx]) ||
+                     prefixes.include?(labels[idx])
+
+      (0...(labels.length - 2)).any? do |i|
+        labels[i] == "metadata" && clouds.include?(labels[i + 1])
+      end
+    end
+
     # Audit28 platform L2: wildcard-DNS names embedding
     # a private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io)
     # and loopback/router resolver hosts refuse at
@@ -1581,6 +1640,9 @@ module GharBase
           raise bad.call("host sahi nahi hai")
         end
         if !ipv4 && embedded_private_host?(dns)
+          raise bad.call("host sahi nahi hai")
+        end
+        if !ipv4 && audit37_host_blocked?(dns)
           raise bad.call("host sahi nahi hai")
         end
         if dns.length > 253 ||

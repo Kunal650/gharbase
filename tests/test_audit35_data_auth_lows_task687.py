@@ -403,7 +403,8 @@ class ZipInnerNextSet(StoreCase):
     STORED = [
         "notes.txt", "photo.jpg", "data.csv",
         "config.json", "tasks.json", "settings.json",
-        ".vscode/settings.json",
+        # Audit37 data-L2: .vscode/settings.json now
+        # refused (editor config by position).
         ".github/workflows/README.md",
         ".circleci/notes.txt", "docker/config.json",
         "myjustfile.txt", "bashrc.txt", "profile.txt",

@@ -1722,6 +1722,92 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".pyi", ".pyx", ".jl", ".r", ".ex", ".erl", ".clj",
     ".hs", ".cpp", ".c", ".m", ".pm", ".vb", ".fs",
     ".scala", ".xcf", ".kra", ".sparseimage", ".hdd",
+    # Audit37 data-L2 (+ Audit36 data-L1 .duckdb/.crt):
+    # the next set -- shell/editor script twins (.nu/
+    # .elv/.xsh, .vim/.el/.scm/.rkt/.lisp,
+    # .code-workspace), build/project files a downstream
+    # tool executes or imports (.kts/.ninja/.gemspec/
+    # .rake/.ru/.podspec/.sbt/.sc/.csproj/.fsproj/.props/
+    # .targets/.sln/.pbproj/.pbxproj/.pro), credential
+    # stores (.ldb/.jsonlz4/.keys/.gpg/.asc/.pgp/
+    # .keyring/.kwl/.keychain-db/.keychain), launch/
+    # remote-session/systemd units (.plist/.mobileconfig/
+    # .provisionprofile/.mobileprovision/.shortcut/
+    # .alfredworkflow/.kmmacros/.inetloc/.appinstaller/
+    # .msu/.mst/.ppkg/.esd/.air/.ear/.ica/.rdp/.vnc/
+    # .remmina/.directory/.kdelnk/.target/.slice/.scope/
+    # .nspawn/.link/.netdev/.network/.rules/.policy/
+    # .pkla/.cron), script/template/source twins (.awk/
+    # .sed/.jq/.exp/.luac/.moon/.cljs/.cljc/.hrl/.lhs/
+    # .cabal/.mm/.h/.hpp/.cc/.cxx/.cu/.bas/.frm/.cls/
+    # .ascx/.asa/.asax/.master/.jspf/.tag/.gsp/.cfc/
+    # .rhtml/.haml/.slim/.ejs/.njk/.jinja2/.j2/.liquid/
+    # .twig/.tpl/.inc/.module/.theme/.wsgi/.pxd/.rpy/
+    # .rpyc/.wat/.sol/.vy/.dhall/.jsonnet/.libsonnet/
+    # .cue/.star/.gd/.tscn/.tres/.uproject/.uplugin/
+    # .unity/.prefab/.sb3/.aia/.beam/.ez/.ml/.re) and
+    # data-leak containers a shared archive is not the
+    # place for (captures/dumps .har/.pcap/.pcapng/.cap/
+    # .etl/.evtx/.dmp/.mdmp/.hprof/.jfr/.heapsnapshot/
+    # .cpuprofile/.pdb, data/model files .bson/.dbf/
+    # .arrow/.feather/.orc/.mat/.rds/.rdata/.sav/.dta/
+    # .sas7bdat/.safetensors/.engine/.mlpackage/.duckdb,
+    # OOXML templates .dotx/.xltx/.potx/.ppsx/.sldx/.thmx
+    # -- unscanned like .pptx above, so an inner macro/
+    # DDE template refuses rather than storing, ebook/
+    # archive twins .azw/.kfx/.lit/.cbt/.arj/.lzh/.ace/
+    # .pak/.wad/.pk3/.kmz/.torrent/.metalink, mail/
+    # contact stores .emlx/.tnef/.ldif/.abbu/.contact,
+    # certificate/signature material .crt/.cer/.p7b/
+    # .p7s/.crl/.csr/.spc/.sst/.sig/.minisig/.age,
+    # design/project files .psd/.ai/.indd/.sketch/.xd/
+    # .fig/.max/.c4d/.skp/.gcode/.nc/.drawio/.xmind and
+    # package/disk twins .mpkg/.xip/.sparsebundle/.cdr/
+    # .nrg/.mdf). Each is refused fail-closed like the
+    # sets above; the basename/path twins are in
+    # _DANGEROUS_INNER_NAMES / _is_dangerous_inner_name.
+    ".nu", ".elv", ".xsh", ".vim", ".el", ".scm", ".rkt",
+    ".lisp", ".code-workspace", ".kts", ".ninja",
+    ".gemspec", ".rake", ".ru", ".podspec", ".sbt",
+    ".sc", ".csproj", ".fsproj", ".props", ".targets",
+    ".sln", ".pbproj", ".pbxproj", ".pro", ".ldb",
+    ".jsonlz4", ".keys", ".gpg", ".asc", ".pgp",
+    ".keyring", ".kwl", ".keychain-db", ".keychain",
+    ".plist", ".mobileconfig", ".provisionprofile",
+    ".mobileprovision", ".shortcut", ".alfredworkflow",
+    ".kmmacros", ".inetloc", ".appinstaller", ".msu",
+    ".mst", ".ppkg", ".esd", ".air", ".ear", ".ica",
+    ".rdp", ".vnc", ".remmina", ".directory", ".kdelnk",
+    ".target", ".slice", ".scope", ".nspawn", ".link",
+    ".netdev", ".network", ".rules", ".policy", ".pkla",
+    ".cron", ".awk", ".sed", ".jq", ".exp", ".luac",
+    ".moon", ".cljs", ".cljc", ".hrl", ".lhs", ".cabal",
+    ".mm", ".h", ".hpp", ".cc", ".cxx", ".cu", ".bas",
+    ".frm", ".cls", ".ascx", ".asa", ".asax", ".master",
+    ".jspf", ".tag", ".gsp", ".cfc", ".rhtml", ".haml",
+    ".slim", ".ejs", ".njk", ".jinja2", ".j2", ".liquid",
+    ".twig", ".tpl", ".inc", ".module", ".theme",
+    ".wsgi", ".pxd", ".rpy", ".rpyc", ".wat", ".sol",
+    ".vy", ".dhall", ".jsonnet", ".libsonnet", ".cue",
+    ".star", ".gd", ".tscn", ".tres", ".uproject",
+    ".uplugin", ".unity", ".prefab", ".sb3", ".aia",
+    ".beam", ".ez", ".ml", ".re", ".har", ".pcap",
+    ".pcapng", ".cap", ".etl", ".evtx", ".dmp", ".mdmp",
+    ".hprof", ".jfr", ".heapsnapshot", ".cpuprofile",
+    ".pdb", ".bson", ".dbf", ".arrow", ".feather",
+    ".orc", ".mat", ".rds", ".rdata", ".sav", ".dta",
+    ".sas7bdat", ".safetensors", ".engine",
+    ".mlpackage", ".duckdb", ".dotx", ".xltx", ".potx",
+    ".ppsx", ".sldx", ".thmx", ".azw", ".kfx", ".lit",
+    ".cbt", ".arj", ".lzh", ".ace", ".pak", ".wad",
+    ".pk3", ".kmz", ".torrent", ".metalink", ".emlx",
+    ".tnef", ".ldif", ".abbu", ".contact", ".crt",
+    ".cer", ".p7b", ".p7s", ".crl", ".csr", ".spc",
+    ".sst", ".sig", ".minisig", ".age", ".psd", ".ai",
+    ".indd", ".sketch", ".xd", ".fig", ".max", ".c4d",
+    ".skp", ".gcode", ".nc", ".drawio", ".xmind",
+    ".mpkg", ".xip", ".sparsebundle", ".cdr", ".nrg",
+    ".mdf",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1741,8 +1827,8 @@ _DANGEROUS_INNER_EXTENSIONS = {
 # backup; keep the two in step when either grows. Editor
 # copies (.bak/~/old/.txt of a key core) judge by core,
 # like backup. Legit neighbours stay: notes.txt,
-# credentials.txt, .aws/config, other/config,
-# other/hosts.yml, and config.json (a generic dukaan-pack
+# credentials.txt, other/config, other/hosts.yml, and
+# config.json (a generic dukaan-pack
 # config shape; backup excludes GharBase's own config.json
 # because it holds the server secret, not because every
 # config.json is one). (id_*.pub was
@@ -1814,6 +1900,98 @@ _DANGEROUS_INNER_NAMES = {
     "pkgbuild", "flake.nix", "shell.nix",
     "snapcraft.yaml", "snapcraft.yml", "authorized_keys",
     "known_hosts", ".devcontainer.json",
+    # Audit37 data-L2 (+ Audit36 data-L1 .bash_aliases/
+    # .travis.yml/Fastfile): the next execution-by-
+    # position basenames -- shell startup/logout twins
+    # (.cshrc/.tcshrc/.kshrc/.xonshrc/.ashrc/.mkshrc/
+    # .login/.logout/.bash_logout/.zlogin/.zlogout/
+    # .bash_aliases, R startup .rprofile/.renviron),
+    # editor startup (.emacs/.spacemacs/.gvimrc/
+    # .ideavimrc/.nanorc/.exrc), mail/forward/session
+    # config a downstream tool runs or trusts
+    # (.forward/.procmailrc/.fetchmailrc/.muttrc/
+    # .mailrc/.offlineimaprc/.mbsyncrc/.msmtprc/.curlrc/
+    # .wgetrc/.rhosts/.shosts/hosts.equiv/.xprofile/
+    # .xinitrc/.xsession/.xresources/.pam_environment),
+    # CI/build instructions (action.yml/.yaml,
+    # .cirrus.yml, codefresh/wercker/shippable/.build/
+    # .appveyor/.travis/.goreleaser/.lefthook/lefthook
+    # yml, docker-compose/compose/containerfile,
+    # GNU/BSDmakefile, Kbuild, SConstruct/SConscript,
+    # wscript, Tupfile, BUILD/WORKSPACE/MODULE bazel
+    # files, .bazelrc, build.ninja, meson.build, CMake
+    # presets, pyproject.toml, setup.cfg, Pipfile,
+    # environment.yml, .condarc, deno/bunfig/yarn/pnpm
+    # config, go.mod/go.work, rust-toolchain,
+    # .sdkmanrc/.java-version/.go-version, mise/devbox
+    # config, Ruby Fastfile/Berksfile/Guardfile/Capfile/
+    # Thorfile/Dangerfile/Appfile/Matchfile/Cartfile,
+    # build/plugins.sbt, Directory.Build.props/targets,
+    # local/key/keystore/gradle.properties, ansible.cfg,
+    # netlify/vercel/fly/render/serverless deploy config,
+    # project.godot), credential/history stores
+    # (secrets.toml/.ini/.cfg/.conf/.properties, .boto,
+    # .s3cfg, rclone.conf, .terraformrc,
+    # credentials.tfrc.json, talosconfig, .pgpass,
+    # .my.cnf, .mylogin.cnf, shell/tool history files,
+    # .viminfo, key_datas, browser Local State/Cookies/
+    # Web Data, wallet.json, winmail.dat) and cron
+    # tables (crontab/.crontab/anacrontab). The
+    # path-shaped twins (.config/nushell, .vscode/
+    # .zed settings, .forgejo/.gitea workflows,
+    # .buildkite, .cargo/config, .aws/*, hook dirs,
+    # app credential dirs) are judged in
+    # _is_dangerous_inner_name. notes.txt and generic
+    # config.json/settings.json/tasks.json elsewhere
+    # stay ordinary.
+    ".cshrc", ".tcshrc", ".kshrc", ".xonshrc", ".ashrc",
+    ".mkshrc", ".login", ".logout", ".bash_logout",
+    ".zlogin", ".zlogout", ".bash_aliases",
+    ".rprofile", ".renviron", ".emacs", ".spacemacs",
+    ".gvimrc", ".ideavimrc", ".nanorc", ".exrc",
+    ".forward", ".procmailrc", ".fetchmailrc",
+    ".muttrc", ".mailrc", ".offlineimaprc", ".mbsyncrc",
+    ".msmtprc", ".curlrc", ".wgetrc", ".rhosts",
+    ".shosts", "hosts.equiv", ".xprofile", ".xinitrc",
+    ".xsession", ".xresources", ".pam_environment",
+    "action.yml", "action.yaml", ".cirrus.yml",
+    "codefresh.yml", "wercker.yml", "shippable.yml",
+    ".build.yml", ".appveyor.yml", ".travis.yml",
+    "docker-compose.yml", "compose.yml", "compose.yaml",
+    "docker-compose.override.yml", "containerfile",
+    "gnumakefile", "bsdmakefile", "kbuild",
+    "sconstruct", "sconscript", "wscript", "tupfile",
+    "build", "build.bazel", "workspace",
+    "workspace.bazel", "module.bazel", ".bazelrc",
+    "build.ninja", "meson.build", "cmakepresets.json",
+    "cmakeuserpresets.json", "pyproject.toml",
+    "setup.cfg", "pipfile", "environment.yml",
+    ".condarc", "deno.json", "deno.jsonc",
+    "bunfig.toml", ".yarnrc.yml", ".yarnrc",
+    "pnpm-workspace.yaml", "go.mod", "go.work",
+    ".go-version", "rust-toolchain.toml",
+    "rust-toolchain", ".sdkmanrc", ".java-version",
+    ".mise.toml", "mise.toml", "devbox.json",
+    ".goreleaser.yml", "fastfile", "berksfile",
+    "guardfile", "capfile", "thorfile", "dangerfile",
+    "appfile", "matchfile", "cartfile", "build.sbt",
+    "plugins.sbt", "directory.build.props",
+    "directory.build.targets", "local.properties",
+    "key.properties", "keystore.properties",
+    "gradle.properties", ".lefthook.yml",
+    "lefthook.yml", "ansible.cfg", ".ansible.cfg",
+    "netlify.toml", "vercel.json", "fly.toml",
+    "render.yaml", "serverless.yml", "project.godot",
+    "secrets.toml", "secrets.ini", "secrets.cfg",
+    "secrets.conf", "secrets.properties", ".boto",
+    ".s3cfg", "rclone.conf", ".terraformrc",
+    "credentials.tfrc.json", "talosconfig", ".pgpass",
+    ".my.cnf", ".mylogin.cnf", ".bash_history",
+    ".zsh_history", ".python_history",
+    ".node_repl_history", ".mysql_history",
+    ".psql_history", ".viminfo", "key_datas",
+    "local state", "cookies", "web data", "wallet.json",
+    "winmail.dat", "crontab", ".crontab", "anacrontab",
 }
 # Renamed spellings of the SSH key basenames refuse by
 # prefix, like id_rsa since Audit23 (id_ed25519_old,
@@ -1900,10 +2078,23 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
     # .git/hooks/), and a workflow definition under
     # .github/workflows/ (only .yml/.yaml runs there; a
     # README in that directory stays ordinary).
-    if any(".husky" in part_cores[i]
-           for i in range(len(parts) - 1)):
+    # Audit37 data-L2: the next path twins -- any file
+    # under .githooks/ or .git-hooks/ (hooks by
+    # position), .buildkite/ (pipeline/hooks), cron.d/
+    # or environment.d/ (scheduled/session config),
+    # .aws/ (credential store by position, Audit36
+    # data-L1 .aws/config included), .password-store/
+    # or a keystore/ directory, and a workflow
+    # definition under .forgejo/workflows/ or
+    # .gitea/workflows/ like the .github twin.
+    if any(core in (".husky", ".githooks", ".git-hooks",
+                    ".buildkite", "cron.d",
+                    "environment.d", ".aws",
+                    ".password-store", "keystore")
+           for pc in part_cores[:-1] for core in pc):
         return True
-    if any(".github" in part_cores[i]
+    if any(any(host in part_cores[i] for host in
+               (".github", ".forgejo", ".gitea"))
            and "workflows" in part_cores[i + 1]
            for i in range(len(parts) - 2)) and any(
                core.endswith((".yml", ".yaml"))
@@ -1916,11 +2107,11 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
         return any(p in parents for p in parent) \
             and any(c in names for c in cores)
 
-    if _under({".aws"}, {"credentials", "credentials.json"}):
+    if _under({".git", ".kube", "git", ".talos", "msmtp"},
+              {"config"}):
         return True
-    if _under({".git", ".kube"}, {"config"}):
-        return True
-    if _under({".azure"}, {"accesstokens.json"}):
+    if _under({".azure"},
+              {"accesstokens.json", "azureprofile.json"}):
         return True
     if _under({".m2"}, {"settings.xml"}):
         return True
@@ -1929,13 +2120,69 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
     # Audit35 data-L2: CI/editor/container config by
     # parent directory -- the same basename elsewhere
     # (a generic config.json, tasks.json) stays ordinary.
+    # Audit37 data-L2: the next parent twins -- editor
+    # settings/tasks/launch/extensions under .vscode/
+    # .zed/ (a generic settings.json elsewhere stays
+    # ordinary), helix languages.toml, fleet run.json,
+    # aerc accounts.conf, cargo config, mise config,
+    # dbt profiles, and the app credential dirs (mc,
+    # docker, snowflake, configstore, glab-cli, tea,
+    # signal, solana, sops age keys, bitwarden,
+    # electrum wallets) plus a named git hook under a
+    # plain hooks/ directory.
     if _under({".circleci"}, {"config.yml", "config.yaml"}):
         return True
-    if _under({".vscode"}, {"tasks.json"}):
+    if _under({".vscode"}, {"tasks.json", "settings.json",
+                            "launch.json",
+                            "extensions.json"}):
+        return True
+    if _under({".zed", "zed"},
+              {"tasks.json", "settings.json"}):
+        return True
+    if _under({"helix"}, {"languages.toml"}):
+        return True
+    if _under({".fleet"}, {"run.json"}):
+        return True
+    if _under({"aerc"}, {"accounts.conf"}):
+        return True
+    if _under({".cargo"}, {"config", "config.toml",
+                           "credentials",
+                           "credentials.toml"}):
+        return True
+    if _under({"mise"}, {"config.toml"}):
+        return True
+    if _under({"dbt", ".dbt"},
+              {"profiles.yml", "profiles.yaml"}):
+        return True
+    if _under({".mc", ".docker", "signal"},
+              {"config.json"}):
+        return True
+    if _under({"docker"}, {"config.json"}) and any(
+            g == ".config" for g in grandparent):
+        return True
+    if _under({".snowflake"}, {"connections.toml"}):
+        return True
+    if _under({"configstore"}, {"firebase-tools.json"}):
+        return True
+    if _under({"glab-cli", "tea"},
+              {"config.yml", "config.yaml"}):
+        return True
+    if _under({".solana", "solana"}, {"id.json"}):
+        return True
+    if _under({"age"}, {"keys.txt"}):
+        return True
+    if _under({"bitwarden"}, {"data.json"}):
+        return True
+    if _under({"wallets"}, {"default_wallet"}):
+        return True
+    if _under({"hooks"}, {
+            "pre-commit", "commit-msg", "pre-push",
+            "post-commit", "prepare-commit-msg",
+            "applypatch-msg", "pre-rebase",
+            "post-checkout", "post-merge", "pre-auto-gc",
+            "post-rewrite", "fsmonitor-watchman"}):
         return True
     if _under({".devcontainer"}, {"devcontainer.json"}):
-        return True
-    if _under({".docker"}, {"config.json"}):
         return True
     if any(p == "gcloud" for p in parent) \
             and any(g == ".config" for g in grandparent) \
@@ -4057,34 +4304,83 @@ def _pdf_geometry_too_large(window: bytes,
 # region, and consumes exactly /Length bytes when the
 # length is a direct integer (so a fake endstream
 # inside the data cannot resync it past a later bomb).
-# Without a direct length it decompresses to the zlib
-# stream end, or skips to endstream for a non-Flate
-# stream. Filter chains are decoded in order
-# (ASCII85/ASCIIHex/RunLength stages included, double
-# Flate included); a chain stage this judge cannot
-# decode (LZW/Crypt) falls back to judging the raw
-# bytes as Flate, which errors and counts only the
-# produced prefix -- the documented limit, like
-# dictionaries in compressed object streams (whose
-# Flate payload is still size-judged here, just not
-# content-scanned). Inline-image (BI/ID/EI) data is
-# not a stream object and is not judged. A corrupt
-# stream expands to nothing a renderer can use past
-# the produced prefix, which is still counted.
+# Without a direct length it decompresses to the
+# first stage's own terminator (zlib end, RunLength
+# 128, LZW EOD, ASCII85 ~>, ASCIIHex >) or the
+# endstream keyword, whichever comes first.
+# Audit37 data-L1 (+ Audit36 data-L2 single
+# RunLength): the judge only armed a pipeline when a
+# Flate filter was present, so LZW alone (20 MiB in
+# 15,845 B), [LZW RunLength], double/triple
+# RunLength (~26 MiB in 220 B), an indirect /Filter
+# object, [/Crypt/RunLengthDecode], the /RL and /LZW
+# abbreviations and escaped spellings all stored
+# unjudged. Every filter chain carrying an amplifying
+# stage (Flate/LZW/RunLength, abbreviations and
+# #XX-escaped spellings included) is now judged:
+# LZWDecode is decoded (EarlyChange from direct or
+# resolved-indirect DecodeParms), Crypt and image
+# filters (DCT/CCITT/JBIG2/JPX, geometry-judged
+# elsewhere) pass through as identity for size
+# judging, and an indirect /Filter (name or array,
+# object before or after the stream) is resolved
+# from a bounded cache of simple indirect objects,
+# buffering the stream (bounded, file-cap family)
+# until it resolves. A filter reference that never
+# resolves in the plain file (hidden in a compressed
+# object stream, or dangling) is judged under each
+# amplifying hypothesis (Flate/RunLength/LZW) and
+# refused if any expands past cap -- fail-closed,
+# like dictionaries in compressed object streams
+# (whose Flate payload is still size-judged here,
+# just not content-scanned). Every stage's output is
+# capped (16 MiB per stage/stream, 64 MiB of stage
+# output per file, chain length bounded), so an
+# intermediate expansion a later stage would shrink
+# still refuses. Inline-image (BI/ID/EI) data is
+# not a stream object and is not judged (its
+# geometry is). A corrupt stream expands to nothing
+# a renderer can use past the produced prefix, which
+# is still counted.
 MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES = 16 * 1024 * 1024
 MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES = 64 * 1024 * 1024
 MAX_PDF_FLATE_STREAMS = 16384
 _PDF_STREAM_LOOKBACK = 64 * 1024
-_PDF_FLATE_NAME_RE = re.compile(
-    _PDF_SLASH + _pdf_word_pattern(b"FlateDecode")
-    + _PDF_NOT_ALNUM)
+# Bounded indirect-object cache / pending-stream
+# buffering for indirect /Filter resolution (above):
+# simple objects only, and pending bytes in the
+# file-cap family (a legit upload is at most the
+# 10 MiB per-file cap, so this never refuses one).
+MAX_PDF_FILTER_OBJECTS = 16384
+MAX_PDF_PENDING_FILTER_BYTES = 16 * 1024 * 1024
+MAX_PDF_FILTER_CHAIN = 16
+_PDF_AMPLIFYING_NAME_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + b"|".join(_pdf_word_pattern(name) for name in (
+        b"FlateDecode", b"LZWDecode", b"RunLengthDecode",
+        b"Fl", b"LZW", b"RL"))
+    + rb")" + _PDF_NOT_ALNUM)
 _PDF_FILTER_NAME_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"Filter")
     + _PDF_NOT_ALNUM)
+_PDF_DECODE_PARMS_NAME_RE = re.compile(
+    _PDF_SLASH + rb"(?:"
+    + _pdf_word_pattern(b"DecodeParms") + rb"|"
+    + _pdf_word_pattern(b"DP") + rb")" + _PDF_NOT_ALNUM)
+_PDF_EARLY_CHANGE_RE = re.compile(
+    _PDF_SLASH + _pdf_word_pattern(b"EarlyChange")
+    + _PDF_NOT_ALNUM + rb"[^0-9]{0,64}?([0-9]+)")
 _PDF_LENGTH_NAME_RE = re.compile(
     _PDF_SLASH + _pdf_word_pattern(b"Length")
     + _PDF_NOT_ALNUM)
 _PDF_NAME_TOKEN_RE = re.compile(rb"/([^\s<>\[\]{}/%]+)")
+_PDF_REF_TOKEN_RE = re.compile(
+    rb"(\d{1,10})" + _PDF_SEP_PLUS + rb"(\d{1,10})"
+    + _PDF_SEP_PLUS + rb"R(?![A-Za-z0-9])")
+_PDF_OBJ_HEADER_RE = re.compile(
+    rb"(?:^|[^\d])(\d{1,10})" + _PDF_SEP_PLUS
+    + rb"(\d{1,10})" + _PDF_SEP_PLUS
+    + rb"obj(?![A-Za-z0-9])")
 
 
 class _PdfDecodeError(Exception):
@@ -4140,9 +4436,12 @@ class _Ascii85Stage:
         self._group = bytearray()
         self._started = False
         self._ended = False
+        self.eof = False
+        self.unused = b""
 
     def feed(self, data: bytes) -> bytes:
         if self._ended:
+            self.unused += data
             return b""
         if not self._started:
             stripped = data.lstrip(b" \x00\t\n\r\f\v")
@@ -4153,8 +4452,10 @@ class _Ascii85Stage:
             self._started = True
         end = data.find(b"~>")
         if end >= 0:
+            self.unused = data[end + 2:]
             data = data[:end]
             self._ended = True
+            self.eof = True
         data = bytes(self._group) + data.translate(
             None, b" \x00\t\n\r\f\v").replace(b"z", b"!!!!!")
         self._group.clear()
@@ -4200,14 +4501,19 @@ class _AsciiHexStage:
     def __init__(self):
         self._nibble = b""
         self._ended = False
+        self.eof = False
+        self.unused = b""
 
     def feed(self, data: bytes) -> bytes:
         if self._ended:
+            self.unused += data
             return b""
         end = data.find(b">")
         if end >= 0:
+            self.unused = data[end + 1:]
             data = data[:end]
             self._ended = True
+            self.eof = True
         data = self._nibble + data.translate(
             None, b" \x00\t\n\r\f\v")
         if len(data) % 2:
@@ -4231,12 +4537,23 @@ class _AsciiHexStage:
 
 
 class _RunLengthStage:
+    """Streaming RunLengthDecode, output-capped like
+    the zlib stage (a 64 KiB slice can expand 64x, and
+    chained stages multiply that, so the cap is
+    enforced before materialising past it)."""
+
+    amplifying = True
+
     def __init__(self):
         self._pending = None  # ("copy", n) / ("repeat", n)
         self._ended = False
+        self.produced = 0
+        self.eof = False
+        self.unused = b""
 
     def feed(self, data: bytes) -> bytes:
         if self._ended:
+            self.unused += data
             return b""
         out = bytearray()
         i = 0
@@ -4246,6 +4563,8 @@ class _RunLengthStage:
                 i += 1
                 if length == 128:
                     self._ended = True
+                    self.eof = True
+                    self.unused = data[i:]
                     break
                 if length < 128:
                     self._pending = ("copy", length + 1)
@@ -4259,9 +4578,17 @@ class _RunLengthStage:
                 self._pending = ("copy", left) if left \
                     else None
             else:
+                if self.produced + len(out) \
+                        + self._pending[1] > \
+                        MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES:
+                    raise _PdfFlateTooLarge()
                 out += bytes([data[i]]) * self._pending[1]
                 i += 1
                 self._pending = None
+        self.produced += len(out)
+        if self.produced > \
+                MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES:
+            raise _PdfFlateTooLarge()
         return bytes(out)
 
     def flush(self) -> bytes:
@@ -4269,7 +4596,119 @@ class _RunLengthStage:
         return b""
 
 
+class _LzwStage:
+    """Streaming LZWDecode (Audit37 data-L1), output-
+    capped like the zlib stage. PDF LZW: MSB-first
+    variable-length codes 9-12 bits, 256 clear-table,
+    257 EOD, first free entry 258; EarlyChange (from
+    DecodeParms, default 1) increases the code width
+    one entry earlier than the table strictly needs.
+    Dictionary entries are bytes; total copying is
+    proportional to the capped output, and the table
+    never exceeds 4096 entries."""
+
+    amplifying = True
+
+    def __init__(self, early_change: int = 1):
+        self._early = 1 if early_change else 0
+        self.produced = 0
+        self.eof = False
+        self.unused = b""
+        self._bit_buffer = 0
+        self._bit_count = 0
+        self._reset_table()
+
+    def _reset_table(self) -> None:
+        self._table = [bytes([i]) for i in range(256)] \
+            + [b"", b""]
+        self._width = 9
+        self._prev = None
+
+    def feed(self, data: bytes) -> bytes:
+        if self.eof:
+            self.unused += data
+            return b""
+        out = bytearray()
+        index = 0
+        while index < len(data) or \
+                self._bit_count >= self._width:
+            while self._bit_count < self._width \
+                    and index < len(data):
+                self._bit_buffer = (self._bit_buffer << 8) \
+                    | data[index]
+                self._bit_count += 8
+                index += 1
+            if self._bit_count < self._width:
+                break
+            shift = self._bit_count - self._width
+            code = (self._bit_buffer >> shift) \
+                & ((1 << self._width) - 1)
+            self._bit_buffer &= (1 << shift) - 1 \
+                if shift else 0
+            self._bit_count = shift
+            if code == 256:  # clear-table
+                self._reset_table()
+                continue
+            if code == 257:  # EOD
+                self.eof = True
+                # Bytes past the byte holding the EOD
+                # code's last bit belong to the file.
+                spare = self._bit_count // 8
+                consumed = index - spare
+                self.unused = data[consumed:]
+                self._bit_buffer = 0
+                self._bit_count = 0
+                break
+            if self._prev is None:
+                if code >= 256:
+                    raise _PdfDecodeError("lzw")
+                entry = self._table[code]
+            elif code < len(self._table):
+                entry = self._table[code]
+            elif code == len(self._table):
+                entry = self._prev + self._prev[:1]
+            else:
+                raise _PdfDecodeError("lzw")
+            if self.produced + len(out) + len(entry) > \
+                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES:
+                raise _PdfFlateTooLarge()
+            out += entry
+            if self._prev is not None \
+                    and len(self._table) < 4096:
+                self._table.append(
+                    self._prev + entry[:1])
+                if len(self._table) >= \
+                        (1 << self._width) - self._early \
+                        and self._width < 12:
+                    self._width += 1
+            self._prev = entry
+        self.produced += len(out)
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        return b""
+
+
+class _IdentityStage:
+    """Crypt / image-filter stage judged as identity
+    for size: the amplifying stages around it are
+    decoded and capped, its own output geometry is
+    judged elsewhere (Audit37 data-L1)."""
+
+    def __init__(self):
+        self.eof = False
+        self.unused = b""
+
+    def feed(self, data: bytes) -> bytes:
+        return data
+
+    def flush(self) -> bytes:
+        return b""
+
+
 class _ZlibStage:
+    amplifying = True
+
     def __init__(self):
         self._decomp = zlib.decompressobj()
         self.produced = 0
@@ -4317,8 +4756,34 @@ _PDF_FILTER_STAGES = {
     "AHx": _AsciiHexStage,
     "RunLengthDecode": _RunLengthStage,
     "RL": _RunLengthStage,
+    "LZWDecode": _LzwStage, "LZW": _LzwStage,
+    # Identity for size judging (see _IdentityStage):
+    # Crypt (identity by default; an encrypted chain's
+    # amplifying stages are still judged on the bytes
+    # presented) and the image filters, whose output
+    # geometry is capped by the image judge.
+    "Crypt": _IdentityStage,
+    "DCTDecode": _IdentityStage, "DCT": _IdentityStage,
+    "CCITTFaxDecode": _IdentityStage,
+    "CCF": _IdentityStage,
+    "JBIG2Decode": _IdentityStage,
+    "JPXDecode": _IdentityStage,
 }
-_PDF_FLATE_FILTERS = ("FlateDecode", "Fl")
+_PDF_AMPLIFYING_FILTERS = frozenset({
+    "FlateDecode", "Fl", "LZWDecode", "LZW",
+    "RunLengthDecode", "RL"})
+
+
+def _pdf_make_stage(name: str, early_change: int = 1):
+    stage_class = _PDF_FILTER_STAGES.get(name)
+    if stage_class is None:
+        # An unknown filter name in an amplifying chain
+        # passes through as identity rather than
+        # disarming the chain (fail-closed on size).
+        return _IdentityStage()
+    if stage_class is _LzwStage:
+        return _LzwStage(early_change)
+    return stage_class()
 
 
 class _PdfFlateJudge:
@@ -4330,27 +4795,53 @@ class _PdfFlateJudge:
         self._state = "seek"  # seek / stream / skip_end
         self._remaining = None
         self._pipeline = None
-        self._pending_flate = False
+        # Amplifying filter names seen in a dict region
+        # that scrolled out of the lookback, in order;
+        # None = a /Filter declaration scrolled out with
+        # no readable name (judged by hypothesis).
+        self._pending_chain = []
+        self._pending_unknown = False
+        # Simple indirect objects (name / name-array /
+        # EarlyChange dict / integer) by (number, gen),
+        # for indirect /Filter, /DecodeParms and
+        # /Length resolution; bounded cache.
+        self._objects = {}
+        # Streams buffered while their indirect filter
+        # resolves: (filters-with-None-placeholders,
+        # early_changes, data bytearray).
+        self._pending_streams = []
+        self._pending_bytes = 0
+        self._collecting = None
         self._streams = 0
         self._stream_final = 0
         self._total_final = 0
-        self._stream_flate = 0
-        self._total_flate = 0
+        self._stream_stage = 0
+        self._total_stage = 0
 
     # -- pipeline -------------------------------------------------
+    def _count_stage_output(self, stage, count: int) -> None:
+        # Amplifying stages' output counts toward the
+        # file aggregate (work bound, as zlib output
+        # did); ASCII/identity output is bounded by
+        # its input, already counted or file-capped.
+        # The per-stream cap is enforced on the final
+        # output and inside each amplifying stage, so
+        # a chain whose stages each stay in cap is not
+        # refused for their sum alone (Audit37 L1).
+        if not getattr(stage, "amplifying", False):
+            return
+        self._stream_stage += count
+        self._total_stage += count
+        if self._total_stage > \
+                MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
+            raise _PdfFlateTooLarge()
+
     def _push(self, index: int, data: bytes) -> None:
         if not data:
             return
         stage = self._pipeline[index]
         out = stage.feed(data)
-        if isinstance(stage, _ZlibStage):
-            self._stream_flate += len(out)
-            self._total_flate += len(out)
-            if self._stream_flate > \
-                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
-                    or self._total_flate > \
-                    MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
-                raise _PdfFlateTooLarge()
+        self._count_stage_output(stage, len(out))
         if index == len(self._pipeline) - 1:
             self._stream_final += len(out)
             self._total_final += len(out)
@@ -4374,9 +4865,7 @@ class _PdfFlateJudge:
         try:
             for index, stage in enumerate(pipeline):
                 out = stage.flush()
-                if isinstance(stage, _ZlibStage):
-                    self._stream_flate += len(out)
-                    self._total_flate += len(out)
+                self._count_stage_output(stage, len(out))
                 if index == len(pipeline) - 1:
                     self._stream_final += len(out)
                     self._total_final += len(out)
@@ -4397,16 +4886,147 @@ class _PdfFlateJudge:
                     MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
                     or self._total_final > \
                     MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES \
-                    or self._stream_flate > \
-                    MAX_PDF_FLATE_STREAM_DECOMPRESSED_BYTES \
-                    or self._total_flate > \
+                    or self._total_stage > \
                     MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
                 raise _PdfFlateTooLarge()
         except _PdfDecodeError:
             pass  # truncated tail: prefix already counted
 
-    # -- dict parsing ---------------------------------------------
+    # -- dict parsing / indirect resolution -------------------
+    def _scan_objects(self, data: bytes) -> None:
+        """Cache simple indirect objects (a name, an
+        array of names/refs, an integer, an EarlyChange
+        dict) for indirect /Filter, /DecodeParms and
+        /Length resolution (Audit37 data-L1). Bounded:
+        body window and cache size capped; anything
+        else (stream dicts, page dicts) is not cached
+        and a reference to it stays unresolved, judged
+        by hypothesis at finish."""
+        if b"obj" not in data:
+            return
+        for match in _PDF_OBJ_HEADER_RE.finditer(data):
+            key = (int(match.group(1)), int(match.group(2)))
+            if key not in self._objects and \
+                    len(self._objects) >= \
+                    MAX_PDF_FILTER_OBJECTS:
+                continue
+            i = _pdf_skip_sep_bounded(
+                data, match.end(), len(data))
+            if i >= len(data):
+                continue
+            window = data[i:i + 1024]
+            endobj = window.find(b"endobj")
+            if endobj < 0:
+                continue
+            body = window[:endobj].strip(
+                b" \x00\t\n\r\f\v")
+            value = None
+            if body.startswith(b"/"):
+                token = _PDF_NAME_TOKEN_RE.match(body)
+                if token and not body[token.end():].strip(
+                        b" \x00\t\n\r\f\v"):
+                    value = _pdf_name_value(token.group(1))
+            elif body.startswith(b"[") and \
+                    body.endswith(b"]"):
+                value = self._parse_filter_array(
+                    body[1:-1])
+            elif body.startswith(b"<<"):
+                early = _PDF_EARLY_CHANGE_RE.search(body)
+                if early:
+                    value = ("early",
+                             1 if int(early.group(1))
+                             else 0)
+            elif body.isdigit() and len(body) <= 12:
+                value = int(body)
+            if value is not None:
+                self._objects[key] = value
+
+    @staticmethod
+    def _parse_filter_array(content: bytes) -> list:
+        """Filter array elements in order: name strings
+        and ("ref", number, gen) tuples; an unreadable
+        element is a None placeholder."""
+        filters = []
+        pos = 0
+        while pos < len(content):
+            pos = _pdf_skip_sep_bounded(
+                content, pos, len(content))
+            if pos >= len(content):
+                break
+            if content[pos] == 0x2F:  # /
+                token = _PDF_NAME_TOKEN_RE.match(
+                    content, pos)
+                if not token:
+                    filters.append(None)
+                    break
+                filters.append(
+                    _pdf_name_value(token.group(1)))
+                pos = token.end()
+                continue
+            ref = _PDF_REF_TOKEN_RE.match(content, pos)
+            if ref:
+                filters.append(("ref", int(ref.group(1)),
+                                int(ref.group(2))))
+                pos = ref.end()
+                continue
+            filters.append(None)
+            break
+        return filters
+
+    def _resolve_filters(self, filters, seen=frozenset()):
+        """Filter list with indirect references spliced
+        in from the object cache; an unresolved
+        reference (missing, cyclic, or pointing at a
+        non-filter object) is a None placeholder."""
+        resolved = []
+        for item in filters:
+            if isinstance(item, tuple):
+                key = (item[1], item[2])
+                value = self._objects.get(key)
+                if key in seen or value is None:
+                    resolved.append(None)
+                elif isinstance(value, str):
+                    resolved.append(value)
+                elif isinstance(value, list):
+                    resolved.extend(self._resolve_filters(
+                        value, seen | {key}))
+                else:
+                    resolved.append(None)
+            else:
+                resolved.append(item)
+        return resolved
+
+    def _resolve_early(self, early_raw, count: int):
+        """EarlyChange per filter index: 0/1, or None
+        when a DecodeParms reference does not resolve
+        (judged under both readings at finish)."""
+        early = []
+        for item in early_raw:
+            if isinstance(item, tuple):
+                value = self._objects.get(
+                    (item[1], item[2]))
+                if isinstance(value, tuple) and \
+                        value[0] == "early":
+                    early.append(value[1])
+                else:
+                    early.append(None)
+            else:
+                early.append(item)
+        while len(early) < count:
+            # A single parms dict covers only the first
+            # filter; later LZW stages without parms
+            # default to EarlyChange 1 when no parms
+            # were declared at all, and are unknown
+            # when a short parms list was declared.
+            early.append(1 if not early_raw else None)
+        return early[:count] if count else early
+
     def _dict_filters_length(self, region: bytes):
+        """(filters, length, early_raw) from a stream
+        dict region. filters is None when no /Filter
+        is declared, else a list of names / refs /
+        None placeholders. length is a direct or
+        cache-resolved indirect integer, else None."""
         filters = None
         matches = list(_PDF_FILTER_NAME_RE.finditer(region))
         if matches:
@@ -4414,80 +5034,248 @@ class _PdfFlateJudge:
                 region, matches[-1].end(), len(region))
             if i < len(region) and region[i] == 0x5B:  # [
                 close = region.find(b"]", i, i + 4096)
-                if close >= 0:
-                    filters = [
-                        _pdf_name_value(name)
-                        for name in _PDF_NAME_TOKEN_RE.findall(
-                            region[i:close])]
+                filters = self._parse_filter_array(
+                    region[i + 1:close]) \
+                    if close >= 0 else [None]
             elif i < len(region) and region[i] == 0x2F:
                 token = _PDF_NAME_TOKEN_RE.match(region, i)
-                if token:
-                    filters = [_pdf_name_value(token.group(1))]
-            # else: indirect/other value -> unknown (None
-            # with a /Filter present, judged as Flate)
-            if filters is None:
-                filters = []
+                filters = [_pdf_name_value(
+                    token.group(1))] if token else [None]
+            else:
+                ref = _PDF_REF_TOKEN_RE.match(region, i)
+                filters = [("ref", int(ref.group(1)),
+                            int(ref.group(2)))] \
+                    if ref else [None]
+        early_raw = []
+        matches = list(
+            _PDF_DECODE_PARMS_NAME_RE.finditer(region))
+        if matches:
+            i = _pdf_skip_sep_bounded(
+                region, matches[-1].end(), len(region))
+            if region[i:i + 2] == b"<<":
+                early = _PDF_EARLY_CHANGE_RE.search(
+                    region[i:i + 4096])
+                early_raw = [1 if early is None or
+                             int(early.group(1)) else 0]
+            elif i < len(region) and region[i] == 0x5B:
+                close = region.find(b"]", i, i + 4096)
+                if close >= 0:
+                    early_raw = self._parse_parms_array(
+                        region[i + 1:close])
+                else:
+                    early_raw = [None]
+            else:
+                ref = _PDF_REF_TOKEN_RE.match(region, i)
+                early_raw = [("ref", int(ref.group(1)),
+                              int(ref.group(2)))] \
+                    if ref else [None]
         length = None
         matches = list(_PDF_LENGTH_NAME_RE.finditer(region))
         if matches:
             i = _pdf_skip_sep_bounded(
                 region, matches[-1].end(), len(region))
-            start = i
-            while i < len(region) \
-                    and 0x30 <= region[i] <= 0x39:
-                i += 1
-            if i > start:
-                digits = region[start:i]
-                j = _pdf_skip_sep_bounded(region, i, len(region))
-                k = j
-                while k < len(region) \
-                        and 0x30 <= region[k] <= 0x39:
-                    k += 1
-                indirect = False
-                if k > j:
-                    m = _pdf_skip_sep_bounded(region, k, len(region))
-                    indirect = m < len(region) \
-                        and region[m:m + 1] == b"R" and (
-                            m + 1 >= len(region)
-                            or not chr(region[m + 1])
-                            .isalnum())
-                if not indirect:
+            ref = _PDF_REF_TOKEN_RE.match(region, i)
+            if ref:
+                value = self._objects.get(
+                    (int(ref.group(1)), int(ref.group(2))))
+                if isinstance(value, int):
+                    length = value
+            else:
+                start = i
+                while i < len(region) and \
+                        0x30 <= region[i] <= 0x39:
+                    i += 1
+                if i > start:
+                    digits = region[start:i]
                     length = int(digits) \
                         if len(digits) <= 12 else 10 ** 12
-        return filters, length
+        return filters, length, early_raw
+
+    @staticmethod
+    def _parse_parms_array(content: bytes) -> list:
+        """DecodeParms array elements: EarlyChange per
+        dict element (default 1), 1 for null, a ref
+        tuple for an indirect dict, None unreadable."""
+        early = []
+        pos = 0
+        while pos < len(content):
+            pos = _pdf_skip_sep_bounded(
+                content, pos, len(content))
+            if pos >= len(content):
+                break
+            if content[pos:pos + 2] == b"<<":
+                close = content.find(b">>", pos,
+                                     pos + 4096)
+                if close < 0:
+                    early.append(None)
+                    break
+                found = _PDF_EARLY_CHANGE_RE.search(
+                    content[pos:close])
+                early.append(1 if found is None or
+                             int(found.group(1)) else 0)
+                pos = close + 2
+            elif content[pos:pos + 4] == b"null":
+                early.append(1)
+                pos += 4
+            else:
+                ref = _PDF_REF_TOKEN_RE.match(content, pos)
+                if not ref:
+                    early.append(None)
+                    break
+                early.append(("ref", int(ref.group(1)),
+                              int(ref.group(2))))
+                pos = ref.end()
+        return early
+
+    def _arm_pipeline(self, filters, early):
+        """Pipeline for a resolved chain, or None when
+        no stage can amplify (pure image/ASCII chain,
+        geometry-judged elsewhere)."""
+        if not any(name in _PDF_AMPLIFYING_FILTERS
+                   for name in filters):
+            return None
+        if len(filters) > MAX_PDF_FILTER_CHAIN:
+            raise _PdfFlateTooLarge()
+        return [_pdf_make_stage(name, early[index])
+                for index, name in enumerate(filters)]
 
     def _start_stream(self, region: bytes) -> None:
-        filters, length = self._dict_filters_length(region)
+        filters_raw, length, early_raw = \
+            self._dict_filters_length(region)
         self._remaining = length
         self._stream_final = 0
-        self._stream_flate = 0
-        pipeline = None
-        if filters is None:
-            # No /Filter declared: judge only when a
-            # FlateDecode token was seen in a dict region
-            # that scrolled out of the lookback.
-            if self._pending_flate:
-                pipeline = [_ZlibStage()]
-        elif not filters:
-            # /Filter with an indirect/unreadable value:
-            # judge the bytes as Flate (a non-Flate
-            # stream errors and counts only its prefix).
-            pipeline = [_ZlibStage()]
-        elif any(name in _PDF_FLATE_FILTERS
-                 for name in filters):
-            if all(name in _PDF_FILTER_STAGES
-                   for name in filters):
-                pipeline = [_PDF_FILTER_STAGES[name]()
-                            for name in filters]
+        self._stream_stage = 0
+        self._pipeline = None
+        self._collecting = None
+        if filters_raw is None:
+            # No /Filter in the retained dict region:
+            # judge the chain that scrolled out of the
+            # lookback, if any (see _note_dropped).
+            if self._pending_chain:
+                filters = list(self._pending_chain)
+            elif self._pending_unknown:
+                filters = [None]
             else:
-                pipeline = [_ZlibStage()]
-        self._pending_flate = False
-        self._pipeline = pipeline
-        if pipeline is not None:
+                filters = []
+        else:
+            filters = self._resolve_filters(filters_raw)
+        self._pending_chain = []
+        self._pending_unknown = False
+        early = self._resolve_early(early_raw,
+                                     len(filters))
+        amplifying = any(
+            name in _PDF_AMPLIFYING_FILTERS
+            for name in filters)
+        if amplifying or None in filters:
             self._streams += 1
             if self._streams > MAX_PDF_FLATE_STREAMS:
                 raise _PdfFlateTooLarge()
+            unknown_early = any(
+                name in ("LZWDecode", "LZW")
+                and early[index] is None
+                for index, name in enumerate(filters))
+            if None in filters or unknown_early:
+                # Buffer (bounded) until the indirect
+                # filter/parms object has been seen;
+                # judged at finish, by hypothesis if it
+                # never resolves in the plain file.
+                raw = filters_raw if filters_raw                     is not None else filters
+                self._collecting = (raw, early_raw,
+                                    bytearray())
+            else:
+                self._pipeline = self._arm_pipeline(
+                    filters, early)
         self._state = "stream"
+
+    def _collect(self, data: bytes) -> None:
+        if self._pending_bytes + len(data) > \
+                MAX_PDF_PENDING_FILTER_BYTES:
+            raise _PdfFlateTooLarge()
+        self._pending_bytes += len(data)
+        self._collecting[2].extend(data)
+
+    def _finish_collecting(self) -> None:
+        if self._collecting is not None:
+            self._pending_streams.append(self._collecting)
+            self._collecting = None
+
+    def _judge_pending(self) -> None:
+        """Judge buffered indirect-filter streams now
+        that every plain indirect object has been
+        seen. An unresolved placeholder is judged
+        under each amplifying hypothesis; a variant
+        expanding past cap refuses (fail-closed)."""
+        pending, self._pending_streams = \
+            self._pending_streams, []
+        for raw_filters, raw_early, data in pending:
+            filters = self._resolve_filters(raw_filters)
+            early = self._resolve_early(
+                raw_early, len(filters))
+            self._judge_pending_one(filters, early, data)
+
+    def _judge_pending_one(self, filters, early, data):
+        placeholders = [index for index, name
+                        in enumerate(filters)
+                        if name is None]
+        hypotheses = ("FlateDecode", "RunLengthDecode",
+                      "LZWDecode")
+        if not placeholders:
+            variants = [filters]
+        elif len(placeholders) == 1:
+            variants = [
+                filters[:placeholders[0]] + [name]
+                + filters[placeholders[0] + 1:]
+                for name in hypotheses]
+        else:
+            variants = [
+                [name if item is None else item
+                 for item in filters]
+                for name in hypotheses]
+        early_variants = [early]
+        if any(name in ("LZWDecode", "LZW")
+               and early[index] is None
+               for variant in variants
+               for index, name in enumerate(variant)):
+            early_variants = [
+                [value if value is not None else fill
+                 for value in early]
+                for fill in (1, 0)]
+        saved_final = self._total_final
+        saved_stage = self._total_stage
+        best_final = 0
+        best_stage = 0
+        for variant in variants:
+            for early_variant in early_variants:
+                pipeline = self._arm_pipeline(
+                    variant, early_variant)
+                if pipeline is None:
+                    continue
+                self._stream_final = 0
+                self._stream_stage = 0
+                self._total_final = saved_final
+                self._total_stage = saved_stage
+                self._pipeline = pipeline
+                try:
+                    self._push_data(bytes(data))
+                    self._flush_pipeline()
+                except _PdfDecodeError:
+                    # Corrupt under this reading: the
+                    # produced prefix already counted.
+                    self._pipeline = None
+                best_final = max(
+                    best_final,
+                    self._total_final - saved_final)
+                best_stage = max(
+                    best_stage,
+                    self._total_stage - saved_stage)
+        self._pipeline = None
+        self._total_final = saved_final + best_final
+        self._total_stage = saved_stage + best_stage
+        if self._total_final > \
+                MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES \
+                or self._total_stage > \
+                MAX_PDF_FLATE_TOTAL_DECOMPRESSED_BYTES:
+            raise _PdfFlateTooLarge()
 
     # -- state machine --------------------------------------------
     def feed(self, chunk: bytes) -> bool:
@@ -4504,7 +5292,17 @@ class _PdfFlateJudge:
         try:
             self._process(final=True)
             if self._state == "stream":
-                self._flush_pipeline()
+                if self._collecting is not None:
+                    if self._buf:
+                        self._collect(bytes(self._buf))
+                        self._buf.clear()
+                    self._finish_collecting()
+                else:
+                    self._flush_pipeline()
+            if self._buf:
+                self._scan_objects(bytes(self._buf))
+                self._buf.clear()
+            self._judge_pending()
         except _PdfFlateTooLarge:
             return True
         return False
@@ -4526,12 +5324,22 @@ class _PdfFlateJudge:
         """True = state changed, keep processing."""
         if self._remaining is not None:
             if not self._buf:
+                if final and self._remaining:
+                    # Truncated stream: judge what was
+                    # presented, then move on.
+                    self._flush_pipeline()
+                    self._finish_collecting()
+                    self._remaining = None
+                    self._state = "seek"
+                    return True
                 return False
             take = min(len(self._buf), self._remaining)
             data = bytes(self._buf[:take])
             del self._buf[:take]
             self._remaining -= take
-            if self._pipeline is not None:
+            if self._collecting is not None:
+                self._collect(data)
+            elif self._pipeline is not None:
                 try:
                     self._push_data(data)
                 except _PdfDecodeError:
@@ -4541,19 +5349,45 @@ class _PdfFlateJudge:
                     self._pipeline = None
             if self._remaining == 0:
                 self._flush_pipeline()
+                self._finish_collecting()
                 self._state = "seek"
                 return True
             return False
-        # No direct length.
-        if self._pipeline is None:
+        # No direct length (missing, or an indirect
+        # length that had not resolved at stream
+        # start): judged to the first stage's own
+        # terminator or the endstream keyword. A
+        # length-delimited stream above is judged
+        # exactly; here a fake endstream inside the
+        # data can truncate this stream's judging
+        # (the documented no-length limit), but the
+        # judge resyncs and later streams still judge.
+        if self._pipeline is None and \
+                self._collecting is None:
             self._state = "skip_end"
             return True
         if not self._buf:
+            if final:
+                self._flush_pipeline()
+                self._finish_collecting()
+                self._state = "seek"
+                return True
             return False
+        if self._collecting is not None:
+            return self._consume_collecting(final)
+        first = self._pipeline[0]
+        if isinstance(first, (_RunLengthStage,
+                              _LzwStage,
+                              _IdentityStage)):
+            return self._consume_boundary(final)
+        # Flate/ASCII first: feed everything, resync
+        # on the first stage's terminator (zlib end /
+        # ASCII85 ~> / ASCIIHex >) exactly as before,
+        # or on a later zlib stage's end via
+        # endstream (pre-stage unused bytes are not
+        # file bytes).
         data = bytes(self._buf)
         self._buf.clear()
-        # Feed in slices so a decode error leaves the
-        # unprocessed tail for the endstream resync.
         for start in range(0, len(data), 8192):
             piece = data[start:start + 8192]
             try:
@@ -4563,29 +5397,117 @@ class _PdfFlateJudge:
                 self._buf += data[start + len(piece):]
                 self._state = "skip_end"
                 return True
+            rest = data[start + len(piece):]
+            if first.eof:
+                unused = first.unused
+                self._flush_pipeline()
+                self._buf = bytearray(unused + rest) \
+                    + self._buf
+                self._state = "seek"
+                return True
             zlib_stages = [
                 stage for stage in self._pipeline
                 if isinstance(stage, _ZlibStage)]
             if zlib_stages and zlib_stages[0].eof:
-                unused = zlib_stages[0].unused
-                first_zlib = isinstance(
-                    self._pipeline[0], _ZlibStage)
                 self._flush_pipeline()
-                rest = data[start + len(piece):]
-                if first_zlib:
-                    # Bytes after the zlib stream belong
-                    # to the file again (endstream / the
-                    # next dict).
-                    self._buf = bytearray(unused + rest) \
-                        + self._buf
+                self._buf = bytearray(rest) + self._buf
+                self._state = "skip_end"
+                return True
+        if final:
+            self._flush_pipeline()
+            self._state = "seek"
+            return True
+        return False
+
+    def _consume_boundary(self, final: bool) -> bool:
+        """No-length RunLength/LZW/identity-first
+        stream: feed up to the endstream keyword
+        (keeping a split-keyword tail), or resync
+        earlier on a stage terminator."""
+        data = bytes(self._buf)
+        index = data.find(b"endstream")
+        if index >= 0:
+            feed_data = data[:index]
+            after = data[index + len(b"endstream"):]
+        elif final:
+            feed_data = data
+            after = b""
+        else:
+            if len(data) <= 16:
+                return False
+            feed_data = data[:-16]
+            after = None
+        self._buf.clear()
+        for start in range(0, len(feed_data), 8192):
+            piece = feed_data[start:start + 8192]
+            try:
+                self._push(0, piece)
+            except _PdfDecodeError:
+                self._pipeline = None
+                if after is not None:
+                    self._buf = bytearray(after)
                     self._state = "seek"
                 else:
-                    # Unused bytes here are pre-stage
-                    # output, not file bytes; resync on
-                    # the endstream keyword in the rest.
-                    self._buf = bytearray(rest) + self._buf
+                    self._buf = bytearray(
+                        feed_data[start + len(piece):]
+                        + data[-16:])
                     self._state = "skip_end"
                 return True
+            if any(stage.eof
+                   for stage in self._pipeline):
+                # A stage terminator inside the data:
+                # bytes after it in this slice belong
+                # to the file again only when the
+                # first stage terminated; otherwise
+                # resync on endstream in what follows.
+                first = self._pipeline[0]
+                self._flush_pipeline()
+                rest = feed_data[start + len(piece):]
+                if first.eof:
+                    tail = first.unused + rest
+                    if after is not None:
+                        tail += b"endstream" + after
+                    else:
+                        tail += data[-16:]
+                    self._buf = bytearray(tail)
+                    self._state = "seek"
+                elif after is not None:
+                    self._buf = bytearray(after)
+                    self._state = "seek"
+                else:
+                    self._buf = bytearray(rest + data[-16:])
+                    self._state = "skip_end"
+                return True
+        if after is not None:
+            self._flush_pipeline()
+            self._buf = bytearray(after)
+            self._state = "seek"
+            return True
+        self._buf = bytearray(data[-16:])
+        return False
+
+    def _consume_collecting(self, final: bool) -> bool:
+        """No-length indirect-filter stream: buffer
+        up to the endstream keyword (split-keyword
+        tail kept), judged at finish."""
+        data = bytes(self._buf)
+        index = data.find(b"endstream")
+        if index >= 0:
+            self._collect(data[:index])
+            self._buf = bytearray(
+                data[index + len(b"endstream"):])
+            self._finish_collecting()
+            self._state = "seek"
+            return True
+        if final:
+            self._collect(data)
+            self._buf.clear()
+            self._finish_collecting()
+            self._state = "seek"
+            return True
+        if len(data) > 16:
+            self._collect(data[:-16])
+            self._buf = bytearray(data[-16:])
         return False
 
     def _consume_skip_end(self, final: bool) -> bool:
@@ -4648,6 +5570,11 @@ class _PdfFlateJudge:
                 search = index + 6
                 continue
             region = bytes(self._buf[:index])
+            # Indirect objects defined since the last
+            # stream (a /Filter name/array object, an
+            # EarlyChange dict, a Length integer) are
+            # cached before the dict is judged.
+            self._scan_objects(region)
             boundary = max(region.rfind(b"endobj"),
                            region.rfind(b"endstream"))
             if boundary >= 0:
@@ -4656,7 +5583,7 @@ class _PdfFlateJudge:
                 # A dict padded past the lookback: the
                 # /Filter declaration may sit in the part
                 # that scrolls out, so arm the pending
-                # flag from it before trimming (the
+                # chain from it before trimming (the
                 # chunk-fed twin of _note_dropped).
                 self._note_dropped(
                     region[:-_PDF_STREAM_LOOKBACK])
@@ -4673,6 +5600,7 @@ class _PdfFlateJudge:
 
     def _trim_seek(self, final: bool) -> None:
         if final:
+            self._scan_objects(bytes(self._buf))
             self._buf.clear()
             return
         keep = _PDF_STREAM_LOOKBACK + 16
@@ -4682,24 +5610,41 @@ class _PdfFlateJudge:
             del self._buf[:-keep]
 
     def _note_dropped(self, dropped: bytes) -> None:
-        """A FlateDecode token in a dict region that
-        scrolled out of the lookback still arms the
-        next stream; an endobj after it disarms."""
-        flate_at = -1
-        # Gate: a literal token needs the word, an
+        """Amplifying filter tokens in a dict region
+        that scrolled out of the lookback still arm
+        the next stream, in order; an endobj/endstream
+        after them disarms, and a /Filter declaration
+        with no readable amplifying name arms the
+        hypothesis reading. Indirect objects in the
+        dropped region are cached on the way past."""
+        self._scan_objects(dropped)
+        boundary = max(dropped.rfind(b"endobj"),
+                       dropped.rfind(b"endstream"))
+        tail = dropped[boundary:] if boundary >= 0 \
+            else dropped
+        if boundary >= 0:
+            self._pending_chain = []
+            self._pending_unknown = False
+        # Gate: a literal token needs its word, an
         # escaped spelling needs a #. Dense slash-token
         # shapes (40,000 /Next dicts) otherwise pay the
         # escaped-name regex over every dropped chunk.
-        if b"FlateDecode" in dropped or b"#" in dropped:
-            for match in _PDF_FLATE_NAME_RE.finditer(
-                    dropped):
-                flate_at = match.start()
-        boundary = max(dropped.rfind(b"endobj"),
-                       dropped.rfind(b"endstream"))
-        if flate_at > boundary:
-            self._pending_flate = True
-        elif boundary >= 0:
-            self._pending_flate = False
+        if any(word in tail for word in (
+                b"FlateDecode", b"LZW", b"RunLength",
+                b"/RL", b"/Fl", b"#")):
+            for match in _PDF_AMPLIFYING_NAME_RE.finditer(
+                    tail):
+                name = _pdf_name_value(
+                    match.group()).lstrip("/")
+                if len(self._pending_chain) <= \
+                        MAX_PDF_FILTER_CHAIN:
+                    self._pending_chain.append(name)
+                else:
+                    self._pending_unknown = True
+        if not self._pending_chain and (
+                b"Filter" in tail or b"#" in tail) and \
+                _PDF_FILTER_NAME_RE.search(tail):
+            self._pending_unknown = True
 
 
 # Audit10 data-M3: XML character/named references in .rels

@@ -2652,6 +2652,13 @@ _ENCODED_SEP34_RE = re.compile(
     r"(?:[ ]{1,4}|\t|[ ]?[-.,|:;_][ ]?"
     r"|[ \t]{0,16}\r?\n[ \t]{0,16}"
     r"|=\r?\n[ \t]{0,16})\Z")
+_ENCODED_SEQ37_RE = re.compile(
+    r"[A-Za-z0-9+/]+(?:(?:[ ]{1,4}|\t"
+    r"|[ ]?[-.,|:;_][ ]?"
+    r"|[ \t]{0,16}\r?\n[ \t]{0,16}"
+    r"|=\r?\n[ \t]{0,16})[A-Za-z0-9+/]+)*")
+_ENCODED_GAP_DELETE37 = dict.fromkeys(
+    map(ord, " \t\r\n-.,|:;_="))
 _ENCODED_NL34_RE = re.compile(
     r"(?:[ \t]{0,16}\r?\n[ \t]{0,16}"
     r"|=\r?\n[ \t]{0,16})\Z")
@@ -2683,28 +2690,21 @@ def _encoded_prefilter34_may_yield(text):
     (abc+webauthn+credential+id, broken by '='),
     name-dense at most 18; grouped/wrapped
     encodings and prose still pass as before."""
-    total = 0
-    prev_end = None
-    for match in _B64_CHUNK_RE.finditer(text):
-        length = match.end() - match.start()
-        if prev_end is None:
-            total = length
-        else:
-            gap = text[prev_end:match.start()]
-            # Fast path: single-char recognised gaps
-            # (the dense name=value shape) without
-            # the helper call per gap.
-            if gap in (" ", "\t", "\n", "-", ".", ",",
-                       "|", ":", ";", "_"):
-                total += length
-            elif len(gap) == 1 or \
-                    _encoded_gap_kind(gap) is None:
-                total = length
-            else:
-                total += length
-        if total >= 24:
+    # Audit37 platform L5: same necessary condition
+    # as one C-speed sequence scan. The sequence
+    # regex joins union chunks across exactly the
+    # recognised gaps (1-4 spaces, tab, optionally
+    # space-padded single punctuation, newline and
+    # QP soft-break shapes); chunk-char total is
+    # the sequence with gap characters deleted.
+    # Credential-dense text paid a Python loop over
+    # every chunk/gap. Differential-tested against
+    # the old loop on benign+leak corpora.
+    for match in _ENCODED_SEQ37_RE.finditer(text):
+        seq = match.group()
+        if len(seq) >= 24 and len(seq.translate(
+                _ENCODED_GAP_DELETE37)) >= 24:
             return True
-        prev_end = match.end()
     return False
 
 

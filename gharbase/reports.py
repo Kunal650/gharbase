@@ -260,6 +260,20 @@ _MIN_BACKUP_BYTES_PER_100_ROWS = 1
 _MIN_BACKUP_BYTES_PER_50_ROWS = 1
 _MAX_PENDING_JOBS_FLOOR = 1_000
 _MAX_PENDING_PER_COMPLETED = 5
+# Audit37 platform L4: the combined-next report sat
+# on every Audit36 boundary at once (200 tables x
+# 1e9 rows, 250k new + 250k updated, skipped
+# 2 = n//80, text_hi exactly 22,528, queued 126,000
+# beside done 25,000, users 10,050/1,005/55/251,
+# backup exactly 1 byte/50 rows; weekly twin too)
+# and validated. Each boundary alone stays valid
+# (a real install can be extreme in one dimension),
+# but extreme dimensions cannot stack: rows, churn,
+# skipped, text, jobs, users, backup-thinness and
+# files are counted, and four or more together is a
+# planted aggregate, not a dukaan summary. Genuine
+# generated reports (small, or extreme in one or two
+# dimensions) round-trip unchanged.
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -1553,6 +1567,34 @@ def validate_report(data) -> dict | None:
                     and age > PERIOD_HOURS[schedule_cadence] \
                     * (failures + 2):
                 return None
+        # Audit37 L4 extremity stacking (see constants
+        # note): count dimensions at/near their caps;
+        # four or more together refuses, however each
+        # one sits inside its own bound.
+        _extreme37 = 0
+        if totals["rows"] >= 10 ** 11:
+            _extreme37 += 1
+        if totals["new_rows"] + totals["updated_rows"] \
+                >= 250_000:
+            _extreme37 += 1
+        if skipped > 0 and skipped >= max(
+                1, _max_tables_skipped(len(tables))):
+            _extreme37 += 1
+        if _text_hi is not None and len(_text_hi) >= 20_000:
+            _extreme37 += 1
+        if jobs["queued"] + jobs["running"] >= 50_000 \
+                or jobs["done"] + jobs["dead"] >= 20_000:
+            _extreme37 += 1
+        if users["total"] >= 5_000:
+            _extreme37 += 1
+        if size is not None and totals["rows"] >= 10 ** 9 \
+                and size * 50 < totals["rows"] * 2:
+            _extreme37 += 1
+        if files["total"] >= 400 \
+                and files["total_bytes"] >= 10 ** 8:
+            _extreme37 += 1
+        if _extreme37 >= 4:
+            return None
         report = {
             "kind": "summary",
             "cadence": data["cadence"],

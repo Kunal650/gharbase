@@ -1025,6 +1025,13 @@ SEEDS: dict[str, list[bytes]] = {
     "plan_quota_header": [b"ok", b"plan", b"quota", b""],
     "feature_flag_header": [b"ok", b"flag", b"variant", b""],
     "cache_semantic_header": [b"ok", b"cache", b"refresh", b""],
+    "visibility_share_header": [b"ok", b"public", b"share", b""],
+    "money_payment_header": [b"ok", b"amount", b"pay", b""],
+    "geo_device_header": [b"ok", b"geo", b"device", b""],
+    "import_export_header": [b"ok", b"export", b"snapshot", b""],
+    "tags_labels_header": [b"ok", b"tags", b"label", b""],
+    "notify_channel_header": [b"ok", b"channel", b"alert", b""],
+    "attribution_source_header": [b"ok", b"source", b"campaign", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -11125,6 +11132,100 @@ class _AdminShapesTarget:
         return self._check(cases, data, "cache-semantic")
 
 
+    def visibility_share(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Visibility": "public"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Share-With": "someone-else"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Permissions": "all"}),
+        ]
+        return self._check(cases, data, "visibility-share")
+
+    def money_payment(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Amount": "100", "X-Currency": "INR"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Payment": "paid"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Invoice": "1"}),
+        ]
+        return self._check(cases, data, "money-payment")
+
+    def geo_device(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Latitude": "0", "X-Longitude": "0"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Device-Id": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Location": "junk"}),
+        ]
+        return self._check(cases, data, "geo-device")
+
+    def import_export(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Export": "csv"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Import-Mode": "replace"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Snapshot": "now"}),
+        ]
+        return self._check(cases, data, "import-export")
+
+    def tags_labels(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Tags": "a,b"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Category": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Folder": "junk"}),
+        ]
+        return self._check(cases, data, "tags-labels")
+
+    def notify_channel(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Channel": "email"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Email-To": "a@example.com"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Alert": "true"}),
+        ]
+        return self._check(cases, data, "notify-channel")
+
+    def attribution_source(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Source": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Campaign": "junk", "X-Utm-Source": "junk"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Tracking": "junk"}),
+        ]
+        return self._check(cases, data, "attribution-source")
+
+
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
     api = TableAPI(":memory:")
@@ -12041,7 +12142,14 @@ def _build_targets(names):
                     "workflow_approval_header",
                     "plan_quota_header",
                     "feature_flag_header",
-                    "cache_semantic_header")
+                    "cache_semantic_header",
+                    "visibility_share_header",
+                    "money_payment_header",
+                    "geo_device_header",
+                    "import_export_header",
+                    "tags_labels_header",
+                    "notify_channel_header",
+                    "attribution_source_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -12283,6 +12391,27 @@ def _build_targets(names):
         if "cache_semantic_header" in names:
             targets["cache_semantic_header"] = (
                 admin_target.cache_semantic, ())
+        if "visibility_share_header" in names:
+            targets["visibility_share_header"] = (
+                admin_target.visibility_share, ())
+        if "money_payment_header" in names:
+            targets["money_payment_header"] = (
+                admin_target.money_payment, ())
+        if "geo_device_header" in names:
+            targets["geo_device_header"] = (
+                admin_target.geo_device, ())
+        if "import_export_header" in names:
+            targets["import_export_header"] = (
+                admin_target.import_export, ())
+        if "tags_labels_header" in names:
+            targets["tags_labels_header"] = (
+                admin_target.tags_labels, ())
+        if "notify_channel_header" in names:
+            targets["notify_channel_header"] = (
+                admin_target.notify_channel, ())
+        if "attribution_source_header" in names:
+            targets["attribution_source_header"] = (
+                admin_target.attribution_source, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

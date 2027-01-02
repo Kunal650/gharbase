@@ -3,8 +3,8 @@
 Audit37 Medium fix (707) and jobs-queue overview (708)
 were both based on canonical v121; the merge lands both
 on v122. CHANGELOG ordering 708, then 707, above
-Wave 125. Audit37 Medium fixed, Lows (9) open; Audit36
-Auth+Data Lows (3) still open.
+Wave 125. Audit37 Medium fixed; Lows fixed Task 711
+(v124), Audit36 Auth+Data Lows fixed Task 711.
 """
 import pathlib
 import unittest
@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV123(unittest.TestCase):
-    def test_board_454(self):
+    def test_board_456(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("454 / 10,000", board)
+        self.assertIn("456 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -49,10 +49,10 @@ class MergeV123(unittest.TestCase):
     def test_audit37_status_docs(self):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("Wave 125 Task 703 Audit37", readme)
-        self.assertIn("Medium fixed Task 707, Lows open", readme)
+        self.assertIn("Medium fixed Task 707, Lows fixed Task 711", readme)
         security = (ROOT / "SECURITY.md").read_text()
         self.assertIn("Wave 125 Task 703 Audit37", security)
-        self.assertIn("Medium fixed Task 707, Lows open", security)
+        self.assertIn("Medium fixed Task 707, Lows fixed Task 711", security)
 
 
 if __name__ == "__main__":

@@ -540,6 +540,94 @@ _RESOLVER_HOSTS = ("traefik.me", "local.gd",
                    "metadata.infinispan.server",
                    )
 
+# Audit37 platform L2: registrable-label TLD-variant
+# matching. Enumerating suffixes/hosts per TLD
+# (.io/.dev/.xyz/... twins) left the next TLD open:
+# fake-TLD final labels (x.sharp, x.intel), DDNS/
+# tunnel/VPN registrable labels under any TLD
+# (x.no-ip.io, x.ngrok.xyz, embedded-IP
+# 127.0.0.1.ddns.io), metadata.<cloud>.<any-tail>
+# and metadata-prefix registrable labels
+# (token.io, iam.dev) are blocked by label, not by
+# enumerated host. Legit shapes keep working:
+# example.com, intel.com (final label com),
+# hostinger.com / x.hostinger.com (no metadata
+# pair), public hosting x.vercel.app (cloud label
+# alone is not blocked), siemens.example.com
+# (DDNS label as subdomain, not registrable).
+_AUDIT37_FINAL_LABELS = frozenset((
+    "switchbot", "meross", "tapo", "kasa", "wyze", "blink", "ring",
+    "nest", "arlo", "eufy", "reolink", "dahua", "hikvision",
+    "uniview", "axis", "hanwha", "bosch", "panasonic", "sony",
+    "samsung", "lg", "sharp", "sanyo", "jvc", "kenwood", "clarion",
+    "alpine", "gskill", "teamgroup", "pny", "lexar", "adata",
+    "corsair", "kingston", "crucial", "wd", "seagate", "toshiba",
+    "hitachi", "sandisk", "micron", "skhynix", "kioxia", "phison",
+    "siliconmotion", "marvell", "broadcom", "qualcomm", "mediatek",
+    "realtek", "atheros", "ralink", "intel", "amd", "nvidia", "arm",
+    "riscv", "sifive", "ambarella", "novatek", "hisilicon",
+    "rockchip", "allwinner", "amlogic", "unisoc", "spreadtrum",
+    "exynos", "kirin", "tensor", "snapdragon", "dimensity", "helio",))
+_AUDIT37_DDNS_LABELS = frozenset((
+    "no-ip", "ddns", "dyndns", "feste-ip", "spdns", "goip",
+    "selfhost", "twodns", "myfritz", "duckdns", "localtunnel",
+    "pagekite", "inlets", "frp", "nps", "devtunnels", "lhr",
+    "netmaker", "nebula", "defined", "firezone", "wireguard",
+    "openvpn", "pritunl", "outline", "shadowsocks", "v2ray",
+    "ngrok", "trycloudflare", "cfargotunnel", "ts", "zerotier",
+    "netbird", "twingate", "cloudflareaccess", "banyan",
+    "perimeter81", "catonetworks", "aryaka", "cradlepoint",
+    "peplink", "teltonika", "digi", "lantronix", "moxa",
+    "advantech", "siemens", "rockwell", "schneider", "abb", "noip",
+    "dynu", "changeip", "pinggy", "zrok", "serveo", "telebit",
+    "tunnelmole",))
+_AUDIT37_METADATA_CLOUDS = frozenset((
+    "hostinger", "bluehost", "godaddy", "namecheap", "dreamhost",
+    "siteground", "a2hosting", "inmotion", "greengeeks",
+    "hostgator", "liquidweb", "wpengine", "kinsta", "pantheon",
+    "platformsh", "acquia", "heroku", "render", "railway", "flyio",
+    "deno", "netlify", "vercel", "surge", "firebase", "supabase",
+    "planetscale", "neon", "turso", "upstash", "cockroach",
+    "yugabyte", "tidb", "singlestore", "snowflake", "databricks",
+    "confluent", "aiven", "instaclustr", "atlas", "cosmos",
+    "dynamodb", "firestore", "spanner", "bigtable", "aurora", "rds",
+    "elasticache", "memorystore", "valkey", "dragonfly", "keydb",
+    "garnet", "memcached", "hazelcast", "ignite", "gridgain",
+    "coherence", "infinispan",))
+_AUDIT37_METADATA_PREFIXES = frozenset((
+    "metadata-server", "metadata-api", "instance-identity",
+    "identity-credentials", "credentials", "token", "oauth-token",
+    "access-token", "iam", "security-credentials", "meta-data",
+    "userdata", "user-data", "cloud-init", "configdrive",
+    "latest-metadata", "instance-token",))
+_AUDIT37_SECOND_LEVEL = frozenset((
+    "co", "com", "org", "net", "ac", "gov", "edu"))
+
+
+def _audit37_host_blocked(host: str) -> bool:
+    labels = host.split(".")
+    if labels[-1] in _AUDIT37_FINAL_LABELS:
+        return True
+    if len(labels) == 1:
+        return labels[0] in _AUDIT37_DDNS_LABELS
+    # Registrable label: normally second-level; with
+    # a two-letter TLD under co/com/org/... it is
+    # third-level (x.no-ip.co.uk).
+    idx = -2
+    if len(labels) >= 3 and len(labels[-1]) == 2 \
+            and labels[-2] in _AUDIT37_SECOND_LEVEL:
+        idx = -3
+    registrable = labels[idx]
+    if registrable in _AUDIT37_DDNS_LABELS \
+            or registrable in _AUDIT37_METADATA_PREFIXES:
+        return True
+    for i in range(len(labels) - 2):
+        if labels[i] == "metadata" and labels[i + 1] \
+                in _AUDIT37_METADATA_CLOUDS:
+            return True
+    return False
+
+
 _EMBEDDED_NUMERIC_RE = re.compile(r"0x[0-9a-f]+|[0-9]+\Z")
 
 
@@ -1145,6 +1233,14 @@ def _parse_base_url(base_url):
                                   )):
             raise bad("host sahi nahi hai")
         if not is_ipv4 and _embedded_private_host(dns):
+            raise bad("host sahi nahi hai")
+        # Audit37 platform L2 registrable-label
+        # TLD-variant matching (see table above);
+        # SDK LAN/private-IP deliberate accepts
+        # (x.localhost, x.docker, 169.254.169.254,
+        # bare myserver) are untouched.
+        if not is_ipv4 and _audit37_host_blocked(
+                dns.lower()):
             raise bad("host sahi nahi hai")
     if scheme == "http" and not _is_loopback_host(host):
         raise ValidationError(

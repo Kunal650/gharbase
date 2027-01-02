@@ -66,6 +66,84 @@ bool _isLoopbackHost(String host) {
 }
 
 
+/// Audit37 platform L2: registrable-label TLD-variant
+/// matching (fake-TLD final labels, DDNS/tunnel/VPN
+/// registrable labels under any TLD, metadata.<cloud>
+/// .<any-tail>, metadata-prefix registrable labels).
+/// Legit: example.com, intel.com, hostinger.com,
+/// x.vercel.app, siemens.example.com; SDK LAN/private
+/// deliberate accepts untouched.
+bool _audit37HostBlocked(String host) {
+  var dns = host.toLowerCase();
+  if (dns.endsWith('.')) dns = dns.substring(0, dns.length - 1);
+  final labels = dns.split('.');
+  const finalLabels = {
+    'switchbot', 'meross', 'tapo', 'kasa', 'wyze', 'blink', 'ring',
+    'nest', 'arlo', 'eufy', 'reolink', 'dahua', 'hikvision',
+    'uniview', 'axis', 'hanwha', 'bosch', 'panasonic', 'sony',
+    'samsung', 'lg', 'sharp', 'sanyo', 'jvc', 'kenwood', 'clarion',
+    'alpine', 'gskill', 'teamgroup', 'pny', 'lexar', 'adata',
+    'corsair', 'kingston', 'crucial', 'wd', 'seagate', 'toshiba',
+    'hitachi', 'sandisk', 'micron', 'skhynix', 'kioxia', 'phison',
+    'siliconmotion', 'marvell', 'broadcom', 'qualcomm', 'mediatek',
+    'realtek', 'atheros', 'ralink', 'intel', 'amd', 'nvidia', 'arm',
+    'riscv', 'sifive', 'ambarella', 'novatek', 'hisilicon',
+    'rockchip', 'allwinner', 'amlogic', 'unisoc', 'spreadtrum',
+    'exynos', 'kirin', 'tensor', 'snapdragon', 'dimensity', 'helio',};
+  const ddns = {
+    'no-ip', 'ddns', 'dyndns', 'feste-ip', 'spdns', 'goip',
+    'selfhost', 'twodns', 'myfritz', 'duckdns', 'localtunnel',
+    'pagekite', 'inlets', 'frp', 'nps', 'devtunnels', 'lhr',
+    'netmaker', 'nebula', 'defined', 'firezone', 'wireguard',
+    'openvpn', 'pritunl', 'outline', 'shadowsocks', 'v2ray', 'ngrok',
+    'trycloudflare', 'cfargotunnel', 'ts', 'zerotier', 'netbird',
+    'twingate', 'cloudflareaccess', 'banyan', 'perimeter81',
+    'catonetworks', 'aryaka', 'cradlepoint', 'peplink', 'teltonika',
+    'digi', 'lantronix', 'moxa', 'advantech', 'siemens', 'rockwell',
+    'schneider', 'abb', 'noip', 'dynu', 'changeip', 'pinggy', 'zrok',
+    'serveo', 'telebit', 'tunnelmole',};
+  const clouds = {
+    'hostinger', 'bluehost', 'godaddy', 'namecheap', 'dreamhost',
+    'siteground', 'a2hosting', 'inmotion', 'greengeeks', 'hostgator',
+    'liquidweb', 'wpengine', 'kinsta', 'pantheon', 'platformsh',
+    'acquia', 'heroku', 'render', 'railway', 'flyio', 'deno',
+    'netlify', 'vercel', 'surge', 'firebase', 'supabase',
+    'planetscale', 'neon', 'turso', 'upstash', 'cockroach',
+    'yugabyte', 'tidb', 'singlestore', 'snowflake', 'databricks',
+    'confluent', 'aiven', 'instaclustr', 'atlas', 'cosmos',
+    'dynamodb', 'firestore', 'spanner', 'bigtable', 'aurora', 'rds',
+    'elasticache', 'memorystore', 'valkey', 'dragonfly', 'keydb',
+    'garnet', 'memcached', 'hazelcast', 'ignite', 'gridgain',
+    'coherence', 'infinispan',};
+  const prefixes = {
+    'metadata-server', 'metadata-api', 'instance-identity',
+    'identity-credentials', 'credentials', 'token', 'oauth-token',
+    'access-token', 'iam', 'security-credentials', 'meta-data',
+    'userdata', 'user-data', 'cloud-init', 'configdrive',
+    'latest-metadata', 'instance-token',};
+  if (finalLabels.contains(labels.last)) return true;
+  if (labels.length == 1) return ddns.contains(labels[0]);
+  var idx = labels.length - 2;
+  if (labels.length >= 3 &&
+      labels.last.length == 2 &&
+      const {'co', 'com', 'org', 'net', 'ac', 'gov', 'edu'}
+          .contains(labels[labels.length - 2])) {
+    idx = labels.length - 3;
+  }
+  if (ddns.contains(labels[idx]) ||
+      prefixes.contains(labels[idx])) {
+    return true;
+  }
+  for (var i = 0; i + 2 < labels.length; i++) {
+    if (labels[i] == 'metadata' &&
+        clouds.contains(labels[i + 1])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+
 /// Audit28 platform L2: wildcard-DNS names embedding a
 /// private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
 /// loopback/router resolver hosts refuse at config time,
@@ -741,6 +819,10 @@ String _validateBaseUrl(String raw) {
     }
     if (InternetAddress.tryParse(dns) == null &&
         _embeddedPrivateHost(dns)) {
+      throw bad();
+    }
+    if (InternetAddress.tryParse(dns) == null &&
+        _audit37HostBlocked(dns)) {
       throw bad();
     }
     if (dns.length > 253 ||

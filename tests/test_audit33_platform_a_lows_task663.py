@@ -244,8 +244,9 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
         "ghost hugo jekyll gatsby nextjs nuxt svelte astro eleventy hexo pelican mkdocs "
         "docusaurus gitbook mediawiki dokuwiki bookstack wikijs xwiki redmine mantis "
         # Audit36 flips daikin/mitsubishi/panasonic/toshiba/
-        # hitachi/fujitsu/gree/midea/bosch/haier/hisense.
-        "bugzilla xiaomi sharp siemens miele electrolux frigidaire kenmore zoom webex whereby "
+        # hitachi/fujitsu/gree/midea/bosch/haier/hisense;
+        # Audit37 (Task 711) flips sharp.
+        "bugzilla xiaomi siemens miele electrolux frigidaire kenmore zoom webex whereby "
     ).split()
     EMBEDDED = ("127.0.0.1.plex.direct "
                 "127-0-0-1.plex.direct "
@@ -262,7 +263,7 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
     def test_counts(self):
         self.assertEqual(len(self.SUFFIXES), 159)
         self.assertEqual(len(self.RESOLVER), 44)
-        self.assertEqual(len(self.LEGAL), 32)
+        self.assertEqual(len(self.LEGAL), 31)
         self.assertEqual(len(self.EMBEDDED), 4)
 
     def test_webhook(self):

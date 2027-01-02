@@ -385,6 +385,83 @@ function isLoopbackHost(hostname) {
 }
 
 
+// Audit37 platform L2: registrable-label TLD-variant
+// matching (fake-TLD final labels, DDNS/tunnel/VPN
+// registrable labels under any TLD, metadata.<cloud>
+// .<any-tail>, metadata-prefix registrable labels).
+// Legit shapes keep working: example.com, intel.com,
+// hostinger.com / x.hostinger.com, x.vercel.app,
+// siemens.example.com; SDK LAN/private-IP deliberate
+// accepts (x.localhost, x.docker, bare myserver)
+// are untouched.
+const AUDIT37_FINAL_LABELS = new Set([
+  "switchbot", "meross", "tapo", "kasa", "wyze", "blink", "ring",
+  "nest", "arlo", "eufy", "reolink", "dahua", "hikvision", "uniview",
+  "axis", "hanwha", "bosch", "panasonic", "sony", "samsung", "lg",
+  "sharp", "sanyo", "jvc", "kenwood", "clarion", "alpine", "gskill",
+  "teamgroup", "pny", "lexar", "adata", "corsair", "kingston",
+  "crucial", "wd", "seagate", "toshiba", "hitachi", "sandisk",
+  "micron", "skhynix", "kioxia", "phison", "siliconmotion", "marvell",
+  "broadcom", "qualcomm", "mediatek", "realtek", "atheros", "ralink",
+  "intel", "amd", "nvidia", "arm", "riscv", "sifive", "ambarella",
+  "novatek", "hisilicon", "rockchip", "allwinner", "amlogic",
+  "unisoc", "spreadtrum", "exynos", "kirin", "tensor", "snapdragon",
+  "dimensity", "helio",]);
+const AUDIT37_DDNS_LABELS = new Set([
+  "no-ip", "ddns", "dyndns", "feste-ip", "spdns", "goip", "selfhost",
+  "twodns", "myfritz", "duckdns", "localtunnel", "pagekite", "inlets",
+  "frp", "nps", "devtunnels", "lhr", "netmaker", "nebula", "defined",
+  "firezone", "wireguard", "openvpn", "pritunl", "outline",
+  "shadowsocks", "v2ray", "ngrok", "trycloudflare", "cfargotunnel",
+  "ts", "zerotier", "netbird", "twingate", "cloudflareaccess",
+  "banyan", "perimeter81", "catonetworks", "aryaka", "cradlepoint",
+  "peplink", "teltonika", "digi", "lantronix", "moxa", "advantech",
+  "siemens", "rockwell", "schneider", "abb", "noip", "dynu",
+  "changeip", "pinggy", "zrok", "serveo", "telebit", "tunnelmole",]);
+const AUDIT37_METADATA_CLOUDS = new Set([
+  "hostinger", "bluehost", "godaddy", "namecheap", "dreamhost",
+  "siteground", "a2hosting", "inmotion", "greengeeks", "hostgator",
+  "liquidweb", "wpengine", "kinsta", "pantheon", "platformsh",
+  "acquia", "heroku", "render", "railway", "flyio", "deno", "netlify",
+  "vercel", "surge", "firebase", "supabase", "planetscale", "neon",
+  "turso", "upstash", "cockroach", "yugabyte", "tidb", "singlestore",
+  "snowflake", "databricks", "confluent", "aiven", "instaclustr",
+  "atlas", "cosmos", "dynamodb", "firestore", "spanner", "bigtable",
+  "aurora", "rds", "elasticache", "memorystore", "valkey",
+  "dragonfly", "keydb", "garnet", "memcached", "hazelcast", "ignite",
+  "gridgain", "coherence", "infinispan",]);
+const AUDIT37_METADATA_PREFIXES = new Set([
+  "metadata-server", "metadata-api", "instance-identity",
+  "identity-credentials", "credentials", "token", "oauth-token",
+  "access-token", "iam", "security-credentials", "meta-data",
+  "userdata", "user-data", "cloud-init", "configdrive",
+  "latest-metadata", "instance-token",]);
+const AUDIT37_SECOND_LEVEL = new Set([
+  "co", "com", "org", "net", "ac", "gov", "edu"]);
+function audit37HostBlocked(host) {
+  const labels = host.toLowerCase().replace(/\.$/, "")
+    .split(".");
+  if (AUDIT37_FINAL_LABELS.has(labels[labels.length - 1]))
+    return true;
+  if (labels.length === 1)
+    return AUDIT37_DDNS_LABELS.has(labels[0]);
+  let idx = labels.length - 2;
+  if (labels.length >= 3
+      && labels[labels.length - 1].length === 2
+      && AUDIT37_SECOND_LEVEL.has(
+        labels[labels.length - 2]))
+    idx = labels.length - 3;
+  if (AUDIT37_DDNS_LABELS.has(labels[idx])
+      || AUDIT37_METADATA_PREFIXES.has(labels[idx]))
+    return true;
+  for (let i = 0; i + 2 < labels.length; i++)
+    if (labels[i] === "metadata"
+        && AUDIT37_METADATA_CLOUDS.has(labels[i + 1]))
+      return true;
+  return false;
+}
+
+
 // Audit28 platform L2: wildcard-DNS names embedding a
 // private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io) and
 // loopback/router resolver hosts refuse at config time,
@@ -1304,6 +1381,9 @@ function parseBaseUrl(baseUrl) {
       throw bad("host sahi nahi hai");
     }
     if (!isIpv4 && embeddedPrivateHost(dns)) {
+      throw bad("host sahi nahi hai");
+    }
+    if (!isIpv4 && audit37HostBlocked(dns)) {
       throw bad("host sahi nahi hai");
     }
   }

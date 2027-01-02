@@ -240,6 +240,89 @@ class GharBaseClient
      */
 
     /**
+     * Audit37 platform L2: registrable-label TLD-variant
+     * matching (fake-TLD final labels, DDNS/tunnel/VPN
+     * registrable labels under any TLD, metadata.<cloud>
+     * .<any-tail>, metadata-prefix registrable labels).
+     * Legit: example.com, intel.com, hostinger.com,
+     * x.vercel.app, siemens.example.com; SDK LAN/private
+     * deliberate accepts untouched.
+     */
+    private static function audit37HostBlocked(string $host): bool
+    {
+        $labels = explode('.', strtolower(rtrim($host, '.')));
+        $final = [
+        'switchbot', 'meross', 'tapo', 'kasa', 'wyze', 'blink', 'ring',
+        'nest', 'arlo', 'eufy', 'reolink', 'dahua', 'hikvision',
+        'uniview', 'axis', 'hanwha', 'bosch', 'panasonic', 'sony',
+        'samsung', 'lg', 'sharp', 'sanyo', 'jvc', 'kenwood', 'clarion',
+        'alpine', 'gskill', 'teamgroup', 'pny', 'lexar', 'adata',
+        'corsair', 'kingston', 'crucial', 'wd', 'seagate', 'toshiba',
+        'hitachi', 'sandisk', 'micron', 'skhynix', 'kioxia', 'phison',
+        'siliconmotion', 'marvell', 'broadcom', 'qualcomm', 'mediatek',
+        'realtek', 'atheros', 'ralink', 'intel', 'amd', 'nvidia', 'arm',
+        'riscv', 'sifive', 'ambarella', 'novatek', 'hisilicon',
+        'rockchip', 'allwinner', 'amlogic', 'unisoc', 'spreadtrum',
+        'exynos', 'kirin', 'tensor', 'snapdragon', 'dimensity', 'helio',];
+        $ddns = [
+        'no-ip', 'ddns', 'dyndns', 'feste-ip', 'spdns', 'goip',
+        'selfhost', 'twodns', 'myfritz', 'duckdns', 'localtunnel',
+        'pagekite', 'inlets', 'frp', 'nps', 'devtunnels', 'lhr',
+        'netmaker', 'nebula', 'defined', 'firezone', 'wireguard',
+        'openvpn', 'pritunl', 'outline', 'shadowsocks', 'v2ray', 'ngrok',
+        'trycloudflare', 'cfargotunnel', 'ts', 'zerotier', 'netbird',
+        'twingate', 'cloudflareaccess', 'banyan', 'perimeter81',
+        'catonetworks', 'aryaka', 'cradlepoint', 'peplink', 'teltonika',
+        'digi', 'lantronix', 'moxa', 'advantech', 'siemens', 'rockwell',
+        'schneider', 'abb', 'noip', 'dynu', 'changeip', 'pinggy', 'zrok',
+        'serveo', 'telebit', 'tunnelmole',];
+        $clouds = [
+        'hostinger', 'bluehost', 'godaddy', 'namecheap', 'dreamhost',
+        'siteground', 'a2hosting', 'inmotion', 'greengeeks', 'hostgator',
+        'liquidweb', 'wpengine', 'kinsta', 'pantheon', 'platformsh',
+        'acquia', 'heroku', 'render', 'railway', 'flyio', 'deno',
+        'netlify', 'vercel', 'surge', 'firebase', 'supabase',
+        'planetscale', 'neon', 'turso', 'upstash', 'cockroach',
+        'yugabyte', 'tidb', 'singlestore', 'snowflake', 'databricks',
+        'confluent', 'aiven', 'instaclustr', 'atlas', 'cosmos',
+        'dynamodb', 'firestore', 'spanner', 'bigtable', 'aurora', 'rds',
+        'elasticache', 'memorystore', 'valkey', 'dragonfly', 'keydb',
+        'garnet', 'memcached', 'hazelcast', 'ignite', 'gridgain',
+        'coherence', 'infinispan',];
+        $prefixes = [
+        'metadata-server', 'metadata-api', 'instance-identity',
+        'identity-credentials', 'credentials', 'token', 'oauth-token',
+        'access-token', 'iam', 'security-credentials', 'meta-data',
+        'userdata', 'user-data', 'cloud-init', 'configdrive',
+        'latest-metadata', 'instance-token',];
+        if (in_array(end($labels), $final, true)) {
+            return true;
+        }
+        if (count($labels) === 1) {
+            return in_array($labels[0], $ddns, true);
+        }
+        $idx = count($labels) - 2;
+        if (count($labels) >= 3
+            && strlen(end($labels)) === 2
+            && in_array($labels[count($labels) - 2],
+                        ['co', 'com', 'org', 'net', 'ac',
+                         'gov', 'edu'], true)) {
+            $idx = count($labels) - 3;
+        }
+        if (in_array($labels[$idx], $ddns, true)
+            || in_array($labels[$idx], $prefixes, true)) {
+            return true;
+        }
+        for ($i = 0; $i + 2 < count($labels); $i++) {
+            if ($labels[$i] === 'metadata'
+                && in_array($labels[$i + 1], $clouds, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Audit28 platform L2: wildcard-DNS names embedding
      * a private IP (127.0.0.1.sslip.io, 127-0-0-1.nip.io)
      * and loopback/router resolver hosts refuse at
@@ -1014,6 +1097,9 @@ class GharBaseClient
                 throw $bad();
             }
             if (!$isIpv4 && self::embeddedPrivateHost($dns)) {
+                throw $bad();
+            }
+            if (!$isIpv4 && self::audit37HostBlocked($dns)) {
                 throw $bad();
             }
             foreach ($labels as $label) {

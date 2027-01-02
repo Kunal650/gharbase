@@ -438,10 +438,16 @@ class IntegrationTest(unittest.TestCase):
             "POST", "/api/v1/tables/notes/rows", {"title": "spoof2"},
             headers={"X-User-Id": "1", "X-Role": "admin"})
         self.assertEqual(status, 400, parsed)
-        # Inserted row owner is the member, whatever the client claims.
+        # Audit37 Auth L1 (Task 711): X-User-Id alone is now also
+        # refused typed 400 (Audit36 set included).
         status, _, parsed, _ = member.request(
-            "POST", "/api/v1/tables/notes/rows", {"title": "asli owner"},
+            "POST", "/api/v1/tables/notes/rows", {"title": "spoof3"},
             headers={"X-User-Id": "1"})
+        self.assertEqual(status, 400, parsed)
+        self.assertEqual(parsed["error"]["code"], "bad_request")
+        # Inserted row owner is the member from the session alone.
+        status, _, parsed, _ = member.request(
+            "POST", "/api/v1/tables/notes/rows", {"title": "asli owner"})
         self.assertEqual(status, 201, parsed)
         self.assertNotEqual(parsed["data"]["row"]["owner_id"], "1")
 

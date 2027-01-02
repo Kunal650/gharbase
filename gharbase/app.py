@@ -4695,7 +4695,8 @@ def _make_handler(app: GharBaseApp):
                             "yahan.")
                 # Audit35 auth-L1: the fuzz48/49 refusal
                 # (fuzz50 joined it at merge v118;
-                # fuzz51 joins it in Task 700)
+                # fuzz51 joined it in Task 700;
+                # fuzz52 joins it in Task 712)
                 # below used to sit inside the /api/v1
                 # dispatch, so GET /health and the static
                 # shell returned 200 with the same headers
@@ -4709,7 +4710,9 @@ def _make_handler(app: GharBaseApp):
                 # and OPTIONS / wrong-method refusals above
                 # keep their 405 -- no route answers 200
                 # ignoring these headers). The refused set
-                # is exactly fuzz48+49+50+51: normal browser
+                # is fuzz48+49+50+51+52 plus the
+                # Audit36/37 auth-L1 identity set
+                # (Task 711): normal browser
                 # headers (Accept/-Encoding/-Language,
                 # If-None-Match revalidation, SSE
                 # Last-Event-ID) are not in it and keep
@@ -4921,6 +4924,159 @@ def _make_handler(app: GharBaseApp):
                               "X-Cache", "X-Cache-Control",
                               "X-No-Cache", "X-Refresh",
                               "X-Revalidate", "X-Stale"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                # Audit37 auth L1 (+ still-open Audit36
+                # auth L1, Task 711): the next-next
+                # proxy/IdP/mTLS identity-assertion
+                # headers were silently ignored --
+                # Authentik / Authelia / oauth2-proxy /
+                # Keycloak gatekeeper / Pomerium / ALB /
+                # GCP IAP / Azure EasyAuth / Cloudflare
+                # service tokens / Envoy XFCC and the
+                # generic X-User / X-Roles / X-Groups /
+                # X-Jwt / X-Session-Id / X-Otp spellings
+                # asserted a user, role, tenant or token
+                # this server never checked (admin-me
+                # answered 200 role=admin; no bypass --
+                # anon stayed 401, member 403). Same
+                # caller-belief ambiguity as fuzz49.
+                # X-Actor / X-Actor-Id already refuse in
+                # the fuzz51 tuple above; X-Auth-Token /
+                # Api-Key refused only inside /api/v1
+                # (fuzz46) and join the hoisted block
+                # here so every route refuses. The
+                # dashboard sends X-CSRF-Token, never
+                # X-Csrf / X-Xsrf. Accept / -Encoding /
+                # -Language, forwarding (X-Forwarded-For
+                # / -Proto, Forwarded), tracing
+                # (Traceparent / X-Request-Id) and SSE
+                # Last-Event-ID stay advisory / held.
+                for _name in ("X-Authentik-Username", "X-Authentik-Email",
+                              "X-Authentik-Groups", "X-Authentik-Uid",
+                              "Remote-Groups", "Remote-Email",
+                              "Remote-Name", "X-Forwarded-Groups",
+                              "X-Forwarded-Preferred-Username",
+                              "X-Auth-Request-Groups",
+                              "X-Auth-Request-Access-Token",
+                              "X-Auth-Request-Redirect", "X-Auth-Subject",
+                              "X-Auth-Userid", "X-Auth-Username",
+                              "X-Auth-Email", "X-Auth-Roles",
+                              "X-Auth-Groups", "X-Pomerium-Claim-Email",
+                              "X-Pomerium-Jwt-Assertion",
+                              "X-Amzn-Oidc-Accesstoken",
+                              "X-Goog-Iap-Jwt-Assertion",
+                              "X-Goog-Authenticated-User-Id",
+                              "X-MS-Client-Principal",
+                              "X-MS-Client-Principal-Id",
+                              "X-MS-Client-Principal-Name",
+                              "X-MS-Token-Aad-Id-Token",
+                              "Cf-Access-Client-Id",
+                              "Cf-Access-Client-Secret",
+                              "X-Forwarded-Tls-Client-Cert",
+                              "X-Forwarded-Client-Cert",
+                              "X-SSL-Client-S-DN", "X-SSL-Client-I-DN",
+                              "X-Client-Certificate", "Ssl-Client-Verify",
+                              "X-Spiffe-Id", "X-Client-DN",
+                              "X-Cert-Subject", "X-User", "X-Username",
+                              "X-User-Email", "X-Email", "X-Uid",
+                              "X-User-Uuid", "X-Subject", "X-Sub",
+                              "X-Principal", "X-Principal-Id", "X-Identity",
+                              "X-Real-User", "X-Original-User",
+                              "X-Effective-User", "X-Proxy-User",
+                              "X-Behalf-Of", "X-Impersonated-User",
+                              "X-Switch-User", "X-Login-As", "X-View-As",
+                              "X-Delegated", "X-Acting-User", "X-Acting-As",
+                              "X-Roles", "X-User-Roles", "X-Groups",
+                              "X-Group", "X-Permissions", "X-Scope",
+                              "X-Scopes", "X-Is-Staff", "X-Is-Superuser",
+                              "X-Superuser", "X-Staff", "X-Admin-User",
+                              "X-Privilege", "X-Access-Level",
+                              "X-Clearance", "X-Is-Verified", "X-Verified",
+                              "X-Authenticated", "X-Auth-Verified",
+                              "X-Trusted", "X-Internal",
+                              "X-Internal-Request", "X-Tenant-Name",
+                              "X-Tenant-Code", "X-Organization-Id",
+                              "X-Organisation-Id", "X-Org", "X-Workspace",
+                              "X-Account-Id", "X-Customer-Id",
+                              "X-Company-Id", "X-Team-Id", "X-Project",
+                              "X-Namespace", "X-Schema", "X-Database",
+                              "X-Shop-Id", "X-Store-Id", "X-Auth",
+                              "X-Auth-Token", "X-Jwt", "X-Bearer",
+                              "X-Bearer-Token", "X-Refresh-Token",
+                              "X-Id-Token", "X-Oidc-Token", "X-Sso-Token",
+                              "Api-Key", "X-Key", "X-Secret",
+                              "X-Shared-Secret", "X-Service-Token",
+                              "X-Internal-Token", "X-Session",
+                              "X-Session-Id", "X-Cookie", "X-Login",
+                              "X-Csrf", "X-Xsrf", "X-Otp", "X-Mfa-Code",
+                              "X-Step-Up", "X-Stepup", "Remote-User",
+                              "X-User-Id", "X-Forwarded-User",
+                              "X-Forwarded-Email", "X-Auth-User",
+                              "X-Auth-Request-Email",
+                              "Cf-Access-Jwt-Assertion",
+                              "Cf-Access-Authenticated-User-Email",
+                              "X-Amzn-Oidc-Identity", "X-Amzn-Oidc-Data",
+                              "X-Goog-Authenticated-User-Email",
+                              "X-SSL-Client-Verify", "X-SSL-Client-DN",
+                              "X-Client-Cert", "Client-Cert", "X-DPoP",
+                              "X-Client-Id", "X-Admin", "X-Is-Admin",
+                              "X-Impersonate", "X-Act-As",
+                              "X-Delegated-User"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                # Fuzz round 52 (Task 712): visibility-
+                # share / money-payment / geo-device /
+                # import-export / tags-labels / notify-
+                # channel / attribution-source headers
+                # were silently ignored too --
+                # X-Visibility / X-Share-With shared
+                # nothing (the row stayed private to
+                # its owner), X-Amount / X-Payment
+                # charged and invoiced nothing,
+                # X-Latitude / X-Device-Id located and
+                # identified nothing, X-Export /
+                # X-Snapshot exported and snapshotted
+                # nothing, X-Tags / X-Category tagged
+                # nothing, X-Channel / X-Email-To sent
+                # nothing, and X-Source / X-Campaign
+                # attributed nothing. Refuse the
+                # shapes instead of ignoring them.
+                for _name in ("X-Visibility", "X-Public",
+                              "X-Share", "X-Share-With",
+                              "X-Shared-With",
+                              "X-Permissions", "X-Acl",
+                              "X-Amount", "X-Currency",
+                              "X-Payment",
+                              "X-Payment-Method",
+                              "X-Invoice", "X-Price",
+                              "X-Total",
+                              "X-Latitude", "X-Longitude",
+                              "X-Location", "X-Geo",
+                              "X-Device", "X-Device-Id",
+                              "X-Device-Type",
+                              "X-Export",
+                              "X-Export-Format",
+                              "X-Import", "X-Import-Mode",
+                              "X-Snapshot", "X-Archive",
+                              "X-Backup",
+                              "X-Tags", "X-Tag",
+                              "X-Labels", "X-Label",
+                              "X-Category", "X-Group",
+                              "X-Folder",
+                              "X-Channel", "X-Email-To",
+                              "X-Sms-To", "X-Push",
+                              "X-Recipient",
+                              "X-Recipients", "X-Alert",
+                              "X-Source", "X-Campaign",
+                              "X-Referrer", "X-Utm-Source",
+                              "X-Utm-Campaign",
+                              "X-Attribution",
+                              "X-Tracking"):
                     if self.headers.get_all(_name):
                         raise _err(
                             400, "bad_request",
