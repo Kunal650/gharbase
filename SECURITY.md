@@ -145,7 +145,7 @@ Medium fixed Task 707, Lows fixed Task 711 —
 Medium fixed Task 719, Lows fixed Task 723 —
 `docs/audits/AUDIT38.md`), and Wave 131 Task 727 Audit39
 (11 findings: 0 Critical, 0 High, 1 Medium, 10 Low;
-findings open, fixes follow —
+Medium fixed Task 731, Lows open —
 `docs/audits/AUDIT39.md`).
 None is an external
 audit, and no real

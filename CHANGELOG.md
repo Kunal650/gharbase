@@ -23,6 +23,57 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 132 — Search-reach overview (Task 732, 2027-01-02)
+
+### Added
+
+- Hindi "खोज की पहुँच" (`#/search-reach-overview`, admin-only,
+  counts/rates-only) over existing aggregates: audience reach
+  (everyone/member/admin/own-rows searchable tables and
+  columns), people who can search, row burden per searchable
+  table, report cross-check and audit table events. Table/
+  column names, row data and emails are never stored or
+  rendered. Distinct from Task 600 search-overview totals and
+  Task 668 search-health coverage rates. Zero backend changes.
+
+## Wave 132 — Audit39 Medium fixed (Task 731, 2027-01-02)
+
+### Security
+
+- Audit39 platform Medium M1: next-next-next leak
+  shapes across audit redaction, scanner, board and
+  jobs are now refused/redacted — capillaroscopy/
+  dermoscopy/fetoscopy-class, SOFA/MODS/PIM3/PRISM/
+  PELOD/APGAR/RASS/FLACC/EQ5D/PHQ2-class scores,
+  cystatin/zonulin/calprotectin-class labs,
+  PM-Surya-Ghar/Ayushman/ABHA/Anganwadi/Nikshay/UDID
+  identifiers, notification/call-recording/saved-
+  passwords/passkey/clipboard/search-history class,
+  first-car/favourite-colour/childhood-hero/wedding-
+  song/lucky-number/zodiac/birth-time security
+  answers, adoption/guardianship/divorce/prenuptial/
+  restraining/foster-care/hospice/detox records;
+  Arabic-Quranic/Devanagari-stress/Indic-sign/Vedic/
+  Batak/Lepcha/Tai-Tham/Cyrillic-ext-A combining plus
+  runic/ogham letters and keycap/ZWJ-sequence
+  separators; show-me-the-code/burn-after-reading/
+  safe-combination phrasings; matching URL paths,
+  query, headers and CLI forms; next command forms
+  (flyctl/aws-configure/nomad/docker-login/ssh-keygen
+  class); distinct provider prefixes with a short
+  tail (Voyage, Jina, fal, Telegram-bot, Facebook,
+  Alibaba, Tencent, Oracle, AWS session, Roboflow,
+  Typeform, Dropbox, Runway, BlackForest); next i18n
+  secret-answer/access labels and held-name Grantha/
+  runic/keycap/ZWJ tails. Live jobs had accepted
+  74/121 such payloads (73 stored verbatim); enqueue
+  and schedule now refuse and results are screened.
+  Generic/invented brand_ provider shapes (dg_/aai_/
+  msg91_/leo_/zoom_-class), KEY/eyJ/A and sk-/sk_
+  generic shapes, and Twitter AAAA / Plivo MA generic
+  heads stay unflagged as a deliberate remainder.
+  Audit39 Lows (10) remain open.
+
 ## Wave 131 — Report-rhythm overview (Task 728, 2027-01-02)
 
 ### Added

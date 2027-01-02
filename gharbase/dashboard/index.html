@@ -72,6 +72,7 @@
   <a href="#/backup-readiness-overview" data-nav="backup-readiness-overview" data-i18n="nav_brov" hidden>वापसी की तैयारी</a>
   <a href="#/webhook-delivery-overview" data-nav="webhook-delivery-overview" data-i18n="nav_whdov" hidden>सूचना पहुँच</a>
   <a href="#/report-rhythm-overview" data-nav="report-rhythm-overview" data-i18n="nav_rrov" hidden>रिपोर्ट की लय</a>
+  <a href="#/search-reach-overview" data-nav="search-reach-overview" data-i18n="nav_srov" hidden>खोज की पहुँच</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1471,6 +1472,33 @@
     </div>
   </section>
 
+
+
+
+  <!-- Task 732: search-reach overview (admin, counts/rates-only)
+       over the existing table list + describe (first 50), quota
+       aggregate, user list, latest report totals, admin health
+       disk state and latest-50 audit table events: audience
+       reach (everyone/member/admin/own-rows), searchable columns
+       per circle, people who can search, row burden. Table/
+       column names, row data and emails are never stored in
+       state or rendered (actors counted transiently, discarded).
+       Distinct from Task 600 #/search-overview (totals) and
+       Task 668 #/search-health-overview (coverage rates).
+       Non-admins: honest note, no fetch. -->
+  <section id="view-search-reach-overview" class="view" aria-labelledby="srov-title" hidden>
+    <h2 id="srov-title" tabindex="-1" data-i18n="srov_title">खोज की पहुँच (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="srov_note">खोज किस-किस तक पहुँचती है: कौन-सी तालिकाएँ सबको/member को/admin को खोजने देती हैं, खोजे जा सकने वाले column किसके घेरे में हैं, कितने लोग खोज सकते हैं और rows का बोझ कितना है। सिर्फ़ गिनती और दर दिखती है — किसी तालिका/column का नाम, row का data या किसी का email नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="srov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="srov-main" hidden>
+      <p class="note" id="srov-verdict" aria-live="polite"></p>
+      <ul id="srov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/search" data-i18n="srov_open_search">सब खोजो page खोलो</a>
+        <button type="button" id="srov-refresh-btn" class="btn ghost" data-i18n="srov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
 
   <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
        The signing secret exists only in the create/rotate response and

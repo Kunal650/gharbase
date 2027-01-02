@@ -1850,6 +1850,138 @@ _AUDIT28_NAMES = (
     'favourite_teacher', 'first_teacher', 'grandfather', 'secret_question',
     'city_born', 'hospital_born', 'temporary_code', 'authentication_code',
     'entry_pin', 'captcha',
+    # Audit39 platform M1 names.
+    'onychoscopy_report', 'sialendoscopy_report', 'dacryoendoscopy_report',
+    'ventriculoscopy_report', 'neuroendoscopy_report', 'sinoscopy_report',
+    'choledochoscopy_report', 'pancreatoscopy_report',
+    'capsule_endoscopy_report', 'videodermoscopy_report',
+    'reflectance_confocal_report', 'line_field_oct_report',
+    'photoacoustic_imaging_report', 'diffuse_optical_tomography',
+    'electrical_impedance_tomography', 'shear_wave_elastography',
+    'acoustic_radiation_force_report', 'magnetic_resonance_elastography',
+    'contrast_ultrasound_report', 'microbubble_ultrasound_report',
+    'intravascular_oct_report', 'near_infrared_spectroscopy',
+    'functional_nirs_report', 'electrocorticography_report',
+    'stereoelectroencephalography_report',
+    'somatosensory_evoked_potential', 'visual_evoked_potential',
+    'auditory_evoked_potential', 'motor_evoked_potential',
+    'nerve_conduction_study', 'repetitive_nerve_stimulation',
+    'single_fiber_emg_report', 'quantitative_sensory_testing',
+    'autonomic_function_test', 'tilt_table_test', 'valsalva_result',
+    'deep_breathing_test', 'sudomotor_test', 'thermoregulatory_sweat_test',
+    'quantitative_sudomotor_test', 'skin_biopsy_report',
+    'punch_biopsy_report', 'shave_biopsy_report',
+    'excisional_biopsy_report', 'core_needle_biopsy',
+    'fine_needle_aspiration', 'bone_marrow_biopsy', 'liver_biopsy_report',
+    'kidney_biopsy_report', 'lung_biopsy_report', 'pleural_biopsy_report',
+    'lymph_node_biopsy', 'sentinel_node_biopsy',
+    'immunofluorescence_report', 'cytogenetics_report',
+    'chromosomal_microarray', 'whole_genome_report',
+    'pharmacogenomics_report', 'nutrigenomics_report',
+    'epigenomics_report', 'transcriptomics_report', 'mycobiome_report',
+    'archaeome_report', 'phageome_report', 'mods_score', 'lods_score',
+    'pim3_score', 'prism_score', 'pelod_score', 'snappe_score',
+    'crib_score', 'aldrete_score', 'padss_score', 'ramsay_score',
+    'rass_score', 'cam_icu_result', 'icdsc_score', 'bps_score',
+    'cpot_score', 'flacc_score', 'oswestry_score', 'womac_score',
+    'koos_score', 'hoos_score', 'dash_score', 'quickdash_score',
+    'ases_score', 'oxford_knee_score', 'harris_hip_score', 'sf36_score',
+    'eq5d_score', 'whoqol_score', 'promis_score', 'phq2_score',
+    'phq4_score', 'phq8_score', 'phq15_score', 'gad2_score', 'mdq_score',
+    'asrs_score', 'aq10_score', 'mchat_score', 'cars2_score',
+    'ados2_score', 'wisc_score', 'wais_score', 'wppsi_score',
+    'bayley_score', 'vineland_score', 'griffiths_score', 'asq3_score',
+    'apolipoprotein_b_level', 'ceramide_score', 'zonulin_level',
+    'fecal_calprotectin', 'fecal_lactoferrin', 'fecal_elastase',
+    'bile_acid_level', 'fibrotest_score', 'actitest_score',
+    'steatotest_score', 'elf_score', 'fib4_score', 'apri_score',
+    'bard_score', 'nafld_score', 'pm_surya_ghar_id', 'pm_mudra_loan_id',
+    'pmkvy_id', 'ddu_gky_id', 'nrlm_id', 'shg_member_id', 'jlg_member_id',
+    'pm_fasal_bima_id', 'pm_aasha_id', 'pm_jay_id', 'ayushman_card_id',
+    'jan_aushadhi_id', 'pm_poshan_id', 'icds_beneficiary_id',
+    'poshan_tracker_id', 'rch_id', 'anmol_id', 'nikshay_id',
+    'udid_card_number', 'divyangjan_id', 'swavlamban_id', 'pm_daksh_id',
+    'pm_yasasvi_id', 'pm_shri_id', 'diksha_id', 'swayam_id', 'nad_id',
+    'parivesh_id', 'bhoomi_record_id', 'call_recording_file',
+    'voicemail_transcript', 'sms_backup_file', 'chat_backup_file',
+    'whatsapp_backup_file', 'signal_backup_file', 'telegram_backup_file',
+    'browser_bookmarks', 'reading_list_saved', 'saved_passwords_list',
+    'password_vault_backup', 'authenticator_backup', 'ssh_agent_key',
+    'gpg_keyring_id', 'keychain_backup_file', 'wallet_seed_phrase',
+    'screen_recording_file', 'keystroke_log_file', 'mouse_log_file',
+    'touch_log_file', 'app_usage_history', 'screen_time_history',
+    'download_history_file', 'search_history_file', 'watch_history_file',
+    'listen_history_file', 'read_history_file', 'purchase_history_file',
+    'travel_history_file', 'medical_history_file', 'family_history_file',
+    'social_history_file', 'substance_history_file', 'first_car_model',
+    'first_phone_number', 'first_computer_name', 'first_email_address',
+    'first_username_value', 'favourite_colour_name',
+    'favourite_color_name', 'favourite_number_value',
+    'favourite_animal_name', 'favourite_flower_name',
+    'favourite_season_name', 'favourite_drink_name',
+    'favourite_restaurant_name', 'favourite_city_name',
+    'favourite_country_name', 'favourite_language_name',
+    'childhood_hero_name', 'childhood_friend_name', 'first_crush_name',
+    'wedding_song_title', 'wedding_venue_name', 'mother_birthplace_name',
+    'father_birthplace_name', 'parents_anniversary_date',
+    'sibling_birthday_date', 'pet_birthday_date',
+    'favourite_icecream_flavour', 'favourite_chocolate_name',
+    'favourite_snack_name', 'favourite_breakfast_name', 'dream_car_model',
+    'dream_house_place', 'lucky_number_value', 'lucky_colour_name',
+    'unlucky_number_value', 'zodiac_sign_value', 'star_sign_value',
+    'birth_time_value', 'birth_weight_value', 'birth_length_value',
+    'eye_colour_value', 'hair_colour_value', 'shoe_size_value',
+    'ring_size_value', 'adoption_record_id', 'surrogacy_record_id',
+    'guardianship_order_id', 'conservatorship_order_id',
+    'emancipation_order_id', 'name_change_order_id',
+    'gender_change_record_id', 'marriage_certificate_id',
+    'divorce_decree_id', 'annulment_order_id', 'prenuptial_agreement_id',
+    'postnuptial_agreement_id', 'cohabitation_agreement_id',
+    'domestic_partnership_id', 'civil_union_id', 'separation_agreement_id',
+    'parenting_plan_id', 'visitation_schedule_id', 'support_order_id',
+    'maintenance_order_id', 'restraining_order_id', 'protection_order_id',
+    'bail_bond_id', 'probation_order_id', 'expungement_order_id',
+    'sealed_record_id', 'juvenile_record_id', 'foster_care_record_id',
+    'kinship_care_id', 'respite_care_id', 'hospice_record_id',
+    'palliative_care_id', 'rehabilitation_record_id', 'detox_record_id',
+    'methadone_record_id', 'suboxone_record_id', 'naloxone_record_id',
+    'capillaroscopy', 'dermoscopy', 'trichoscopy', 'fetoscopy',
+    'mediastinoscopy', 'choledochoscopy', 'pancreatoscopy', 'enteroscopy',
+    'photoacoustic', 'electrocorticography', 'tilt_table', 'skin_biopsy',
+    'bone_marrow', 'flow_cytometry', 'karyotype', 'whole_genome',
+    'pharmacogenomics', 'microbiome', 'mods', 'pim3', 'prism', 'pelod',
+    'apgar', 'bishop', 'aldrete', 'rass', 'flacc', 'oswestry', 'womac',
+    'dash', 'eq5d', 'whoqol', 'phq2', 'gad2', 'mdq', 'asrs', 'mchat',
+    'wisc', 'wais', 'zonulin', 'calprotectin', 'fibrotest', 'elf', 'fib4',
+    'pm_surya_ghar', 'pm_svanidhi', 'pm_mudra', 'pmegp', 'pmkvy', 'nrlm',
+    'jan_aushadhi', 'pm_poshan', 'anganwadi', 'poshan_tracker', 'nikshay',
+    'cowin', 'pm_daksh', 'pm_yasasvi', 'diksha', 'swayam',
+    'call_recording', 'voicemail', 'sms_backup', 'chat_backup',
+    'whatsapp_backup', 'saved_passwords', 'password_vault', 'fido',
+    'screen_recording', 'first_car', 'first_phone', 'favourite_animal',
+    'childhood_hero', 'wedding_song', 'mother_birthplace', 'zodiac_sign',
+    'eye_colour', 'guardianship_order', 'prenuptial_agreement',
+    'restraining_order', 'foster_care', 'hospice_record', 'detox_record',
+    'first_email', 'favourite_color', 'favourite_number',
+    'favourite_flower', 'favourite_season', 'favourite_drink',
+    'favourite_restaurant', 'favourite_city', 'favourite_country',
+    'favourite_language', 'childhood_friend', 'first_crush',
+    'wedding_venue', 'father_birthplace', 'parents_anniversary',
+    'sibling_birthday', 'pet_birthday', 'dream_car', 'dream_house',
+    'lucky_colour', 'unlucky_number', 'star_sign', 'birth_weight',
+    'birth_length', 'hair_colour', 'shoe_size', 'ring_size',
+    'safe_combination', 'locker_combination', 'vault_combination',
+    'combination_lock', 'dial_combination', 'private_code',
+    'confidential_code', 'sensitive_code', 'disposable_code',
+    'single_use_code', 'notification', 'authenticator', 'clipboard',
+    'adoption', 'guardianship', 'conservatorship', 'emancipation',
+    'annulment', 'prenuptial', 'postnuptial', 'cohabitation',
+    'domestic_partnership', 'civil_union', 'separation', 'parenting_plan',
+    'visitation_schedule', 'support_order', 'protection_order',
+    'bail_bond', 'probation', 'expungement', 'sealed_record',
+    'juvenile_record', 'kinship_care', 'respite_care', 'hospice',
+    'palliative_care', 'rehabilitation', 'detox', 'methadone', 'suboxone',
+    'naloxone',
 )
 _AUDIT28_I18N = (
     'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
@@ -2102,6 +2234,42 @@ _AUDIT28_I18N = (
     'parol ipucu azeri', 'құпия сөз кеңесі', "maxfiy so'z maslahati",
     'сырсөз кеңеши', 'ишораи рамз', 'нууц үгийн зөвлөгөө', 'د پټنوم نښه',
     'şîfreya veşartî',
+    # Audit39 platform M1 i18n names.
+    'pahiwatig ng password', 'petunjuk kata sandi', 'gợi ý mật khẩu',
+    'หมายเลขเข้าถึง', 'คำใบ้รหัสผ่าน', 'གསང་བའི་ལན', 'འཛུལ་ཨང་',
+    'གསང་ཨང་བརྡ་སྟོན', 'ސިއްރު ޖަވާބު', 'އެކްސެސް ނަންބަރު',
+    'پاسخ محرمانه', 'شماره دسترسی', 'راهنمای رمز عبور', 'gizlin jogap',
+    'giriş belgisi', 'яшерен җавап', 'керү номеры', 'йәшерен яуап',
+    'инеү номеры', 'вăрттăн хурав', 'кĕрӳ номерĕ', 'кистэлэҥ хоруй',
+    'киирии нүөмэрэ', 'нюуса харюу', 'орохо дугаар', 'къайла жоп',
+    'чувала номер', 'сусæг дзуапп', 'бацæуæн номыр', 'амаӡа аҭак',
+    'аҭалара аномер', 'געהיימער ענטפער', 'צוטריט נומער', 'garado atveto',
+    'avipen numero', 'risposta secreta corsa', "numeru d'accessu corsu",
+    'risposta segreta sarda', 'numeru de atzessu',
+    'risposta sicreta siciliana', "nùmmiru d'accessu sicilianu",
+    'rispueste segrete', 'numar di acès', 'resposta secreta romanscha',
+    "numer d'access romansch", 'geheimen Äntwert', 'Zougangsnummer',
+    'geheime antwurd', 'tagongsnummer', 'geheime antwoord',
+    'toegangsnommer', 'freagairt dhìomhair', 'àireamh inntrigidh',
+    'ansoor follit', 'earroo roie', 'gorthyp kevrin', 'niver hedhas',
+    'respont kuzh', 'niverenn moned', 'resposta secreta galega',
+    'número de acceso galego', 'respuesta secreta asturiana',
+    "númberu d'accesu", 'respuesta secreta aragonesa',
+    "numero d'acceso aragonés", 'responsa secreta occitana',
+    "numèro d'accès occitan", 'amsa sirri', 'idahun ikoko', 'nọmba nbanye',
+    'tontu bu sutura', 'limu dugg', 'jaabi gundo', 'donko nimɔrɔ',
+    'ŋuɖoɖo ɣaɣla', 'mɔɖeɖe xexlẽme', 'mmuaeɛ kokoam',
+    'nɔma a wode hyɛn mu', 'jaabawol sirru', 'limoore naatgol',
+    'ምስጢራዊ መልሲ', 'ቁጽሪ መእተዊ', 'deebii iccitii', 'lakkoofsa seensaa',
+    'dwoko mopondo', 'namba mar donjo', 'macokio ma hitho',
+    'namba ya kuingira', 'enkilikuanai esipata', 'namba e nkiti',
+    'impendulo eyimfihlo zulu', 'impendulo eyimfihlo xhosa',
+    'inombolo yokufikelela', 'karabo ea sephiri', 'nomoro ea phihlello',
+    'karabo ya sephiri', 'nomoro ya phitlhelelo', 'yankho lachinsinsi',
+    'nambala yolowera', "igisubizo cy'ibanga", 'nimero yo kwinjira',
+    "inyishu y'ibanga", 'inomero yo kwinjira', "okuddamu okw'ekyama",
+    "ennamba y'okuyingira", 'pakasqa kutichiy', 'yaykuy yupay',
+    'imantata jaysu', 'mantäwi jakhu', 'ñembohovái ñemi', 'papapy oike',
 )
 def _audit28_i18n_variant(name):
     # Scanner/board normalisation strips combining
@@ -2406,6 +2574,28 @@ _AUDIT28_SEP = (
     # Audit38: Coptic/Grantha/Newa/Zanabazar-class
     # combining, currency and Latin-1 symbols.
     r"|[ \t]*[\u20d0-\u20ff\u2cef-\u2cff\u2d7f\ua66f\ua67c\ua69e-\ua69f\ua6f0-\ua6f1\ua8e0-\ua8f1\ua926-\ua92d\ua947-\ua951\ua9e5\uaa29-\uaa2e\uaab0\uaaec-\uaaed\ufb1e\ufff9-\ufffb\U000101fd\U000102e0\U00010376-\U0001037a\U00010a01-\U00010a0c\U00010a38-\U00010a3a\U00010ae5-\U00010ae6\U00010d24-\U00010d27\U00010eab\U00010f46-\U00010f50\U00011001\U00011038-\U00011045\U00011070-\U00011074\U000110b3-\U000110b6\U000110b9-\U000110ba\U00011100-\U00011102\U00011127-\U0001112b\U00011173\U00011180-\U00011181\U000111b6-\U000111be\U000111c2-\U000111c5\U0001122f-\U00011231\U00011234-\U00011236\U000112df\U000112e3-\U000112e9\U00011300-\U00011303\U0001133c\U00011366-\U0001136c\U00011370-\U00011374\U00011438-\U0001143e\U00011442-\U00011444\U00011446\U0001145e\U000114b3-\U000114b8\U000114c2-\U000114c3\U000115b2-\U000115b5\U000115dc-\U000115dd\U00011633-\U0001163a\U0001163d\U000116ab\U000116ad\U000116b5\U0001171d\U00011722-\U00011725\U0001182f-\U00011836\U00011839-\U0001183a\U0001193b-\U0001193c\U00011943\U000119d4-\U000119d7\U000119e0\U00011a01-\U00011a0a\U00011a33-\U00011a38\U00011a47\U00011a51-\U00011a59\U00011a8a-\U00011a96\U00011a98-\U00011a99\U00011c30-\U00011c36\U00011c38-\U00011c3d\U00011c3f\U00011c92-\U00011ca7\U00011caa-\U00011cb0\U00011d31-\U00011d36\U00011d3a-\U00011d3c\U00011d3f-\U00011d45\U00011d47\U00011d90-\U00011d91\U00011d95\U00011ef3-\U00011ef4\U00016af0-\U00016af4\U00016b30-\U00016b36\U00016f8f-\U00016f92\U00016fe4\U0001bc9d-\U0001bc9e\U0001d167-\U0001d169\U0001d242-\U0001d244\U0001da00-\U0001da36\U0001e000-\U0001e006\U000e0100-\U000e01ef\u00a2-\u00bf\u20a0-\u20bf]+[ \t]*"
+    # Audit39: Arabic-Quranic/Devanagari-stress/
+    # Indic-sign/Vedic/Batak/Lepcha/Tai-Tham/
+    # Cyrillic-ext-A combining, runic/ogham and
+    # Grantha-letter separators, keycap and
+    # ZWJ-sequence tails (combined class so a
+    # sequence is consumed whole).
+    r"|[ \t]*(?:[0-9#*]\ufe0f?\u20e3|["
+    r"\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ec\u0711\u0730-\u074a"
+    r"\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e2\u0900-\u0902\u093a-\u093c"
+    r"\u0941-\u0948\u0951-\u0957\u0962-\u0963\u0981-\u0983\u09c1-\u09c4\u09fe\u0a01-\u0a03\u0a3c"
+    r"\u0a51\u0a70-\u0a71\u0a81-\u0a83\u0abc\u0ac1-\u0ac5\u0b01-\u0b03\u0b3c\u0b41-\u0b44"
+    r"\u0b81-\u0b82\u0bc0\u0c00-\u0c04\u0c3e-\u0c44\u0c81-\u0c83\u0cbc\u0d00-\u0d03\u0d41-\u0d44"
+    r"\u0d81-\u0d83\u0dca\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc\u0ec8-\u0ecc"
+    r"\u0f18-\u0f19\u0f35\u0f71-\u0f7e\u0f81-\u0f84\u102d-\u1030\u1039-\u103a\u1058-\u1059"
+    r"\u135d-\u135f\u1680-\u16ff\u1712-\u1714\u1732-\u1734\u1752-\u1753\u1772-\u1773"
+    r"\u17b4-\u17b5\u17c6\u180b-\u180d\u18a9\u1920-\u1922\u1930-\u1931\u1a17-\u1a18\u1a55-\u1a5d"
+    r"\u1ab0-\u1abf\u1b00-\u1b03\u1b34-\u1b3a\u1b80-\u1b81\u1ba2-\u1ba7\u1be6-\u1bf1"
+    r"\u1c2c-\u1c33\u1cd0-\u1ce0\u1ce2-\u1cf4\u2100-\u218f\u2de0-\u2dff\u302a-\u302e"
+    r"\u3099-\u309a\ua806\ua80b\ua825-\ua826\ua8c4-\ua8c5\ua9b3\ua9c0\uaa31-\uaa32\uaa43\uaa4c"
+    r"\uaa7c\uaac1\uaaf6\uabe5\uabed\ufe00-\ufe0f\ufe20-\ufe2f\U00011360-\U0001137f"
+    r"\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f"
+    r"\U0001f000-\U0001faff\u2600-\u27bf\ua802\u200c\u200d\ufe0f\u20e3])+[ \t]*"
     r"|[ \t]+)")
 
 
@@ -2463,7 +2653,25 @@ _AUDIT28_I18N_RE = re.compile(
     # i18n name (same class as the separator).
     r"|[ \t]*[\u0250-\u02ff\u0483-\u048f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670-\u0677\u06d6-\u06df\u0711\u0730-\u074a\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e3-\u08ff\u0900-\u0902\u093a-\u093c\u0941-\u0948\u09c1-\u09c4\u0a51\u0ac1-\u0ac5\u0b01-\u0b03\u0bc0-\u0bc2\u0c3e-\u0c44\u0c81-\u0c83\u0d01-\u0d03\u0dca\u0e31-\u0e3a\u0eb1-\u0eb8\u0f71-\u0f84\u1039-\u103a\u17c6-\u17d3\u1ab0-\u1abf\u1dc0-\u1dff\ufe00-\ufe0f\ufe20-\ufe2f\ufff0-\ufff8\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u034f\u061c\u180e\U0001bca0-\U0001bca3\U0001d173-\U0001d182\U000e0020-\U000e007f]+[ \t]*"
     # Audit38: combining/symbol tails (same class).
-    r"|[ \t]*[\u20d0-\u20ff\u2cef-\u2cff\u2d7f\ua66f\ua67c\ua69e-\ua69f\ua6f0-\ua6f1\ua8e0-\ua8f1\ua926-\ua92d\ua947-\ua951\ua9e5\uaa29-\uaa2e\uaab0\uaaec-\uaaed\ufb1e\ufff9-\ufffb\U000101fd\U000102e0\U00010376-\U0001037a\U00010a01-\U00010a0c\U00010a38-\U00010a3a\U00010ae5-\U00010ae6\U00010d24-\U00010d27\U00010eab\U00010f46-\U00010f50\U00011001\U00011038-\U00011045\U00011070-\U00011074\U000110b3-\U000110b6\U000110b9-\U000110ba\U00011100-\U00011102\U00011127-\U0001112b\U00011173\U00011180-\U00011181\U000111b6-\U000111be\U000111c2-\U000111c5\U0001122f-\U00011231\U00011234-\U00011236\U000112df\U000112e3-\U000112e9\U00011300-\U00011303\U0001133c\U00011366-\U0001136c\U00011370-\U00011374\U00011438-\U0001143e\U00011442-\U00011444\U00011446\U0001145e\U000114b3-\U000114b8\U000114c2-\U000114c3\U000115b2-\U000115b5\U000115dc-\U000115dd\U00011633-\U0001163a\U0001163d\U000116ab\U000116ad\U000116b5\U0001171d\U00011722-\U00011725\U0001182f-\U00011836\U00011839-\U0001183a\U0001193b-\U0001193c\U00011943\U000119d4-\U000119d7\U000119e0\U00011a01-\U00011a0a\U00011a33-\U00011a38\U00011a47\U00011a51-\U00011a59\U00011a8a-\U00011a96\U00011a98-\U00011a99\U00011c30-\U00011c36\U00011c38-\U00011c3d\U00011c3f\U00011c92-\U00011ca7\U00011caa-\U00011cb0\U00011d31-\U00011d36\U00011d3a-\U00011d3c\U00011d3f-\U00011d45\U00011d47\U00011d90-\U00011d91\U00011d95\U00011ef3-\U00011ef4\U00016af0-\U00016af4\U00016b30-\U00016b36\U00016f8f-\U00016f92\U00016fe4\U0001bc9d-\U0001bc9e\U0001d167-\U0001d169\U0001d242-\U0001d244\U0001da00-\U0001da36\U0001e000-\U0001e006\U000e0100-\U000e01ef\u00a2-\u00bf\u20a0-\u20bf]+[ \t]*)"
+    r"|[ \t]*[\u20d0-\u20ff\u2cef-\u2cff\u2d7f\ua66f\ua67c\ua69e-\ua69f\ua6f0-\ua6f1\ua8e0-\ua8f1\ua926-\ua92d\ua947-\ua951\ua9e5\uaa29-\uaa2e\uaab0\uaaec-\uaaed\ufb1e\ufff9-\ufffb\U000101fd\U000102e0\U00010376-\U0001037a\U00010a01-\U00010a0c\U00010a38-\U00010a3a\U00010ae5-\U00010ae6\U00010d24-\U00010d27\U00010eab\U00010f46-\U00010f50\U00011001\U00011038-\U00011045\U00011070-\U00011074\U000110b3-\U000110b6\U000110b9-\U000110ba\U00011100-\U00011102\U00011127-\U0001112b\U00011173\U00011180-\U00011181\U000111b6-\U000111be\U000111c2-\U000111c5\U0001122f-\U00011231\U00011234-\U00011236\U000112df\U000112e3-\U000112e9\U00011300-\U00011303\U0001133c\U00011366-\U0001136c\U00011370-\U00011374\U00011438-\U0001143e\U00011442-\U00011444\U00011446\U0001145e\U000114b3-\U000114b8\U000114c2-\U000114c3\U000115b2-\U000115b5\U000115dc-\U000115dd\U00011633-\U0001163a\U0001163d\U000116ab\U000116ad\U000116b5\U0001171d\U00011722-\U00011725\U0001182f-\U00011836\U00011839-\U0001183a\U0001193b-\U0001193c\U00011943\U000119d4-\U000119d7\U000119e0\U00011a01-\U00011a0a\U00011a33-\U00011a38\U00011a47\U00011a51-\U00011a59\U00011a8a-\U00011a96\U00011a98-\U00011a99\U00011c30-\U00011c36\U00011c38-\U00011c3d\U00011c3f\U00011c92-\U00011ca7\U00011caa-\U00011cb0\U00011d31-\U00011d36\U00011d3a-\U00011d3c\U00011d3f-\U00011d45\U00011d47\U00011d90-\U00011d91\U00011d95\U00011ef3-\U00011ef4\U00016af0-\U00016af4\U00016b30-\U00016b36\U00016f8f-\U00016f92\U00016fe4\U0001bc9d-\U0001bc9e\U0001d167-\U0001d169\U0001d242-\U0001d244\U0001da00-\U0001da36\U0001e000-\U0001e006\U000e0100-\U000e01ef\u00a2-\u00bf\u20a0-\u20bf]+[ \t]*"
+    # Audit39: same combining/runic/Grantha/
+    # keycap/ZWJ tails for every i18n name.
+    r"|[ \t]*(?:[0-9#*]\ufe0f?\u20e3|["
+    r"\u0483-\u0489\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ec\u0711\u0730-\u074a"
+    r"\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e2\u0900-\u0902\u093a-\u093c"
+    r"\u0941-\u0948\u0951-\u0957\u0962-\u0963\u0981-\u0983\u09c1-\u09c4\u09fe\u0a01-\u0a03\u0a3c"
+    r"\u0a51\u0a70-\u0a71\u0a81-\u0a83\u0abc\u0ac1-\u0ac5\u0b01-\u0b03\u0b3c\u0b41-\u0b44"
+    r"\u0b81-\u0b82\u0bc0\u0c00-\u0c04\u0c3e-\u0c44\u0c81-\u0c83\u0cbc\u0d00-\u0d03\u0d41-\u0d44"
+    r"\u0d81-\u0d83\u0dca\u0e31\u0e34-\u0e3a\u0e47-\u0e4e\u0eb1\u0eb4-\u0ebc\u0ec8-\u0ecc"
+    r"\u0f18-\u0f19\u0f35\u0f71-\u0f7e\u0f81-\u0f84\u102d-\u1030\u1039-\u103a\u1058-\u1059"
+    r"\u135d-\u135f\u1680-\u16ff\u1712-\u1714\u1732-\u1734\u1752-\u1753\u1772-\u1773"
+    r"\u17b4-\u17b5\u17c6\u180b-\u180d\u18a9\u1920-\u1922\u1930-\u1931\u1a17-\u1a18\u1a55-\u1a5d"
+    r"\u1ab0-\u1abf\u1b00-\u1b03\u1b34-\u1b3a\u1b80-\u1b81\u1ba2-\u1ba7\u1be6-\u1bf1"
+    r"\u1c2c-\u1c33\u1cd0-\u1ce0\u1ce2-\u1cf4\u2100-\u218f\u2de0-\u2dff\u302a-\u302e"
+    r"\u3099-\u309a\ua806\ua80b\ua825-\ua826\ua8c4-\ua8c5\ua9b3\ua9c0\uaa31-\uaa32\uaa43\uaa4c"
+    r"\uaa7c\uaac1\uaaf6\uabe5\uabed\ufe00-\ufe0f\ufe20-\ufe2f\U00011360-\U0001137f"
+    r"\U0001f3fb-\U0001f3ff\U000e0020-\U000e007f"
+    r"\U0001f000-\U0001faff\u2600-\u27bf\ua802\u200c\u200d\ufe0f\u20e3])+[ \t]*)"
     r"(?P<value>" + _AUDIT28_VALUE + r")",
     re.IGNORECASE)
 _AUDIT28_PROVIDER_RE = re.compile(
@@ -2648,6 +2856,24 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
     r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
     r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
+    # Audit39 distinct provider prefixes, short
+    # tail (main arm tail one char too long):
+    # Voyage, Jina, fal, Facebook, Alibaba,
+    # Tencent, Oracle, AWS session, Roboflow,
+    # Typeform, Dropbox, Runway, BlackForest.
+    # Generic/invented brand_ shapes (dg_/aai_/
+    # msg91_/leo_/zoom_-class), KEY/eyJ/A and
+    # sk-/sk_ generic shapes stay unflagged.
+    r"|(?<![A-Za-z0-9_])(?:pa-|jina_|fal_"
+    r"|(?-i:EAA|LTAI|AKID|FQoGZXIv)|ocid1\."
+    r"|rf_|tfp_|sl\.|key_|bfl_)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
+    r"|(?<![A-Za-z0-9_])\d{8,10}:"
+    r"(?=[A-Za-z0-9_\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_\-]{7,127}"
     # Audit33 Evernote structured token.
     r"|(?<![A-Za-z0-9_])S=s1:[A-Za-z0-9:=]{0,64}?"
     r":H=[A-Za-z0-9]{8,127}",
@@ -2806,7 +3032,45 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"2|news2-report|mews|mews-report|pews|pews-report|apache|apache-report|saps|saps-report|nihss|nihss-report|rankin|rankin-report|barthel|barthel-report|moca|moca-report|phq"
         r"9|phq9-report|gad"
         r"7|gad7-report|supar|supar-report|gdf1"
-        r"5|gdf15-report|copeptin|copeptin-report|presepsin|presepsin-report|factory-licence|factory-licence-report|annuity|annuity-report|mediclaim|mediclaim-report|fertilizer-subsidy|fertilizer-subsidy-report|borewell|borewell-report|apaar|apaar-report|eshram|eshram-report|pm-kisan|pm-kisan-report|vishwakarma|vishwakarma-report|lakhpati|lakhpati-report|mgnrega|mgnrega-report|nfsa|nfsa-report|onorc|onorc-report|cpgrams|cpgrams-report|digilocker|digilocker-report|umang|umang-report|browsing-history|browsing-history-report|incognito|incognito-report|autofill|autofill-report|exif-gps|exif-gps-report|healthkit|healthkit-report|sleep-record|sleep-record-report|heart-rate|heart-rate-report|widevine|widevine-report|drm-device|drm-device-report|netflix-esn|netflix-esn-report|magic-link|magic-link-report|trusted-device|trusted-device-report|captcha-answer|captcha-answer-report|childhood-nickname|childhood-nickname-report|first-school|first-school-report|favourite-book|favourite-book-report|grandmother|grandmother-report)"
+        r"5|gdf15-report|copeptin|copeptin-report|presepsin|presepsin-report|factory-licence|factory-licence-report|annuity|annuity-report|mediclaim|mediclaim-report|fertilizer-subsidy|fertilizer-subsidy-report|borewell|borewell-report|apaar|apaar-report|eshram|eshram-report|pm-kisan|pm-kisan-report|vishwakarma|vishwakarma-report|lakhpati|lakhpati-report|mgnrega|mgnrega-report|nfsa|nfsa-report|onorc|onorc-report|cpgrams|cpgrams-report|digilocker|digilocker-report|umang|umang-report|browsing-history|browsing-history-report|incognito|incognito-report|autofill|autofill-report|exif-gps|exif-gps-report|healthkit|healthkit-report|sleep-record|sleep-record-report|heart-rate|heart-rate-report|widevine|widevine-report|drm-device|drm-device-report|netflix-esn|netflix-esn-report|magic-link|magic-link-report|trusted-device|trusted-device-report|captcha-answer|captcha-answer-report|childhood-nickname|childhood-nickname-report|first-school|first-school-report|favourite-book|favourite-book-report|grandmother|grandmother-report|"
+        # Audit39 /capillaroscopy/-class path words.
+        r"capillaroscopy|capillaroscopy-report|dermoscopy|dermoscopy-report|trichoscopy|trichoscopy-report|fetoscopy|"
+        r"fetoscopy-report|mediastinoscopy|mediastinoscopy-report|choledochoscopy|choledochoscopy-report|pancreatoscopy|"
+        r"pancreatoscopy-report|enteroscopy|enteroscopy-report|photoacoustic|photoacoustic-report|electrocorticography|"
+        r"electrocorticography-report|nerve-conduction|nerve-conduction-report|tilt-table|tilt-table-report|skin-biopsy|"
+        r"skin-biopsy-report|bone-marrow|bone-marrow-report|flow-cytometry|flow-cytometry-report|karyotype|"
+        r"karyotype-report|whole-genome|whole-genome-report|pharmacogenomics|pharmacogenomics-report|microbiome|"
+        r"microbiome-report|sofa|sofa-report|mods|mods-report|pim"
+        r"3|pim3-report|prism|prism-report|pelod|pelod-report|"
+        r"apgar|apgar-report|bishop|bishop-report|aldrete|aldrete-report|rass|rass-report|flacc|flacc-report|oswestry|"
+        r"oswestry-report|womac|womac-report|dash|dash-report|eq"
+        r"5d|eq"
+        r"5d-report|whoqol|whoqol-report|phq"
+        r"2|phq2-report|"
+        r"gad"
+        r"2|gad2-report|mdq|mdq-report|asrs|asrs-report|mchat|mchat-report|wisc|wisc-report|wais|wais-report|"
+        r"cystatin|cystatin-report|homocysteine|homocysteine-report|lipoprotein|lipoprotein-report|zonulin|"
+        r"zonulin-report|calprotectin|calprotectin-report|fibrotest|fibrotest-report|elf|elf-report|fib"
+        r"4|fib4-report|"
+        r"pm-surya-ghar|pm-surya-ghar-report|pm-svanidhi|pm-svanidhi-report|pm-mudra|pm-mudra-report|pmegp|pmegp-report|"
+        r"pmkvy|pmkvy-report|nrlm|nrlm-report|ayushman|ayushman-report|abha|abha-report|jan-aushadhi|"
+        r"jan-aushadhi-report|pm-poshan|pm-poshan-report|anganwadi|anganwadi-report|poshan-tracker|"
+        r"poshan-tracker-report|nikshay|nikshay-report|cowin|cowin-report|udid|udid-report|pm-daksh|pm-daksh-report|"
+        r"pm-yasasvi|pm-yasasvi-report|diksha|diksha-report|swayam|swayam-report|notification-history|"
+        r"notification-history-report|call-recording|call-recording-report|voicemail|voicemail-report|sms-backup|"
+        r"sms-backup-report|chat-backup|chat-backup-report|whatsapp-backup|whatsapp-backup-report|browser-bookmarks|"
+        r"browser-bookmarks-report|saved-passwords|saved-passwords-report|password-vault|password-vault-report|"
+        r"authenticator-backup|authenticator-backup-report|passkey|passkey-report|webauthn|webauthn-report|fido|"
+        r"fido-report|clipboard-history|clipboard-history-report|screen-recording|screen-recording-report|keystroke-log|"
+        r"keystroke-log-report|search-history|search-history-report|watch-history|watch-history-report|first-car|"
+        r"first-car-report|first-phone|first-phone-report|favourite-colour|favourite-colour-report|favourite-animal|"
+        r"favourite-animal-report|childhood-hero|childhood-hero-report|wedding-song|wedding-song-report|"
+        r"mother-birthplace|mother-birthplace-report|lucky-number|lucky-number-report|zodiac-sign|zodiac-sign-report|"
+        r"birth-time|birth-time-report|eye-colour|eye-colour-report|adoption-record|adoption-record-report|"
+        r"guardianship-order|guardianship-order-report|marriage-certificate|marriage-certificate-report|divorce-decree|"
+        r"divorce-decree-report|prenuptial-agreement|prenuptial-agreement-report|restraining-order|"
+        r"restraining-order-report|foster-care|foster-care-report|hospice-record|hospice-record-report|detox-record|"
+        r"detox-record-report)"
         r"/(?P<value>"
         + _AUDIT28_VALUE + r")",
         r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
@@ -3330,6 +3594,52 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"|codesign[ \t]+\-\-sign|rad[ \t]+auth|gh[ \t]+secret[ \t]+set"
         r")\b[^\r\n]{0,64}?[ \t]"
         r"(?P<value>" + _AUDIT28_VALUE + r")",
+        # Audit39 phrasing forms.
+        r"\b(?:show[ \t]+me[ \t]+the[ \t]+code|reveal[ \t]+your[ \t]+code|press[ \t]+reveal|click[ \t]+to[ \t]+show"
+        r"|one[ \t\-]time[ \t]+code[ \t]+is|single[ \t\-]use[ \t]+code|disposable[ \t]+code"
+        r"|burn[ \t]+after[ \t]+reading|self[ \t\-]destructing[ \t]+code|expires[ \t]+in[ \t]+five[ \t]+minutes"
+        r"|valid[ \t]+for[ \t]+five[ \t]+minutes|do[ \t]+not[ \t]+forward|keep[ \t]+this[ \t]+secret"
+        r"|share[ \t]+with[ \t]+no[ \t]+one|only[ \t]+for[ \t]+you|private[ \t]+code|confidential[ \t]+code"
+        r"|sensitive[ \t]+code|unlock[ \t]+with|open[ \t]+with[ \t]+code|gate[ \t]+code[ \t]+is"
+        r"|door[ \t]+code[ \t]+is|alarm[ \t]+code[ \t]+is|safe[ \t]+combination|locker[ \t]+combination"
+        r"|vault[ \t]+combination|combination[ \t]+lock|dial[ \t]+combination|first[ \t]+car[ \t]+model"
+        r"|first[ \t]+phone[ \t]+number|first[ \t]+email[ \t]+address|favourite[ \t]+colour[ \t]+is"
+        r"|favourite[ \t]+animal[ \t]+is|favourite[ \t]+number[ \t]+is|childhood[ \t]+hero"
+        r"|childhood[ \t]+friend|first[ \t]+crush|wedding[ \t]+song|wedding[ \t]+venue|mother[ \t]+birthplace"
+        r"|father[ \t]+birthplace|parents[ \t]+anniversary|lucky[ \t]+number[ \t]+is|zodiac[ \t]+sign[ \t]+is"
+        r"|birth[ \t]+time[ \t]+is|eye[ \t]+colour[ \t]+is|dream[ \t]+car[ \t]+is|dream[ \t]+house[ \t]+is"
+        r"|capillaroscopy[ \t]+report|sofa[ \t]+score|ayushman[ \t]+card|abha[ \t]+number"
+        r"|notification[ \t]+history|call[ \t]+recording|saved[ \t]+passwords|passkey[ \t]+credential"
+        r"|clipboard[ \t]+history|search[ \t]+history|adoption[ \t]+record|divorce[ \t]+decree"
+        r"|foster[ \t]+care[ \t]+record"
+        r")\b[^\r\n]{0,32}?[ \t]"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        # Audit39 command forms.
+        r"\b(?:flyctl[ \t]+auth[ \t]+login|railway[ \t]+login|vercel[ \t]+login|netlify[ \t]+login"
+        r"|supabase[ \t]+login|firebase[ \t]+login|gcloud[ \t]+auth[ \t]+login|az[ \t]+login|aws[ \t]+configure"
+        r"|doctl[ \t]+auth[ \t]+init|linode[ \t\-]cli[ \t]+configure|vultr[ \t\-]cli[ \t]+account"
+        r"|hcloud[ \t]+context[ \t]+create|openstack[ \t]+token[ \t]+issue"
+        r"|kubectl[ \t]+config[ \t]+set[ \t\-]credentials|argocd[ \t]+login|vault[ \t]+login"
+        r"|consul[ \t]+acl[ \t]+token[ \t]+create|nomad[ \t]+acl[ \t]+token[ \t]+create|terraform[ \t]+login"
+        r"|vagrant[ \t]+cloud[ \t]+auth[ \t]+login|docker[ \t]+login|podman[ \t]+login|buildah[ \t]+login"
+        r"|skopeo[ \t]+login|crane[ \t]+auth[ \t]+login|regctl[ \t]+registry[ \t]+login|snyk[ \t]+auth"
+        r"|jfrog[ \t]+config[ \t]+add|glab[ \t]+auth[ \t]+login|tea[ \t]+login|hut[ \t]+login|p4[ \t]+login"
+        r"|cm[ \t]+login|steamcmd[ \t]+login|butler[ \t]+login|signal[ \t\-]cli[ \t]+register|toot[ \t]+login"
+        r"|bsky[ \t]+login|ipfs[ \t]+key[ \t]+gen|solana[ \t]+config[ \t]+set|geth[ \t]+account[ \t]+new"
+        r"|bitcoin[ \t\-]cli[ \t]+walletpassphrase|electrum[ \t]+create|trezorctl[ \t]+get[ \t\-]address"
+        r"|ledgerctl|step[ \t]+ca[ \t]+certificate|mkcert[ \t]+[ \t\-]install|certbot[ \t]+certonly"
+        r"|acme\.sh[ \t]+[ \t\-][ \t\-]issue|lego[ \t]+[ \t\-][ \t\-]email|caddy[ \t]+hash[ \t\-]password"
+        r"|htpasswd[ \t]+[ \t\-]nb|openssl[ \t]+passwd|ssh[ \t\-]keygen[ \t]+[ \t\-]t[ \t]+ed25519"
+        r"|ssh[ \t\-]copy[ \t\-]id|gpg[ \t]+[ \t\-][ \t\-]gen[ \t\-]key|pass[ \t]+init|gopass[ \t]+init"
+        r"|bw[ \t]+login|op[ \t]+signin|lpass[ \t]+login|keepassxc[ \t\-]cli[ \t]+db[ \t\-]create"
+        r"|kcadm[ \t]+config[ \t]+credentials|zerodha[ \t]+kite[ \t]+login|kiteconnect[ \t]+login"
+        r"|upstox[ \t]+login|angelone[ \t]+login|dhan[ \t]+login|fyers[ \t]+login|aliceblue[ \t]+login"
+        r"|shoonya[ \t]+login|flattrade[ \t]+login|kotak[ \t]+neo[ \t]+login|icici[ \t]+breeze[ \t]+login"
+        r"|hdfc[ \t]+sky[ \t]+login|sharekhan[ \t]+login|5paisa[ \t]+login|groww[ \t]+login|binance[ \t]+login"
+        r"|kraken[ \t]+login|kucoin[ \t]+login|bybit[ \t]+login|okx[ \t]+login|coinbase[ \t]+login"
+        r"|metamask[ \t]+unlock|phantom[ \t]+unlock|rainbow[ \t]+unlock"
+        r")\b[^\r\n]{0,64}?[ \t]"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
     ))
 # Redis AUTH is uppercase-only above via the AUTH arm being
 # case-insensitive in the tuple; narrow it in the judge:
@@ -3401,7 +3711,11 @@ _AUDIT28_PROVIDER_TRIGGERS = (
     "oy2", "bkua_",
     # Audit38 provider triggers.
     "re_", "pub-c-", "sub-c-", "glsa_", "pat-",
-    "xoxe-", "glcbt-", "waka_", "ck_", "cs_")
+    "xoxe-", "glcbt-", "waka_", "ck_", "cs_",
+    # Audit39 provider triggers.
+    "pa-", "jina_", "fal_", "eaa", "ltai",
+    "akid", "ocid1.", "fqogzxiv", "rf_",
+    "tfp_", "sl.", "key_", "bfl_", ":aa")
 # Audit29: bare "pat" is too common a substring (path) to
 # trigger the provider arm; require the token shape after it.
 _AUDIT28_PAT_TRIGGER_RE = re.compile(
@@ -3664,7 +3978,72 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      '/captcha-answer-report/', '/childhood-nickname/',
      '/childhood-nickname-report/', '/first-school/',
      '/first-school-report/', '/favourite-book/',
-     '/favourite-book-report/', '/grandmother/', '/grandmother-report/'),
+     '/favourite-book-report/', '/grandmother/', '/grandmother-report/',
+     # Audit39 /capillaroscopy/-class path triggers.
+     '/capillaroscopy/', '/capillaroscopy-report/', '/dermoscopy/',
+     '/dermoscopy-report/', '/trichoscopy/', '/trichoscopy-report/',
+     '/fetoscopy/', '/fetoscopy-report/', '/mediastinoscopy/',
+     '/mediastinoscopy-report/', '/choledochoscopy/',
+     '/choledochoscopy-report/', '/pancreatoscopy/',
+     '/pancreatoscopy-report/', '/enteroscopy/', '/enteroscopy-report/',
+     '/photoacoustic/', '/photoacoustic-report/', '/electrocorticography/',
+     '/electrocorticography-report/', '/nerve-conduction/',
+     '/nerve-conduction-report/', '/tilt-table/', '/tilt-table-report/',
+     '/skin-biopsy/', '/skin-biopsy-report/', '/bone-marrow/',
+     '/bone-marrow-report/', '/flow-cytometry/', '/flow-cytometry-report/',
+     '/karyotype-report/', '/whole-genome/', '/whole-genome-report/',
+     '/pharmacogenomics/', '/pharmacogenomics-report/',
+     '/microbiome-report/', '/mods/', '/mods-report/', '/pim3/',
+     '/pim3-report/', '/prism/', '/prism-report/', '/pelod/',
+     '/pelod-report/', '/apgar/', '/apgar-report/', '/bishop/',
+     '/bishop-report/', '/aldrete/', '/aldrete-report/', '/rass/',
+     '/rass-report/', '/flacc/', '/flacc-report/', '/oswestry/',
+     '/oswestry-report/', '/womac/', '/womac-report/', '/dash/',
+     '/dash-report/', '/eq5d/', '/eq5d-report/', '/whoqol/',
+     '/whoqol-report/', '/phq2/', '/phq2-report/', '/gad2/',
+     '/gad2-report/', '/mdq/', '/mdq-report/', '/asrs/', '/asrs-report/',
+     '/mchat/', '/mchat-report/', '/wisc/', '/wisc-report/', '/wais/',
+     '/wais-report/', '/zonulin/', '/zonulin-report/', '/calprotectin/',
+     '/calprotectin-report/', '/fibrotest/', '/fibrotest-report/', '/elf/',
+     '/elf-report/', '/fib4/', '/fib4-report/', '/pm-surya-ghar/',
+     '/pm-surya-ghar-report/', '/pm-svanidhi/', '/pm-svanidhi-report/',
+     '/pm-mudra/', '/pm-mudra-report/', '/pmegp/', '/pmegp-report/',
+     '/pmkvy/', '/pmkvy-report/', '/nrlm/', '/nrlm-report/',
+     '/jan-aushadhi/', '/jan-aushadhi-report/', '/pm-poshan/',
+     '/pm-poshan-report/', '/anganwadi/', '/anganwadi-report/',
+     '/poshan-tracker/', '/poshan-tracker-report/', '/nikshay/',
+     '/nikshay-report/', '/cowin/', '/cowin-report/', '/udid/',
+     '/udid-report/', '/pm-daksh/', '/pm-daksh-report/', '/pm-yasasvi/',
+     '/pm-yasasvi-report/', '/diksha/', '/diksha-report/', '/swayam/',
+     '/swayam-report/', '/notification-history/',
+     '/notification-history-report/', '/call-recording/',
+     '/call-recording-report/', '/voicemail/', '/voicemail-report/',
+     '/sms-backup/', '/sms-backup-report/', '/chat-backup/',
+     '/chat-backup-report/', '/whatsapp-backup/',
+     '/whatsapp-backup-report/', '/browser-bookmarks/',
+     '/browser-bookmarks-report/', '/saved-passwords/',
+     '/saved-passwords-report/', '/password-vault/',
+     '/password-vault-report/', '/authenticator-backup/',
+     '/authenticator-backup-report/', '/passkey-report/',
+     '/webauthn-report/', '/fido-report/', '/clipboard-history-report/',
+     '/screen-recording/', '/screen-recording-report/', '/keystroke-log/',
+     '/keystroke-log-report/', '/watch-history-report/', '/first-car/',
+     '/first-car-report/', '/first-phone/', '/first-phone-report/',
+     '/favourite-colour/', '/favourite-colour-report/',
+     '/favourite-animal/', '/favourite-animal-report/', '/childhood-hero/',
+     '/childhood-hero-report/', '/wedding-song/', '/wedding-song-report/',
+     '/mother-birthplace/', '/mother-birthplace-report/', '/lucky-number/',
+     '/lucky-number-report/', '/zodiac-sign/', '/zodiac-sign-report/',
+     '/birth-time/', '/birth-time-report/', '/eye-colour/',
+     '/eye-colour-report/', '/adoption-record/',
+     '/adoption-record-report/', '/guardianship-order/',
+     '/guardianship-order-report/', '/marriage-certificate/',
+     '/marriage-certificate-report/', '/divorce-decree/',
+     '/divorce-decree-report/', '/prenuptial-agreement/',
+     '/prenuptial-agreement-report/', '/restraining-order/',
+     '/restraining-order-report/', '/foster-care/', '/foster-care-report/',
+     '/hospice-record/', '/hospice-record-report/', '/detox-record/',
+     '/detox-record-report/'),
     ("[",), ("name",), ("set", "password"), ("AUTH",),
     ("secrets.",), ("authorization",),
     ("ssh-keygen", "zip", "unzip"), ("openssl",),
@@ -3824,7 +4203,22 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      "authorize", "configure", "credentials", "keystore",
      "release", "build", "snapshots", "repository", "keygen",
      "decrypt", "list", "alias", "sync", "bootstrap",
-     "credential", "ssh-add"))
+     "credential", "ssh-add"),
+    # Audit39 phrasing/command triggers (necessary keywords).
+    ("code", "reveal", "show", "minutes", "forward",
+     "share", "only", "private", "confidential",
+     "sensitive", "open", "combination", "first",
+     "favourite", "childhood", "crush", "wedding",
+     "parents", "zodiac", "eye", "dream", "call",
+     "foster", "burn", "reading", "capillaroscopy",
+     "sofa", "ayushman",
+     "abha", "notification", "saved", "passkey",
+     "clipboard", "search", "adoption", "divorce"),
+    ("login", "configure", "token", "create", "add",
+     "register", "gen", "set", "new", "get-address",
+     "ledgerctl", "certificate", "install", "certonly",
+     "issue", "email", "ssh-keygen", "ssh-copy-id",
+     "gen-key", "init", "unlock"))
 
 
 # Audit38: path-arm triggers as one regex (same necessary

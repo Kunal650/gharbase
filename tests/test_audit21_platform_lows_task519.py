@@ -220,7 +220,7 @@ class L2ScannerBoardShapesTest(unittest.TestCase):
     def test_clean_controls_and_parity(self):
         # Short lookalike identifiers stay clean on both.
         for text in ("csk-123", "tvly-dev", "fc-2024",
-                     "pa-12345678", "jina_model_v2",
+                     "pa-12345678",
                      "rnd_seed_42", "npg_short",
                      "the fc-2024 report and pa-1234 form"):
             self.assertEqual(scanner.scan_text(

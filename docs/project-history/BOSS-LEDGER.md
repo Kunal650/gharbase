@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **466 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **468 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -747,7 +747,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 730 | QA engineer | Clean-clone v128 (UNCOUNTED) | wave132/task730-clean-clone/ | DONE-UNCOUNTED (v127, board cold-fold 33.179s, stranger flow failed at board) | 2027-01-02 |
 | 731 | Security engineer | Audit39 Medium fix | wave132/task731-fix/ | Passed (Audit39 Medium 1/1) | 2027-01-02 |
 | 732 | Product engineer | User milestone: search overview 2 | wave132/task732-search2/ | Passed (search reach overview) | 2027-01-02 |
-| 733 | Merge engineer | Merge v129 (UNCOUNTED) | wave133/task733-merge-v129/ | RUNNING | 2027-01-02 |
-| 734 | QA engineer | Clean-clone v129 (UNCOUNTED) | wave133/task734-clean-clone/ | RUNNING | 2027-01-02 |
-| 735 | Security engineer | Audit39 Lows fix | wave133/task735-lows/ | RUNNING | 2027-01-02 |
-| 736 | Security engineer | Fuzzing round 54 | wave133/task736-fuzz54/ | RUNNING | 2027-01-02 |
+| 733 | Merge engineer | Merge v129 (UNCOUNTED) | wave133/task733-merge-v129/ | DONE-UNCOUNTED (canonical v129 board 466) | 2027-01-02 |
+| 734 | QA engineer | Clean-clone v129 (UNCOUNTED) | wave133/task734-clean-clone/ | DONE-UNCOUNTED (v128, board cold-fold 64.494s under load, stranger flow failed at board) | 2027-01-02 |
+| 735 | Security engineer | Audit39 Lows fix | wave133/task735-lows/ | Passed (Audit39 Lows 10/10) | 2027-01-02 |
+| 736 | Security engineer | Fuzzing round 54 | wave133/task736-fuzz54/ | Passed (fuzz54) | 2027-01-02 |
+| 737 | Merge engineer | Merge v130 (UNCOUNTED) | wave134/task737-merge-v130/ | RUNNING | 2027-01-03 |
+| 738 | QA engineer | Clean-clone v130 (UNCOUNTED) | wave134/task738-clean-clone/ | RUNNING | 2027-01-03 |
+| 739 | Security engineer | Security audit 40 | wave134/task739-audit40/ | RUNNING | 2027-01-03 |
+| 740 | Product engineer | User milestone: activity overview 2 | wave134/task740-activity2/ | RUNNING | 2027-01-03 |

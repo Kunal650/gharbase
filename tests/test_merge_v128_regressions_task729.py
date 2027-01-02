@@ -12,9 +12,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV128(unittest.TestCase):
-    def test_board_464(self):
+    def test_board_466(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("464 / 10,000", board)
+        self.assertIn("466 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -39,7 +39,7 @@ class MergeV128(unittest.TestCase):
         self.assertIn("clearRrOv", app)
         self.assertIn("report-rhythm-overview", app)
         index = (ROOT / "gharbase/dashboard/index.html").read_text()
-        self.assertEqual(index.count("<section"), 48)
+        self.assertEqual(index.count("<section"), 49)
         for rel in ("gharbase/dashboard/app.js",
                     "gharbase/dashboard/index.html",
                     "CHANGELOG.md"):
@@ -49,7 +49,7 @@ class MergeV128(unittest.TestCase):
         for rel in ("README.md", "SECURITY.md"):
             text = (ROOT / rel).read_text()
             self.assertIn("Audit39", text)
-            self.assertIn("findings open", text)
+            self.assertIn("Medium fixed Task 731", text)
             self.assertIn(
                 "Medium fixed Task 719, Lows fixed Task 723", text)
 

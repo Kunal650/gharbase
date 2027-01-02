@@ -24,9 +24,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV118(unittest.TestCase):
-    def test_board_464(self):
+    def test_board_466(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("464 / 10,000", board)
+        self.assertIn("466 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -63,7 +63,7 @@ class MergeV118(unittest.TestCase):
             src = (ROOT / rel).read_text()
             self.assertIn(
                 '_AUDIT28_PROVIDER_NONINITIAL_TRIGGERS = '
-                '("-us", ":fx", "!aq")', src, rel)
+                '("-us", ":fx", "!aq", ":aa")', src, rel)
             for trigger in ('"dp.sa."', '"hvb."', '"pul-"',
                             '"sqa_"', '"squ_"', '"ico-"'):
                 self.assertIn(trigger, src, (rel, trigger))

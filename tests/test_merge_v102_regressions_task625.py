@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 class MergeV102(unittest.TestCase):
     def test_board_424(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("464 / 10,000", board)
+        self.assertIn("466 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -38,8 +38,8 @@ class MergeV102(unittest.TestCase):
         self.assertEqual(app.count('"users-overview": "usov-title"'), 1)
         self.assertEqual(
             app.count('"settings-overview": "setov-title"'), 1)
-        self.assertEqual(html.count("<section"), 48)
-        self.assertEqual(html.count("</section>"), 48)
+        self.assertEqual(html.count("<section"), 49)
+        self.assertEqual(html.count("</section>"), 49)
         self.assertEqual(app.count("function clearSetOv"), 1)
         self.assertEqual(app.count("function clearUsOv"), 1)
 
