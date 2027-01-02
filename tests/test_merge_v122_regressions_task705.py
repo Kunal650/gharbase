@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV122(unittest.TestCase):
-    def test_board_452(self):
+    def test_board_454(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("452 / 10,000", board)
+        self.assertIn("454 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -38,8 +38,8 @@ class MergeV122(unittest.TestCase):
         self.assertIn("storage-health-overview", app)
         self.assertIn("clearSthOv", app)
         html = (ROOT / "gharbase/dashboard/index.html").read_text()
-        self.assertEqual(html.count("<section"), 44)
-        self.assertEqual(html.count("</section>"), 44)
+        self.assertEqual(html.count("<section"), 45)
+        self.assertEqual(html.count("</section>"), 45)
         for rel in ("gharbase/dashboard/app.js",
                     "gharbase/dashboard/index.html"):
             self.assertNotIn("<<<<<<<", (ROOT / rel).read_text())
@@ -47,10 +47,10 @@ class MergeV122(unittest.TestCase):
     def test_audit37_status_docs(self):
         readme = (ROOT / "README.md").read_text()
         self.assertIn("Wave 125 Task 703 Audit37", readme)
-        self.assertIn("findings open", readme)
+        self.assertIn("Medium fixed Task 707, Lows open", readme)
         security = (ROOT / "SECURITY.md").read_text()
         self.assertIn("Wave 125 Task 703 Audit37", security)
-        self.assertIn("findings open", security)
+        self.assertIn("Medium fixed Task 707, Lows open", security)
 
 
 if __name__ == "__main__":

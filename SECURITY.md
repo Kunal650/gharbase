@@ -139,7 +139,7 @@ canonical v118, Task 687 —
 Medium fixed Task 695, Platform Lows fixed Task 699, Auth+Data Lows (3) open —
 `docs/audits/AUDIT36.md`), and Wave 125 Task 703 Audit37
 (10 findings: 0 Critical, 0 High, 1 Medium, 9 Low;
-findings open —
+Medium fixed Task 707, Lows open —
 `docs/audits/AUDIT37.md`).
 None is an external
 audit, and no real

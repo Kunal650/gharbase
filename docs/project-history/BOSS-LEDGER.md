@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **454 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **456 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -723,7 +723,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 706 | QA engineer | Clean-clone v122 (UNCOUNTED) | wave126/task706-clean-clone/ | DONE-UNCOUNTED (v121, board QA timeout isolated) | 2027-01-02 |
 | 707 | Security engineer | Audit37 Medium fix | wave126/task707-fix/ | Passed (Audit37 Medium 1/1) | 2027-01-02 |
 | 708 | Product engineer | User milestone: jobs overview 2 | wave126/task708-jobs2/ | Passed (jobs queue overview) | 2027-01-02 |
-| 709 | Merge engineer | Merge v123 (UNCOUNTED) | wave127/task709-merge-v123/ | RUNNING | 2027-01-02 |
-| 710 | QA engineer | Clean-clone v123 (UNCOUNTED) | wave127/task710-clean-clone/ | RUNNING | 2027-01-02 |
-| 711 | Security engineer | Audit37 Lows fix | wave127/task711-lows/ | RUNNING | 2027-01-02 |
-| 712 | Security engineer | Fuzzing round 52 | wave127/task712-fuzz52/ | RUNNING | 2027-01-02 |
+| 709 | Merge engineer | Merge v123 (UNCOUNTED) | wave127/task709-merge-v123/ | DONE-UNCOUNTED (canonical v123 board 454) | 2027-01-02 |
+| 710 | QA engineer | Clean-clone v123 (UNCOUNTED) | wave127/task710-clean-clone/ | DONE-UNCOUNTED (v122, board QA timeout isolated) | 2027-01-02 |
+| 711 | Security engineer | Audit37 Lows fix | wave127/task711-lows/ | Passed (Audit37 Lows 9/9 + Audit36 Auth/Data Lows) | 2027-01-02 |
+| 712 | Security engineer | Fuzzing round 52 | wave127/task712-fuzz52/ | Passed (fuzz52) | 2027-01-02 |
+| 713 | Merge engineer | Merge v124 (UNCOUNTED) | wave128/task713-merge-v124/ | RUNNING | 2027-01-02 |
+| 714 | QA engineer | Clean-clone v124 (UNCOUNTED) | wave128/task714-clean-clone/ | RUNNING | 2027-01-02 |
+| 715 | Security engineer | Security audit 38 | wave128/task715-audit38/ | RUNNING | 2027-01-02 |
+| 716 | Product engineer | User milestone: backups overview 2 | wave128/task716-backups2/ | RUNNING | 2027-01-02 |

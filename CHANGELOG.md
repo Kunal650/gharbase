@@ -22,6 +22,67 @@ Honesty notes that apply to every entry below:
   applying the label is not a release. The do-not-publish checklist
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
+
+## Wave 126 — Jobs-queue overview (Task 708, 2027-01-02)
+
+### Added
+
+- Hindi jobs-queue overview (`#/jobs-queue-overview`,
+  admin-only) over the existing jobs aggregate (latest 50),
+  admin health detail and latest report job totals: due-now
+  backlog, wait age, finish pace (1h/24h and per-day
+  estimate), duration shape, retry burden, kind
+  concentration and schedule cadence ahead. Counts, rates
+  and times only; job and schedule names and error text are
+  never stored or rendered. Distinct from Task 576
+  `#/jobs-overview` and Task 644 `#/jobs-health-overview`.
+  Non-admins get an honest note and no fetch; state clears
+  on logout, session death, user switch and non-admin
+  sessions. Zero backend changes.
+
+## Wave 126 — Audit37 platform Medium M1 fix (Task 707, 2027-01-02)
+
+### Security
+
+- Audit37 platform Medium M1 next leak shapes fixed in
+  the shared audit/scanner/board/jobs shape table:
+  elastography/fibroscan/physio-next, liquid-biopsy/
+  germline, Charlson/Braden/Centor-class scores,
+  cystatin/NGAL-class labs, ration-card and
+  driving-licence/vehicle-RC/FASTag/e-way/Form-26AS,
+  girdawari/khewat, Experian/NACH/CKYC, affidavit/
+  arbitration/parole, marksheet/transcript, location/
+  login/session history and security-key/YubiKey/
+  duress/decoy/MAC/Android-ID names (238 probe names,
+  158 imperfect / 97 all-leak → 0/0), IPA/Hebrew/
+  Arabic/Syriac/Tibetan/Indic combining, format and
+  tag separators (277 → 0), entry-code and security-
+  answer/access-number phrasings (48 → 0),
+  fibroscan/experian-class URL paths (174 → 0) plus
+  query/header/CLI forms (116/116/174 → 0), next
+  command forms (bw/op/doppler/infisical/chamber/
+  heroku/gh/glab login class; 100 → 0), distinct
+  provider prefixes with a short tail (Google API/
+  OAuth, Slack/Discord webhooks, AWS, GitHub, GitLab,
+  npm, PyPI, NuGet, Buildkite, Harness, Brevo; 24
+  distinct → 0), next i18n hint/answer/access labels
+  (648 → 0; capitalised labels now judge on every
+  tail) and held-name tails (3,451 + 4,930 → 0).
+  Live jobs: 41/64 next payloads accepted, 40 stored
+  verbatim → 63/64 refused at enqueue, innocent
+  accepted, result screened, scheduler refused.
+  Deliberate exclusions unchanged (invented brand-
+  underscore provider shapes with no distinct real
+  prefix, survey_number, bare discord
+  token.token.token, router/modem/set_top_box/dth,
+  emp_id/badge_number, library_fine/meter_reading,
+  utility bills, sb_publishable_, publishable pk
+  keys, metadata tails, boarding_pass, generic
+  supplier/vendor/mentor/intern-class, public-
+  geography and court/judge labels). Audit37 Lows (9)
+  and Audit36 Auth/Data Lows (3) untouched. Worker
+  branch only; boss verification and merge owed,
+  board unchanged.
 ## Wave 125 — Storage-health overview (Task 704, 2027-01-02)
 
 ### Added

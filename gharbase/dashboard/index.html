@@ -67,6 +67,7 @@
   <a href="#/settings-health-overview" data-nav="settings-health-overview" data-i18n="nav_shhov" hidden>सेटिंग की सेहत</a>
   <a href="#/people-health-overview" data-nav="people-health-overview" data-i18n="nav_phov" hidden>लोगों की सेहत</a>
   <a href="#/schema-health-overview" data-nav="schema-health-overview" data-i18n="nav_schhov" hidden>ढाँचे की सेहत</a>
+  <a href="#/jobs-queue-overview" data-nav="jobs-queue-overview" data-i18n="nav_jqov" hidden>कतार की सेहत</a>
   <a href="#/storage-health-overview" data-nav="storage-health-overview" data-i18n="nav_sthov" hidden>जगह की सेहत</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
@@ -1371,6 +1372,27 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/storage-overview" data-i18n="sthov_open_storage">जगह का हाल page खोलो</a>
         <button type="button" id="sthov-refresh-btn" class="btn ghost" data-i18n="sthov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 708: jobs-queue overview (admin, counts/rates/times)
+       over the jobs aggregate (latest 50) + health + latest
+       report totals: due-now backlog, wait age, finish pace,
+       duration shape, retry burden, schedule cadence ahead.
+       Job/schedule names and error text never rendered.
+       Distinct from Task 576 #/jobs-overview and Task 644
+       #/jobs-health-overview. Non-admins: note, no fetch. -->
+  <section id="view-jobs-queue-overview" class="view" aria-labelledby="jqov-title" hidden>
+    <h2 id="jqov-title" tabindex="-1" data-i18n="jqov_title">कतार की सेहत (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="jqov_note">कामों की कतार कितनी तेज़ चल रही है: कितने काम अभी चलने को तैयार हैं, इंतज़ार कितना लंबा है, काम कितनी देर में पूरे होते हैं, दोबारा कोशिश का बोझ कितना है और तय काम आगे कब-कब चलेंगे। सिर्फ़ गिनती, दर और समय दिखता है — किसी काम का नाम या गलती का ब्योरा नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="jqov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="jqov-main" hidden>
+      <p class="note" id="jqov-verdict" aria-live="polite"></p>
+      <ul id="jqov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/jobs" data-i18n="jqov_open_jobs">काम (Jobs) page खोलो</a>
+        <button type="button" id="jqov-refresh-btn" class="btn ghost" data-i18n="jqov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>
