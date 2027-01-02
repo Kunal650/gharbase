@@ -143,7 +143,10 @@ Medium fixed Task 707, Lows fixed Task 711 —
 `docs/audits/AUDIT37.md`), and Wave 128 Task 715 Audit38
 (12 findings: 0 Critical, 0 High, 1 Medium, 11 Low;
 Medium fixed Task 719, Lows fixed Task 723 —
-`docs/audits/AUDIT38.md`).
+`docs/audits/AUDIT38.md`), and Wave 131 Task 727 Audit39
+(11 findings: 0 Critical, 0 High, 1 Medium, 10 Low;
+findings open, fixes follow —
+`docs/audits/AUDIT39.md`).
 None is an external
 audit, and no real
 browser/LAN/TLS or external review has happened yet. No version is

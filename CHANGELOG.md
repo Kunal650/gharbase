@@ -23,6 +23,44 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 131 — Report-rhythm overview (Task 728, 2027-01-02)
+
+### Added
+
+- Hindi "रिपोर्ट की लय" (`#/report-rhythm-overview`,
+  admin-only) from existing aggregates only — reports
+  aggregate, admin health disk state and latest-50 audit
+  report events. Counts/rates/sizes/times only: schedule
+  and next/last run, history mix and span, reports-per-week
+  rate, average/median/min/max gaps, rhythm swing,
+  on-time/late gap shares, expected vs missed slots, size
+  total/average/median/min/max, largest share, oldest vs
+  newest size trend, retention fill and cover days at the
+  observed rate, newest-report freshness, failures and
+  failure rate, audit report ok/failed actors and
+  last-event age, disk state. Report names and error text
+  are never stored in state or rendered (audit actors
+  counted transiently at load, then discarded); non-admins
+  get an honest note and no fetch; logout/session-death
+  clears state and DOM. Trilingual, textContent-only.
+  Distinct from Task 596 totals and Task 660 health pages.
+  Zero backend changes.
+
+## Wave 131 — Audit39 recorded (Task 727, 2027-01-02)
+
+### Security
+- Audit39 recorded open: 0 Critical / 0 High / 1 Medium /
+  10 Low (see `docs/audits/AUDIT39.md`). Medium: next-next-next
+  leak shapes across the shared scrub table (names, combining
+  separators, phrasings, paths, query/headers, CLI, commands,
+  provider prefixes, i18n labels; live jobs stored payloads
+  verbatim). Lows include identity-assertion header next set,
+  zip-inner next set, handler-scheme next set, OOXML embedded
+  parts, CSV space-delimiter formula segment, backup/webhook/
+  SDK next candidates, pilot/report combined-next assemblies,
+  provider-dense CPU. Findings open; fixes follow in later
+  waves. Audit36, Audit37 and Audit38 fully fixed canonical.
+
 ## Wave 130 — Fuzz round 53 (Task 724, 2027-01-02)
 
 ### Security

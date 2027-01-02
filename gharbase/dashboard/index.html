@@ -71,6 +71,7 @@
   <a href="#/storage-health-overview" data-nav="storage-health-overview" data-i18n="nav_sthov" hidden>जगह की सेहत</a>
   <a href="#/backup-readiness-overview" data-nav="backup-readiness-overview" data-i18n="nav_brov" hidden>वापसी की तैयारी</a>
   <a href="#/webhook-delivery-overview" data-nav="webhook-delivery-overview" data-i18n="nav_whdov" hidden>सूचना पहुँच</a>
+  <a href="#/report-rhythm-overview" data-nav="report-rhythm-overview" data-i18n="nav_rrov" hidden>रिपोर्ट की लय</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1442,6 +1443,30 @@
       <div class="row-actions">
         <a class="btn ghost" href="#/webhooks" data-i18n="whdov_open_webhooks">Webhook page खोलो</a>
         <button type="button" id="whdov-refresh-btn" class="btn ghost" data-i18n="whdov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Task 728: report-rhythm overview (admin, counts/rates/
+       sizes/times only) over the reports aggregate, admin health
+       disk state and latest-50 audit report events: gap
+       regularity vs cadence, missed-slot estimate, size trend,
+       retention cover. Report names and error text are never
+       stored in state or rendered; audit actors counted
+       transiently at load, then discarded. Distinct from
+       Task 596 #/reports-overview (totals/schedule) and
+       Task 660 #/report-health-overview (freshness/failure).
+       Non-admins: honest note, no fetch. -->
+  <section id="view-report-rhythm-overview" class="view" aria-labelledby="rrov-title" hidden>
+    <h2 id="rrov-title" tabindex="-1" data-i18n="rrov_title">रिपोर्ट की लय (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="rrov_note">Report कितनी नियमित लय से बनती है: दो report के बीच का अंतर, छूटे हुए मौके, आकार का रुझान और retention कितने दिन का साथ देगा। सिर्फ़ गिनती, दर, आकार और समय दिखता है — किसी report का नाम या error का text नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="rrov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="rrov-main" hidden>
+      <p class="note" id="rrov-verdict" aria-live="polite"></p>
+      <ul id="rrov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/reports" data-i18n="rrov_open_reports">Reports page खोलो</a>
+        <button type="button" id="rrov-refresh-btn" class="btn ghost" data-i18n="rrov_refresh">ताज़ा हालत देखो</button>
       </div>
     </div>
   </section>

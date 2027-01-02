@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **464 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **466 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -743,7 +743,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 726 | QA engineer | Clean-clone v127 (UNCOUNTED) | wave131/task726-clean-clone/ | DONE-UNCOUNTED (v126, board cold-fold 20.321s) | 2027-01-02 |
 | 727 | Security engineer | Security audit 39 | wave131/task727-audit39/ | Passed (Audit39 0C/0H/1M/10L) | 2027-01-02 |
 | 728 | Product engineer | User milestone: reports overview 2 | wave131/task728-reports2/ | Passed (report rhythm overview) | 2027-01-02 |
-| 729 | Merge engineer | Merge v128 (UNCOUNTED) | wave132/task729-merge-v128/ | RUNNING | 2027-01-02 |
-| 730 | QA engineer | Clean-clone v128 (UNCOUNTED) | wave132/task730-clean-clone/ | RUNNING | 2027-01-02 |
-| 731 | Security engineer | Audit39 Medium fix | wave132/task731-fix/ | RUNNING | 2027-01-02 |
-| 732 | Product engineer | User milestone: search overview 2 | wave132/task732-search2/ | RUNNING | 2027-01-02 |
+| 729 | Merge engineer | Merge v128 (UNCOUNTED) | wave132/task729-merge-v128/ | DONE-UNCOUNTED (canonical v128 board 464) | 2027-01-02 |
+| 730 | QA engineer | Clean-clone v128 (UNCOUNTED) | wave132/task730-clean-clone/ | DONE-UNCOUNTED (v127, board cold-fold 33.179s, stranger flow failed at board) | 2027-01-02 |
+| 731 | Security engineer | Audit39 Medium fix | wave132/task731-fix/ | Passed (Audit39 Medium 1/1) | 2027-01-02 |
+| 732 | Product engineer | User milestone: search overview 2 | wave132/task732-search2/ | Passed (search reach overview) | 2027-01-02 |
+| 733 | Merge engineer | Merge v129 (UNCOUNTED) | wave133/task733-merge-v129/ | RUNNING | 2027-01-02 |
+| 734 | QA engineer | Clean-clone v129 (UNCOUNTED) | wave133/task734-clean-clone/ | RUNNING | 2027-01-02 |
+| 735 | Security engineer | Audit39 Lows fix | wave133/task735-lows/ | RUNNING | 2027-01-02 |
+| 736 | Security engineer | Fuzzing round 54 | wave133/task736-fuzz54/ | RUNNING | 2027-01-02 |

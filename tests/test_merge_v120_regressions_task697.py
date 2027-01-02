@@ -14,9 +14,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV120(unittest.TestCase):
-    def test_board_462(self):
+    def test_board_464(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("462 / 10,000", board)
+        self.assertIn("464 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -35,8 +35,8 @@ class MergeV120(unittest.TestCase):
         app = (ROOT / "gharbase/dashboard/app.js").read_text()
         self.assertNotIn("<<<<<<<", html)
         self.assertNotIn("<<<<<<<", app)
-        self.assertEqual(html.count("<section"), 47)
-        self.assertEqual(html.count("</section>"), 47)
+        self.assertEqual(html.count("<section"), 48)
+        self.assertEqual(html.count("</section>"), 48)
         self.assertIn("schema-health-overview", html)
         self.assertIn("people-health-overview", html)
         # clearSchhOv wired into clearPerUserState alongside the

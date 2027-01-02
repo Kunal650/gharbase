@@ -13,9 +13,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV122(unittest.TestCase):
-    def test_board_462(self):
+    def test_board_464(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("462 / 10,000", board)
+        self.assertIn("464 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -38,8 +38,8 @@ class MergeV122(unittest.TestCase):
         self.assertIn("storage-health-overview", app)
         self.assertIn("clearSthOv", app)
         html = (ROOT / "gharbase/dashboard/index.html").read_text()
-        self.assertEqual(html.count("<section"), 47)
-        self.assertEqual(html.count("</section>"), 47)
+        self.assertEqual(html.count("<section"), 48)
+        self.assertEqual(html.count("</section>"), 48)
         for rel in ("gharbase/dashboard/app.js",
                     "gharbase/dashboard/index.html"):
             self.assertNotIn("<<<<<<<", (ROOT / rel).read_text())
