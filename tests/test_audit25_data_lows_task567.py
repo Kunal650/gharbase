@@ -269,15 +269,18 @@ class TestL3HandlerSchemes(JailCase):
     def test_scheme_judge(self):
         for target in HANDLER_TARGETS + (
                 "FILE:///etc/passwd", " ms-word:x",
-                "ms-\tword:x", "ſhell:Downloads"):
+                "ms-\tword:x", "ſhell:Downloads",
+                # Audit38 data-L3: app-handler schemes
+                # refuse now (stronger than the old
+                # steam-allowed pin below).
+                "steam://run/1"):
             with self.subTest(target=target):
                 self.assertTrue(S._active_url_scheme(target))
         for target in ("https://example.invalid",
                        "http://example.invalid",
                        "mailto:a@example.invalid",
                        "tel:12345", "/relative/path",
-                       "#frag", "data:image/png;base64,AAAA",
-                       "steam://run/1"):
+                       "#frag", "data:image/png;base64,AAAA"):
             with self.subTest(target=target):
                 self.assertFalse(S._active_url_scheme(target))
 

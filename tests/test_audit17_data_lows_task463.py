@@ -159,11 +159,17 @@ class TestL3OoxmlSvg(JailCase):
                         "1", "b.docx",
                         docx(MAIN, {"word/media/i.svg": svg}))
 
-    def test_legit_svg_docx_stores(self):
-        stored = self.jail.store(
-            "1", "ok.docx",
-            docx(MAIN, {"word/media/i.svg": LEGIT_SVG}))
-        self.assertEqual(stored.original_name, "ok.docx")
+    def test_legit_svg_docx_refused(self):
+        # Audit38 data-L4: .svg parts refuse by segment
+        # like the zip-inner set, benign or not (stronger
+        # than the old XML-scanned acceptance); the XML
+        # judge itself still reads the benign body inert.
+        self.assertFalse(
+            storage._ooxml_xml_has_active(LEGIT_SVG))
+        with self.assertRaises(UnsafeArchiveError):
+            self.jail.store(
+                "1", "ok.docx",
+                docx(MAIN, {"word/media/i.svg": LEGIT_SVG}))
 
     def test_javascript_hyperlink_rel_refused_https_ok(self):
         def rels(target):

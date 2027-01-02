@@ -1032,6 +1032,13 @@ SEEDS: dict[str, list[bytes]] = {
     "tags_labels_header": [b"ok", b"tags", b"label", b""],
     "notify_channel_header": [b"ok", b"channel", b"alert", b""],
     "attribution_source_header": [b"ok", b"source", b"campaign", b""],
+    "translation_header": [b"ok", b"hindi", b"translate", b""],
+    "print_render_header": [b"ok", b"print", b"pdf", b""],
+    "clone_merge_header": [b"ok", b"clone", b"merge", b""],
+    "pin_favorite_header": [b"ok", b"pin", b"favorite", b""],
+    "reaction_rating_header": [b"ok", b"like", b"rating", b""],
+    "relation_link_header": [b"ok", b"parent", b"link", b""],
+    "order_position_header": [b"ok", b"order", b"first", b""],
 }
 
 _TOKENS = [b'"', b"\\", b"\x00", b"\xff", b"{{", b"}}", b"[[", b"]]",
@@ -11225,6 +11232,99 @@ class _AdminShapesTarget:
         ]
         return self._check(cases, data, "attribution-source")
 
+    def translation(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Language": "hi"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json",
+             {"X-Translate": "hi", "X-Target-Language": "hi"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Language-Code": "hi"}),
+        ]
+        return self._check(cases, data, "translation")
+
+    def print_render(self, data: bytes) -> str:
+        cases = [
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Print": "true"}),
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Pdf": "true", "X-Render": "pdf"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Template": "junk"}),
+        ]
+        return self._check(cases, data, "print-render")
+
+    def clone_merge(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Clone": "true"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Merge-With": "junk"}),
+            ("DELETE", f"/api/v1/tables/notes/rows/{self.row_id}",
+             None, None, "application/json",
+             {"X-Move-To": "junk"}),
+        ]
+        return self._check(cases, data, "clone-merge")
+
+    def pin_favorite(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Pin": "true"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Favorite": "true", "X-Star": "true"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Bookmark": "true"}),
+        ]
+        return self._check(cases, data, "pin-favorite")
+
+    def reaction_rating(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Reaction": "like"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Rating": "5", "X-Vote": "up"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Review": "junk"}),
+        ]
+        return self._check(cases, data, "reaction-rating")
+
+    def relation_link(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Parent-Id": "junk"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Linked-To": "junk"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Related": "junk"}),
+        ]
+        return self._check(cases, data, "relation-link")
+
+    def order_position(self, data: bytes) -> str:
+        cases = [
+            ("POST", "/api/v1/tables/notes/rows",
+             {"title": "x"}, None, "application/json",
+             {"X-Order": "1"}),
+            ("PATCH", f"/api/v1/tables/notes/rows/{self.row_id}",
+             {"title": "y"}, None, "application/json",
+             {"X-Position": "first", "X-Rank": "1"}),
+            ("GET", "/api/v1/tables/notes/rows", None, None,
+             "application/json", {"X-Sort-Order": "asc"}),
+        ]
+        return self._check(cases, data, "order-position")
+
 
 def _target_sort_shapes(data: bytes) -> str:
     from gharbase.table_api import Actor, TableAPI, ValidationError
@@ -12149,7 +12249,14 @@ def _build_targets(names):
                     "import_export_header",
                     "tags_labels_header",
                     "notify_channel_header",
-                    "attribution_source_header")
+                    "attribution_source_header",
+                    "translation_header",
+                    "print_render_header",
+                    "clone_merge_header",
+                    "pin_favorite_header",
+                    "reaction_rating_header",
+                    "relation_link_header",
+                    "order_position_header")
     if any(n in names for n in _admin_names):
         admin_target = _AdminShapesTarget()
         closers.append(admin_target.close)
@@ -12412,6 +12519,27 @@ def _build_targets(names):
         if "attribution_source_header" in names:
             targets["attribution_source_header"] = (
                 admin_target.attribution_source, ())
+        if "translation_header" in names:
+            targets["translation_header"] = (
+                admin_target.translation, ())
+        if "print_render_header" in names:
+            targets["print_render_header"] = (
+                admin_target.print_render, ())
+        if "clone_merge_header" in names:
+            targets["clone_merge_header"] = (
+                admin_target.clone_merge, ())
+        if "pin_favorite_header" in names:
+            targets["pin_favorite_header"] = (
+                admin_target.pin_favorite, ())
+        if "reaction_rating_header" in names:
+            targets["reaction_rating_header"] = (
+                admin_target.reaction_rating, ())
+        if "relation_link_header" in names:
+            targets["relation_link_header"] = (
+                admin_target.relation_link, ())
+        if "order_position_header" in names:
+            targets["order_position_header"] = (
+                admin_target.order_position, ())
     if "sort_shapes" in names:
         targets["sort_shapes"] = (_target_sort_shapes, ())
     return targets, closers

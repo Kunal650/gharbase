@@ -268,14 +268,16 @@ class OoxmlMediaGeometry(StoreCase):
 
     def test_media_judged_by_magic_not_name(self):
         # Huge PNG under a binary name, and under a text
-        # name, still refuses; small PNG under a .bin
-        # name stores.
+        # name, still refuses; a small PNG under a .bin
+        # name refuses too since Audit38 data-L4 (generic
+        # .bin parts refused, printerSettings excepted;
+        # stronger than the old magic-judged acceptance).
         self.refused("a.docx", docx(
             [("word/media/image1.bin", png(100000, 100000))]))
         self.refused("a.docx", docx(
             [("word/embeddings/oleObject1.bin",
               jpeg(65535, 65535))]))
-        self.stored("a.docx", docx(
+        self.refused("a.docx", docx(
             [("word/media/image1.bin", png(100, 100))]))
 
     def test_xlsx_media(self):

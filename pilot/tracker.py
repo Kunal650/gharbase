@@ -534,6 +534,17 @@ def verdict(data: dict, today: date | None = None) -> dict:
     # each tolerated alone (dense genuine pilots sit on
     # up to three), but four together is an assembly,
     # not a pilot result -- beech-ka.
+    # Audit38 platform L3: the next assembly sat inside
+    # that bound with exactly three weaknesses at once
+    # (21 recorded / 30 calendar, exactly the 7/10
+    # density floor; help on a quarter of used din,
+    # over a fifth; feedback only at grace +7, verdict
+    # at +14; the 14/20 twin likewise) and read safal.
+    # Three stacked weaknesses is already an assembly:
+    # a genuine dense pilot sits on at most two (the
+    # weekday-only pilot, 20 recorded / 28 calendar
+    # with help on 2 din and feedback inside the
+    # window, sits on one -- density alone).
     recording_dense = calendar_days > 0 \
         and distinct_days * 10 >= calendar_days * 7
     _weak37 = 0
@@ -550,7 +561,7 @@ def verdict(data: dict, today: date | None = None) -> dict:
     if last_day is not None \
             and (today - last_day).days > 14:
         _weak37 += 1
-    evidence_strong = _weak37 < 4
+    evidence_strong = _weak37 < 3
     checks = {
         "din_14_se_30": MIN_DAYS <= distinct_days <= MAX_DAYS
         and span_ok and no_future and in_window and fresh

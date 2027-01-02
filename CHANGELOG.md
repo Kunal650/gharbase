@@ -23,6 +23,41 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 130 — Fuzz round 53 (Task 724, 2027-01-02)
+
+### Security
+
+- Translation / print-render / clone-merge / pin-favourite /
+  reaction-rating / relation-link / order-position headers
+  (49 names, e.g. `X-Language`, `X-Print`, `X-Clone`,
+  `X-Pin`, `X-Reaction`, `X-Parent-Id`, `X-Order`) were
+  silently ignored on every route; they are now refused
+  with a typed 400 instead of pretending to translate,
+  print, clone, pin, rate, link or reorder. Fuzz registry
+  317 → 324 targets.
+
+## Wave 130 — Audit38 Lows fixed (Task 723, 2027-01-02)
+
+### Security
+- Audit38 Lows 11/11 fixed (Medium M1 fixed Task 719;
+  Audit38 fully fixed canonical). Auth: 134 next-next-next identity-assertion
+  headers refused typed 400 on every route; setup/login/
+  MFA-completion refuse cross-site `Sec-Fetch-Site` and
+  cross-host `Referer` when Origin is absent (403 `csrf`, no
+  session cookie). Data: PDF decompression judge covers
+  dict-to-stream gap/comment, padded filter arrays, `/Length`
+  lies and duplicate Length/Filter; zip-inner next-next set
+  refused (494/594 stored to 2/594 deliberate); handler-scheme
+  next set refused on md/docx/xlsx/PDF surfaces (98/98 to
+  0/98); OOXML non-XML parts (`.svg/.emf/.wmf/.html/.bin`)
+  refused. Platform: backup next secret set held (2,338/4,526
+  shipped to 1/4,526 control only, restore parity 100 to 0);
+  webhook/SDK next suffix/DDNS/metadata/embedded-IP sets
+  refused in webhooks and all six SDKs; pilot weak stacking
+  tightened (`<4` to `<3`); report near-extreme dimensions
+  count half; scanner provider-dense CPU gated
+  (~4.21 to ~1.21 µs/char x400, differential identical).
+
 ## Wave 129 — Webhook delivery-reach overview (Task 720, 2027-01-02)
 
 ### Added

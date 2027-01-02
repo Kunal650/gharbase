@@ -341,7 +341,7 @@ class ZipInnerScanM5(unittest.TestCase):
         jail = self.make_jail(max_file_bytes=100_000)
         # Stored (uncompressed) pad inside the docx, so each inner
         # document is ~90 KB while the outer zip still deflates.
-        docx = make_docx(extra={"word/pad.bin": b"\x00" * 90_000},
+        docx = make_docx(extra={"word/printerSettings/printerSettings1.bin": b"\x00" * 90_000},
                          stored=True)
         self.assertLess(len(docx), 100_000)
         archive = make_zip({f"d{i}.docx": docx for i in range(6)})

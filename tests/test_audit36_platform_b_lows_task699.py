@@ -147,9 +147,11 @@ class L3PilotCombinedNextTest(unittest.TestCase):
         events = _events(28, ("restore-demo",
                               "export-demo")) \
             + _events(37, ("feedback",))
+        # Audit38 Task 723 weak stacking <3: this
+        # 3-weakness boundary now reads beech-ka.
         self.assertEqual(
             self._v(days, events, today=_dstr(60)),
-            "safal")
+            "beech-ka")
         # Weekday-only recording: 20 recorded
         # over 28 calendar days, all used.
         days = [_day(i) for i in range(1, 29)

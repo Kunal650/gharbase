@@ -3,7 +3,7 @@
 Audit38 Medium fix (719) and webhook delivery-reach
 overview (720) were both based on canonical v124; the
 merge lands both on v125. CHANGELOG ordering 720, then
-719, above Wave 128. Audit38 Medium fixed, Lows open.
+719, above Wave 128. Audit38 Medium fixed Task 719, Lows fixed Task 723 (superseded pin).
 """
 import pathlib
 import unittest
@@ -12,9 +12,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class MergeV126(unittest.TestCase):
-    def test_board_460(self):
+    def test_board_462(self):
         board = (ROOT / "public/BOARD.md").read_text()
-        self.assertIn("460 / 10,000", board)
+        self.assertIn("462 / 10,000", board)
         self.assertIn("Blocked: 1", board)
         self.assertIn("Rejected: 24", board)
 
@@ -52,7 +52,7 @@ class MergeV126(unittest.TestCase):
         for rel in ("README.md", "SECURITY.md"):
             text = (ROOT / rel).read_text()
             self.assertIn("Audit38", text)
-            self.assertIn("Medium fixed Task 719, Lows open", text)
+            self.assertIn("Medium fixed Task 719, Lows fixed Task 723", text)
 
 
 if __name__ == "__main__":

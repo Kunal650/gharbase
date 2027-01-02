@@ -384,9 +384,11 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
                      "8.8.8.8.sslip.io"):
             _parse_base_url("https://" + host)
         # Deliberate SDK LAN/private-IP (self-hosting).
-        for host in ("x.localhost", "metadata.docker",
-                     "x.docker", "169.254.169.254",
-                     "myserver"):
+        # Audit38 Task 723 flips metadata.docker to refused.
+        with self.assertRaises(PyValidationError):
+            _parse_base_url("https://metadata.docker")
+        for host in ("x.localhost", "x.docker",
+                     "169.254.169.254", "myserver"):
             _parse_base_url("https://" + host)
 
     def test_js_sdk(self):

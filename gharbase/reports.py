@@ -274,6 +274,20 @@ _MAX_PENDING_PER_COMPLETED = 5
 # planted aggregate, not a dukaan summary. Genuine
 # generated reports (small, or extreme in one or two
 # dimensions) round-trip unchanged.
+# Audit38 platform L4: the next combined report sat
+# inside that bound with exactly three extremes
+# (2e11 rows, 500k churn, skipped at cap) and every
+# other dimension just below its extremity threshold
+# (text_hi 19,999, queued 49,999 / done 19,999,
+# users 4,999, files 399 / 99,999,999 bytes, backup
+# exactly 1 byte/25 rows; weekly twin and an
+# alt-extremes twin likewise) and validated. A
+# dimension within a tenth of its threshold is
+# near-extreme and counts half: three extremes plus
+# two near-extremes (or two extremes plus four
+# near-extremes) refuses, however each dimension
+# sits inside its own bound. Each boundary alone,
+# extreme or near-extreme, stays valid.
 _WEEKLY_NEXT_RUN_MIN = timedelta(days=2)
 
 
@@ -1570,30 +1584,62 @@ def validate_report(data) -> dict | None:
         # Audit37 L4 extremity stacking (see constants
         # note): count dimensions at/near their caps;
         # four or more together refuses, however each
-        # one sits inside its own bound.
+        # one sits inside its own bound. Audit38 L4:
+        # near-extreme (within a tenth of the threshold,
+        # not extreme) counts half, in doubled units so
+        # the score stays integral: extreme 2, near 1,
+        # refuse at 8 (four extremes, or three extremes
+        # plus two near-extremes, and so on).
         _extreme37 = 0
         if totals["rows"] >= 10 ** 11:
+            _extreme37 += 2
+        elif totals["rows"] * 10 >= 9 * 10 ** 11:
             _extreme37 += 1
         if totals["new_rows"] + totals["updated_rows"] \
                 >= 250_000:
+            _extreme37 += 2
+        elif (totals["new_rows"]
+                + totals["updated_rows"]) * 10 \
+                >= 9 * 250_000:
             _extreme37 += 1
-        if skipped > 0 and skipped >= max(
-                1, _max_tables_skipped(len(tables))):
+        _skip_cap = max(
+            1, _max_tables_skipped(len(tables)))
+        if skipped > 0 and skipped >= _skip_cap:
+            _extreme37 += 2
+        elif skipped > 0 and skipped * 10 >= 9 * _skip_cap:
             _extreme37 += 1
         if _text_hi is not None and len(_text_hi) >= 20_000:
+            _extreme37 += 2
+        elif _text_hi is not None \
+                and len(_text_hi) >= 18_000:
             _extreme37 += 1
         if jobs["queued"] + jobs["running"] >= 50_000 \
                 or jobs["done"] + jobs["dead"] >= 20_000:
+            _extreme37 += 2
+        elif jobs["queued"] + jobs["running"] >= 45_000 \
+                or jobs["done"] + jobs["dead"] >= 18_000:
             _extreme37 += 1
         if users["total"] >= 5_000:
+            _extreme37 += 2
+        elif users["total"] >= 4_500:
             _extreme37 += 1
         if size is not None and totals["rows"] >= 10 ** 9 \
                 and size * 50 < totals["rows"] * 2:
+            _extreme37 += 2
+        elif size is not None \
+                and totals["rows"] >= 10 ** 9 \
+                and size * 500 < totals["rows"] * 22:
+            # Within a tenth above the thinness line
+            # (size*50 < rows*2.2): exactly 1 byte/25
+            # rows beside 2e11 rows is near-extreme.
             _extreme37 += 1
         if files["total"] >= 400 \
                 and files["total_bytes"] >= 10 ** 8:
+            _extreme37 += 2
+        elif files["total"] >= 360 \
+                and files["total_bytes"] >= 9 * 10 ** 7:
             _extreme37 += 1
-        if _extreme37 >= 4:
+        if _extreme37 >= 8:
             return None
         report = {
             "kind": "summary",

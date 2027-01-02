@@ -406,7 +406,8 @@ class ZipInnerNextSet(StoreCase):
         # Audit37 data-L2: .vscode/settings.json now
         # refused (editor config by position).
         ".github/workflows/README.md",
-        ".circleci/notes.txt", "docker/config.json",
+        # Audit38 Task 723: .circleci/ whole dir refused.
+        "docker/config.json",
         "myjustfile.txt", "bashrc.txt", "profile.txt",
         "readme.md",
     ]

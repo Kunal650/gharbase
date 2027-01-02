@@ -1938,6 +1938,104 @@ def _gate30_54_may_match(lowered, text=None) -> bool:
         54, text, lowered)
 
 
+def _audit38_dense54_spans(text, lowered):
+    """Audit38 platform L5: pattern-54 match spans on
+    dense-repeat provider text, or None to fall back
+    to the whole-regex finditer exactly as before.
+
+    Provider-dense text (Stripe-live / SendGrid /
+    Shopify-admin bare tokens repeated) passes the
+    gate above, then the 8.3k-char pattern-54 regex
+    pays its alternation at every character position
+    (~4.1 us/char at x400 vs ~0.33 control). Every
+    pattern-54 arm head is word-boundary/marker
+    anchored, so a match starts at a token start, a
+    segment start inside a token (after _/-), or the
+    one/two marker chars before a token -- the same
+    candidate starts the Audit36 anchored gate
+    evaluates. Anchored attempts at those starts, in
+    order, skipping starts inside a taken match,
+    reproduce finditer's leftmost non-overlapping
+    spans. On dense repeats most starts share their
+    16-char lookbehind + 128-char following context;
+    the anchored verdict for a shared context is
+    reused (match length capped at 96, spaceless
+    matches only) unless the context could let a
+    match depend on text past the window (unmatched
+    quote, a >128-char whitespace-free run reaching
+    the window end, phrase/mnemonic value) -- those
+    starts are attempted every time, as in the
+    Audit36 gate. Past an attempt cap the caller
+    falls back to finditer whole. Varied/non-ASCII
+    text is not dense and keeps finditer. Detection
+    is unchanged: differential-tested spans/findings
+    against finditer on benign + provider corpora.
+    Merge note (Task 719 union): this helper and its
+    one call site in scan_text are the whole scanner
+    diff; leak-shape tables are untouched.
+    """
+    if text is None or lowered is None \
+            or len(text) != len(lowered) \
+            or _gate30_dense_tokens(lowered) is None:
+        return None
+    pattern = _PATTERNS[54][1]
+    offset_cache = {}
+    starts = []
+    for match in _CANDIDATE35_TOKEN_RE.finditer(lowered):
+        token, pos = match.group(0), match.start()
+        if pos >= 2 and text[pos - 2:pos] == "--":
+            starts.append(pos - 2)
+        if pos >= 1:
+            starts.append(pos - 1)
+        if token not in offset_cache:
+            offsets = [0]
+            offset = 0
+            for segment in token.split("_"):
+                for part in segment.split("-"):
+                    if offset:
+                        offsets.append(offset)
+                    offset += len(part) + 1
+                offset -= 1
+                offset += 1
+            offset_cache[token] = offsets
+        starts.extend(
+            pos + off for off in offset_cache[token])
+    spans = []
+    cursor = -1
+    cache = {}
+    attempts = 0
+    for pos in sorted(set(starts)):
+        if pos < cursor:
+            continue
+        context = text[pos:pos + 128]
+        key = (text[max(0, pos - 16):pos], context)
+        length = cache.get(key)
+        if length is None:
+            attempts += 1
+            if attempts > 1024:
+                return None
+            match = pattern.match(text, pos)
+            length = match.end() - pos if match \
+                and match.end() > pos else 0
+            crosses = pos + 128 < len(text) and (
+                context.count("'") % 2
+                or context.count('"') % 2
+                or len(context) - max(
+                    context.rfind(" "),
+                    context.rfind("\t"),
+                    context.rfind("\n")) > 128
+                or "phrase" in lowered[pos:pos + 128]
+                or "mnemonic" in lowered[pos:pos + 128])
+            if not crosses and length <= 96 and not any(
+                    c in text[pos:pos + length]
+                    for c in " \t\n"):
+                cache[key] = length
+        if length:
+            spans.append((pos, pos + length))
+            cursor = pos + length
+    return spans
+
+
 # Audit31 L5: candidate-name gate for pattern 35, ANDed
 # with the value gate. The pattern can only match when a
 # token (or adjacent token pair, for spaced names) is a
@@ -7358,25 +7456,36 @@ def scan_text(text: str, source: str = "<text>", *,
                     index, lowered, lowered_bigrams,
                     text=line):
                 continue
-            for m in rx.finditer(line):
+            # Audit38 L5: dense-repeat provider text
+            # takes pattern-54 spans from anchored
+            # candidate starts (see helper); every
+            # other pattern/line keeps finditer.
+            _spans54 = _audit38_dense54_spans(
+                line, lowered) if index == 54 \
+                and lowered is not None else None
+            _matches = _spans54 if _spans54 is not None \
+                else [(m.start(), m.end())
+                      for m in rx.finditer(line)]
+            for _mstart, _mend in _matches:
+                _mtext = line[_mstart:_mend]
                 if name in ("credential-assignment", "labelled-hex-secret") \
                         and _intervals_overlap(
-                            key_starts, key_ends, m.start(), m.end()):
+                            key_starts, key_ends, _mstart, _mend):
                     continue  # same secret already reported by its shape
                 if name not in ("credential-assignment",
                                 "labelled-hex-secret", "india-pan",
                                 "india-aadhaar", "india-mobile", "upi-id"):
                     _intervals_add(key_starts, key_ends,
-                                   m.start(), m.end())
-                if (allow_fixtures and _is_allowlisted(name, m.group(0))) \
-                        or exempt(name, m.end(), m.group(0)):
+                                   _mstart, _mend)
+                if (allow_fixtures and _is_allowlisted(name, _mtext)) \
+                        or exempt(name, _mend, _mtext):
                     continue
                 if name in _DIGIT_SHAPE_PATTERNS and \
-                        _inside_hex_token(line, m.start(), m.end()):
+                        _inside_hex_token(line, _mstart, _mend):
                     continue  # digit run inside a hash, not PII
-                seen_exact.add(_exact(name, m.group(0)))
-                _matched_texts.append(m.group(0))
-                findings.append(Finding(name, source, line_no, _redact(m.group(0))))
+                seen_exact.add(_exact(name, _mtext))
+                _matched_texts.append(_mtext)
+                findings.append(Finding(name, source, line_no, _redact(_mtext)))
         # Audit26 L6: email needs @, card needs a digit.
         for m in _EMAIL_RE.finditer(line) if "@" in line else ():
             if (allow_fixtures

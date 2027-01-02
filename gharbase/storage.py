@@ -1542,6 +1542,10 @@ _TEXT_SHAPED_INNER_EXTENSIONS = {
     ".txt", ".md", ".markdown", ".csv", ".tsv", ".log", ".text",
     ".json", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".toml",
     ".properties", ".rst", ".srt", ".vtt", ".ics", ".vcf", ".eml",
+    # Audit38 data-L2: .vcard is the .vcf twin -- a plain
+    # text contact card, so it is text-scanned like .vcf
+    # rather than refused by extension.
+    ".vcard",
 }
 # Inner entries whose content is scanned (formula / active /
 # magic+EOF / OOXML parts, and images -- Audit22 data-M1: the
@@ -1808,6 +1812,55 @@ _DANGEROUS_INNER_EXTENSIONS = {
     ".skp", ".gcode", ".nc", ".drawio", ".xmind",
     ".mpkg", ".xip", ".sparsebundle", ".cdr", ".nrg",
     ".mdf",
+    # Audit38 data-L2: the next-next set (494/594 stored
+    # on v125) -- source/script twins (.vue/.svelte/
+    # .astro/.mdx/.mts/.cts/.coffee/.cson/.org/.lean/
+    # .agda/.coq/.sv/.vhdl...), build/package/VM/disk
+    # twins (.lock/.lockb/.crate/.pex/.shiv/.vbox/.vmx/
+    # .clickonce/.vsto/.nuspec/.wxs...), data/model/
+    # design containers (.parquet/.avro/.msgpack/.cbor/
+    # .proto/.thrift/.capnp/.fbx/.gltf/.glb/.usd/.stl/
+    # .dwg/.dxf/.step...), credential stores (.kdb/
+    # .kbx/.der/.krb5cc/.ccache) and office/template
+    # twins (.wpd/.wps/.odg/.oxps/.sxw/.stc...). Each
+    # refused fail-closed like the sets above; the
+    # basename/path twins are in _DANGEROUS_INNER_NAMES
+    # / _is_dangerous_inner_name. Generic .bin stays
+    # extension-only by design (a plain binary container
+    # is a legitimate archive member; OOXML .bin parts
+    # are judged in _validate_ooxml_parts).
+    ".3mf", ".7z2", ".a", ".abc", ".agda", ".amf", ".anim", ".apex",
+    ".appxmanifest", ".appxsym", ".appxupload", ".asset", ".astro",
+    ".automount", ".avro", ".azw4", ".brd", ".bsp", ".bundle", ".c4d2",
+    ".capnp", ".cb72", ".cbor", ".ccache", ".ccd", ".cdf", ".cdx",
+    ".cir", ".clickonce", ".coffee", ".compose", ".consul",
+    ".controller", ".coq", ".crate", ".cson", ".cts", ".daa", ".dae",
+    ".data", ".db-shm", ".db-wal", ".debug", ".delta", ".deployment",
+    ".der", ".device", ".dockerfile", ".drl", ".dsse", ".dsym", ".dwg",
+    ".dwp", ".dxf", ".eappx", ".eappxbundle", ".fb22", ".fbs", ".fbx",
+    ".flatbuf", ".flatpakrepo", ".fox", ".gbr", ".gerber", ".gitlab-ci",
+    ".glb", ".gltf", ".gp", ".h52", ".hip", ".hipnc", ".ical", ".idr",
+    ".idx", ".ifc", ".iges", ".igs", ".iml", ".jsonl", ".kak", ".kar",
+    ".kbx", ".kdb", ".kicad_pcb", ".kicad_sch", ".krb5cc", ".la",
+    ".lance", ".launch", ".lean", ".lib", ".lo", ".lock", ".lockb",
+    ".lockfile", ".m2", ".ma", ".magma", ".makeself", ".manifest",
+    ".map", ".mb", ".mdx", ".meta", ".msgpack", ".msixsym",
+    ".msixupload", ".mts", ".mtsx", ".nb", ".net", ".nomad", ".nsp",
+    ".nuspec", ".nvram", ".nwd", ".o", ".obb", ".obj", ".oci", ".odg",
+    ".olb", ".org", ".oxps", ".p122", ".p7b2", ".p7s2", ".p82", ".pa",
+    ".pack", ".par", ".parquet", ".perf", ".pex", ".ply", ".por",
+    ".ppim", ".prefs", ".proto", ".qmd", ".qsf", ".rar5", ".rasi",
+    ".res", ".rmd", ".ron", ".rvt", ".sage", ".sar", ".sas7bdat2",
+    ".sat", ".sch", ".sdc", ".sdi", ".shar", ".shiv", ".sigstore",
+    ".slsa", ".snupkg", ".sp", ".sqlite3-wal", ".stc", ".step", ".sti",
+    ".stl", ".stp", ".stw", ".sub", ".sublime-build", ".sublime-project",
+    ".sublime-settings", ".sublime-workspace", ".sv", ".svelte", ".svh",
+    ".swap", ".swm", ".sxc", ".sxd", ".sxi", ".sxw", ".sym", ".thrift",
+    ".tlb", ".tlz", ".toast", ".trace", ".txz", ".ucf", ".uif", ".uop",
+    ".uos", ".uot", ".usd", ".usda", ".usdc", ".usdz", ".vbox", ".vcd",
+    ".vhdl", ".vmsd", ".vmx", ".vpk", ".vrml", ".vsixmanifest", ".vsto",
+    ".vue", ".wimboot", ".wixproj", ".wl", ".wpd", ".wps", ".wrl",
+    ".wxs", ".x3d", ".x_t", ".xci", ".xdc", ".xln", ".xpt",
 }
 # Audit16 data-L1/L12: config files refused by full basename,
 # whatever their pseudo-extension: Apache/PHP per-directory
@@ -1992,6 +2045,52 @@ _DANGEROUS_INNER_NAMES = {
     ".psql_history", ".viminfo", "key_datas",
     "local state", "cookies", "web data", "wallet.json",
     "winmail.dat", "crontab", ".crontab", "anacrontab",
+    # Audit38 data-L2: the next-next execution-by-
+    # position basenames -- shell/term startup
+    # (.inputrc/.screenrc/.direnvrc/.xdefaults...),
+    # editor/IDE (.classpath/.project), CI/build
+    # (bitbucket-pipelines/.drone/dependabot/renovate/
+    # codeowners, lockfiles by extension above, tool
+    # configs tsconfig/angular/nx/turbo/lerna/biome,
+    # requirements/constraints, ansible/playbook/site/
+    # hosts/inventory, helm chart/kustomization/values,
+    # fastlane gym/scan/snap/deliver/plugin files) and
+    # credential stores (.credentials.json, browser
+    # Bookmarks/History like Cookies/Web Data above,
+    # krb5cc_1000/.k5login/.k5users, random_seed).
+    # Generic config.json/settings.json/tasks.json
+    # elsewhere stay ordinary; the path-shaped twins
+    # are in _is_dangerous_inner_name.
+    ".aider.conf.yml", ".asoundrc", ".babelrc", ".biome.json", ".ci.yml",
+    ".classpath", ".claude.json", ".clisprc", ".containerignore",
+    ".credentials.json", ".databrickscfg", ".dircolors", ".direnvrc",
+    ".dockerignore", ".drone.yml", ".editrc", ".erlang-version",
+    ".eslintrc.json", ".flake8", ".ghci", ".gitattributes.txt",
+    ".gitleaks.toml", ".guile", ".huskyrc.json", ".inputrc", ".k5login",
+    ".k5users", ".lefthook.yaml", ".lesskey", ".lintstagedrc.json",
+    ".mailmap", ".node-version", ".nvmrc", ".ocamlinit", ".octaverc",
+    ".php-version", ".pnpmrc", ".pre-commit-hooks.yaml",
+    ".prettierrc.json", ".project", ".python-version", ".racketrc",
+    ".releaserc.json", ".renovaterc.json", ".ruby-version", ".ruff.toml",
+    ".sagerc", ".sbclrc", ".screenrc", ".semgrep.yml", ".snyk",
+    ".tool-versions", ".tox.ini", ".trufflehog.yml", ".woodpecker.yml",
+    ".xdefaults", ".xmodmap", ".yarnrc.yaml", "angular.json",
+    "ansible.yml", "biome.json", "bitbucket-pipelines.yml", "bookmarks",
+    "chart.yaml", "ci.yml", "codeowners", "compose.override.yml",
+    "constraints.txt", "databrickscfg", "deliverfile", "dependabot.yaml",
+    "dependabot.yml", "devspace.yaml", "direnvrc", "garden.yml",
+    "go.sum", "gymfile", "helmfile.yaml", "history", "hosts.ini",
+    "inventory.ini", "jsconfig.json", "krb5.conf", "krb5cc_1000",
+    "kustomization.yaml", "lerna.json", "linode-cli",
+    "matchfile.private", "mypy.ini", "nx.json", "oci-layout",
+    "package-lock.json", "package.resolved", "packages.lock.json",
+    "pipeline.yml", "playbook.yml", "pluginfile", "pnpm-lock.yaml",
+    "pnpm-workspace.yml", "pytest.ini", "random_seed", "renovate.json",
+    "requirements-dev.txt", "requirements.txt", "rprofile.site",
+    "ruff.toml", "scanfile", "setup.cfg.txt", "site.yml",
+    "skaffold.yaml", "snapfile", "starship.toml", "tiltfile", "tox.ini",
+    "tsconfig.json", "turbo.json", "vagrantfile.local", "values.yaml",
+    "vultr-cli.yaml",
 }
 # Renamed spellings of the SSH key basenames refuse by
 # prefix, like id_rsa since Audit23 (id_ed25519_old,
@@ -2038,6 +2137,26 @@ def _inner_editor_cores(name: str) -> list:
     return cores
 
 
+# Audit38 data-L2: .config/<app>/ directories whose
+# members are execution/credential config by position
+# (see _is_dangerous_inner_name).
+_INNER_CONFIG_APP_DIRS = frozenset({
+    "alacritty", "aliyun", "anthropic", "atom", "atuin",
+    "broot", "bspwm", "code", "containers", "cursor",
+    "direnv", "discord", "doctl", "element", "far2l",
+    "fly", "gcloud", "gh-dash", "ghc", "ghostty",
+    "gitui", "google-chrome", "chromium", "hcloud",
+    "helix", "helm", "heroku", "hypr", "i3", "kak",
+    "keepassxc", "kitty", "lapce", "lazygit", "mailgun",
+    "mc", "micro", "mise", "netlify", "nnn", "obsidian",
+    "oci", "pipewire", "polybar", "pulse", "r", "railway",
+    "ranger", "render", "rofi", "salesforce", "scaleway",
+    "sendgrid", "sfdx", "slack", "snowflake", "stripe",
+    "sublime-text", "supabase", "sway", "sxhkd", "twilio",
+    "vifm", "wezterm", "yazi", "zed", "zoxide",
+})
+
+
 def _is_dangerous_inner_name(path_lower: str) -> bool:
     """Secret-carrier / launchable inner entry, judged on
     the whole lowercased entry path (Audit23 data-L1,
@@ -2061,6 +2180,12 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
         return True
     if basename.startswith("credentials.json.") \
             or basename.startswith(".env"):
+        return True
+    # Audit38 data-L2: Dockerfile.dev/.prod and
+    # Containerfile.dev build instructions by prefix,
+    # and a Kerberos credential cache by prefix.
+    if basename.startswith(("dockerfile.", "containerfile.",
+                            "krb5cc_")):
         return True
     if basename.startswith("firebase-adminsdk-") \
             and any(core.endswith(".json") for core in cores):
@@ -2090,8 +2215,45 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
     if any(core in (".husky", ".githooks", ".git-hooks",
                     ".buildkite", "cron.d",
                     "environment.d", ".aws",
-                    ".password-store", "keystore")
+                    ".password-store", "keystore",
+                    # Audit38 data-L2: any file under a
+                    # credential/CI/editor app directory
+                    # by position -- .git/ whole (hooks,
+                    # info/, objects/, lfs/), .claude/
+                    # .codex/.cursor credential stores,
+                    # .kube/.minikube/.docker/.azure and
+                    # kin, CI dirs (.circleci/.travis/
+                    # .woodpecker/.gitlab/.azuredevops/
+                    # concourse/fastlane...) and editor
+                    # state (.atom/.eclipse/.settings/
+                    # .obsidian). A generic config.json
+                    # elsewhere stays ordinary.
+                    ".git", ".claude", ".codex", ".cursor",
+                    ".kube", ".minikube", ".docker",
+                    ".azure", ".aliyun", ".oci", ".krb5",
+                    ".continue", ".cabal", ".stack",
+                    ".dbt", ".snowflake", ".supabase",
+                    ".sfdx", ".circleci", ".travis",
+                    ".woodpecker", ".gitlab", ".gitlab-ci",
+                    ".azuredevops", ".bamboo-specs",
+                    ".builds", ".sourcehut", ".changeset",
+                    ".dependabot", ".atom", ".eclipse",
+                    ".settings", ".obsidian", ".pam.d",
+                    "concourse", "fastlane")
            for pc in part_cores[:-1] for core in pc):
+        return True
+    # Audit38 data-L2: app config under .config/<app>/ --
+    # the user-profile editor paths (.config/Code/User/
+    # settings|tasks|launch.json, the .vscode twin),
+    # terminal/WM configs (kitty/alacritty/ghostty/
+    # hypr/sway/i3...), browser profile stores
+    # (google-chrome/chromium History/Bookmarks) and
+    # cloud/CLI credential dirs (gcloud/helm/heroku/
+    # stripe...). .config/a.txt and other ordinary
+    # .config members stay allowed.
+    if any(parts[i] == ".config"
+           and parts[i + 1] in _INNER_CONFIG_APP_DIRS
+           for i in range(len(parts) - 2)):
         return True
     if any(any(host in part_cores[i] for host in
                (".github", ".forgejo", ".gitea"))
@@ -2107,7 +2269,8 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
         return any(p in parents for p in parent) \
             and any(c in names for c in cores)
 
-    if _under({".git", ".kube", "git", ".talos", "msmtp"},
+    if _under({".git", ".kube", "git", ".talos", "msmtp",
+               "ssh", ".cabal"},
               {"config"}):
         return True
     if _under({".azure"},
@@ -2134,7 +2297,8 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
         return True
     if _under({".vscode"}, {"tasks.json", "settings.json",
                             "launch.json",
-                            "extensions.json"}):
+                            "extensions.json", "argv.json",
+                            "keybindings.json"}):
         return True
     if _under({".zed", "zed"},
               {"tasks.json", "settings.json"}):
@@ -2180,7 +2344,8 @@ def _is_dangerous_inner_name(path_lower: str) -> bool:
             "post-commit", "prepare-commit-msg",
             "applypatch-msg", "pre-rebase",
             "post-checkout", "post-merge", "pre-auto-gc",
-            "post-rewrite", "fsmonitor-watchman"}):
+            "post-rewrite", "fsmonitor-watchman",
+            "environment"}):
         return True
     if _under({".devcontainer"}, {"devcontainer.json"}):
         return True
@@ -2357,14 +2522,61 @@ def _scheme_pattern(word: str) -> str:
     # Fuzz round 18 (Task 432): absurd words crashed join raw or
     # built unbounded/surrogate patterns. Audit25 data-L3:
     # handler schemes carry a hyphen (ms-word, search-ms);
-    # letters and single inner hyphens only.
+    # letters and single inner hyphens only. Audit38 data-L3:
+    # tn3270 carries digits after its first letter, as URL
+    # schemes generally may.
     if not isinstance(word, str) or not word.isascii() \
             or not (1 <= len(word) <= 32) \
-            or not word.replace("-", "").isalpha() \
+            or not word[0].isalpha() \
+            or not word.replace("-", "").isalnum() \
             or word.startswith("-") or word.endswith("-") \
             or "--" in word:
         raise ValidationError("scheme word is invalid")
     return r"[\t\r\n]*".join(re.escape(char) for char in word)
+
+
+def _trie_pattern(words, token_fn, sep):
+    """Letter-trie regex fragment for a word set (Audit38
+    data-L3): the handler-scheme set grew past a hundred
+    words, and a flat alternation of tab-joined spellings
+    made every scheme pattern (text, entity-token, OOXML
+    bulk, PDF safe-string) pay for each word at each
+    position. Shared prefixes match once here; ``token_fn``
+    spells one character at a given depth and ``sep`` sits
+    between characters. Works for str and bytes patterns.
+    A word that is a prefix of a longer word (file /
+    filesystem) makes the longer tail optional, so the
+    caller's following colon decides."""
+    joiner = b"|" if isinstance(sep, bytes) else "|"
+    open_group = b"(?:" if isinstance(sep, bytes) else "(?:"
+    close_group = b")" if isinstance(sep, bytes) else ")"
+    optional = b")?" if isinstance(sep, bytes) else ")?"
+
+    def build(suffixes, depth):
+        groups: dict = {}
+        terminal = False
+        for suffix in suffixes:
+            if not suffix:
+                terminal = True
+            else:
+                groups.setdefault(suffix[0], []).append(
+                    suffix[1:])
+        alternatives = []
+        for char in sorted(groups):
+            rests = groups[char]
+            pattern = token_fn(char, depth)
+            if any(rests):
+                tail = sep + build(rests, depth + 1)
+                if "" in rests:
+                    tail = open_group + tail + optional
+                pattern = pattern + tail
+            alternatives.append(pattern)
+        if len(alternatives) == 1:
+            return alternatives[0]
+        return open_group + joiner.join(alternatives) \
+            + close_group
+
+    return build(list(words), 0)
 
 
 # Audit25 data-L3: dangerous protocol-handler schemes.
@@ -2380,18 +2592,72 @@ def _scheme_pattern(word: str) -> str:
 # for OOXML/PDF/srcset/formula targets); https/mailto/
 # tel/relative and other ordinary schemes stay allowed.
 # This is a named set, not an allowlist: an unlisted
-# handler scheme (steam:, vscode:, ...) still stores --
-# click-required and browsers prompt, the Low calibration.
+# handler scheme still stores -- click-required and
+# browsers prompt, the Low calibration.
+# Audit38 data-L3: the next handler set stored on every
+# surface (98/98: markdown link, docx hyperlink rel, xlsx
+# HYPERLINK, PDF /URI) -- the ms-* diagnostic/settings/
+# app family (ms-msdt and ms-cxh are the Follina-class
+# diagnostic launchers), install/intent schemes
+# (apt/snap/flatpak/market/intent/android-app), browser-
+# internal schemes (jar/mhtml/view-source/filesystem/
+# chrome-extension), remote-access schemes (smb/nfs/afp/
+# ssh/telnet/rdp/vnc/ldap) and the app-handler class
+# (steam/vscode/cursor/obsidian/slack/zoommtg...). The
+# shared set below is judged on all four surfaces;
+# https/mailto/tel and relative targets stay allowed.
 _HANDLER_SCHEMES = (
     "ms-word", "ms-excel", "ms-powerpoint", "ms-visio",
     "ms-access", "ms-project", "ms-publisher", "mshta",
     "search-ms", "shell", "file",
+    "ms-msdt", "ms-cxh", "ms-cxh-full", "ms-settings",
+    "ms-windows-store", "ms-photos", "ms-teams",
+    "ms-outlook", "ms-onenote", "ms-infopath", "ms-spd",
+    "ms-lync", "ms-sip", "ms-call", "ms-chat", "ms-people",
+    "ms-drive", "ms-officeapp", "ms-whiteboard",
+    "ms-meetnow",
+    "callto", "skype", "zoommtg", "zoomus", "steam",
+    "vscode", "vscode-insiders", "cursor", "idea",
+    "jetbrains", "obsidian", "notion", "slack", "discord",
+    "tg", "whatsapp", "sgnl", "facetime",
+    "jar", "mhtml", "view-source", "blob", "filesystem",
+    "chrome", "chrome-extension", "moz-extension",
+    "safari-extension", "about", "res", "feed",
+    "apt", "snap", "flatpak", "appstream",
+    "gnome-software", "itms", "itmss", "macappstore",
+    "market", "intent", "android-app",
+    "fb", "instagram", "twitter", "spotify", "magnet",
+    "bitcoin", "ethereum", "ipfs", "ipns", "dat", "ssb",
+    "gemini", "gopher", "finger", "dict", "ldap", "ldaps",
+    "smb", "nfs", "afp", "dav", "davs", "sftp", "ssh",
+    "telnet", "tn3270", "rdp", "vnc", "pcast", "itpc",
+    "zune", "x-apple-data-detectors", "com-apple-finder",
+    "x-mac-help", "help", "man", "info",
 )
 _DANGEROUS_SCHEMES = ("javascript", "vbscript") \
     + _HANDLER_SCHEMES
-_JS_SCHEME = (r"(?:" + r"|".join(
-    _scheme_pattern(word) for word in _DANGEROUS_SCHEMES)
-    + r")[\t\r\n]*")
+# First letters a dangerous scheme (or data:) can start
+# with, for the substring gates that must not enumerate
+# the set word by word (Audit38 data-L3).
+_SCHEME_FIRST_LETTERS = "".join(sorted(
+    {word[0] for word in _DANGEROUS_SCHEMES} | {"d"}))
+_SCHEME_FIRST_RE = re.compile(
+    "[" + _SCHEME_FIRST_LETTERS + "]")
+_SCHEME_FIRST_BOTH_CASES = "".join(
+    letter + letter.upper()
+    for letter in _SCHEME_FIRST_LETTERS)
+# A dangerous scheme word spelled contiguously (the
+# compacted/lowered windows the gates below scan).
+# Merge v127: the long-s spelling (java\u017fcript) must
+# gate too -- the pre-trie gate matched "java"/"vb".
+_DANGEROUS_WORD_RE = re.compile(_trie_pattern(
+    _DANGEROUS_SCHEMES,
+    lambda char, depth: "[s\u017f]" if char == "s"
+    else re.escape(char), ""))
+_JS_SCHEME = _trie_pattern(
+    _DANGEROUS_SCHEMES,
+    lambda char, depth: re.escape(char), r"[\t\r\n]*") \
+    + r"[\t\r\n]*"
 # Audit33 data-L1: the dangerous data: rule named exactly
 # data:text/html, so a click/navigation target carrying a
 # script-bearing document under another MIME type stored
@@ -2450,6 +2716,16 @@ _DATA_DOC_SCHEME_SPACE = _data_doc_scheme(
     _ACTIVE_DOC_MIMES, space=True)
 _DATA_DOC_SCHEME_NO_SVG_SPACE = _data_doc_scheme(
     _IMAGE_CONTEXT_DOC_MIMES, space=True)
+# Markdown-link scheme gate words (Audit38 data-L3):
+# javascript/vbscript bare, data:<active MIME> and every
+# handler scheme with its colon, trie-searched as one.
+_MD_SCHEME_GATE_RE = re.compile(
+    _trie_pattern(
+        ("javascript", "vbscript")
+        + tuple("data:" + mime for mime in _ACTIVE_DOC_MIMES)
+        + tuple(word + ":" for word in _HANDLER_SCHEMES),
+        lambda char, depth: "[s\u017f]" if char == "s"
+        else re.escape(char), ""))
 # Backwards-compatible name: the full active-document set.
 _DATA_HTML_SCHEME = _DATA_DOC_SCHEME
 # Audit16 data-L3: browsers strip leading C0-control-or-space
@@ -2632,7 +2908,7 @@ def _srcset_value_has_active(value: str) -> bool:
     # j/v/d however cased; a value with none of those letters
     # anywhere -- the ordinary a.png/b.png candidate list --
     # needs no per-candidate split or scheme judging at all.
-    if not any(letter in value for letter in "jJvVdDmMsSfF"):
+    if not any(letter in value for letter in _SCHEME_FIRST_BOTH_CASES):
         return False
     for candidate in value.split(","):
         token = candidate.strip().split()
@@ -2646,7 +2922,7 @@ def _srcset_value_has_active(value: str) -> bool:
         # which now refuses it at the second character.
         lead = target.lstrip(_C0_SPACE)
         # Audit33 data-L1: srcset is an image context.
-        if lead and lead[0] in "jJvVdDmMsSfF" \
+        if lead and lead[0] in _SCHEME_FIRST_BOTH_CASES \
                 and _active_url_scheme(
                     target, image_context=True):
             return True
@@ -3034,15 +3310,37 @@ _OOXML_ACTIVE_CONTENT_TYPE_FRAGMENTS = (
 # Declared types that are active by themselves in a document
 # package: an HTML/MHTML part is an altChunk import however
 # it is named, and script/executable types have no
-# legitimate OOXML part. (image/svg+xml is NOT here: modern
-# Word embeds SVG images legitimately; it is XML-scanned
-# like every other +xml part, script element included in
-# the refuse vocabulary below.)
+# legitimate OOXML part. (image/svg+xml is NOT here: a
+# renamed SVG part is XML-scanned like every other +xml
+# part, script element included in the refuse vocabulary
+# below; a part actually named .svg refuses by segment
+# since Audit38 data-L4, like the zip-inner set.)
 _OOXML_ACTIVE_CONTENT_TYPES = frozenset({
     "text/html", "application/xhtml+xml", "message/rfc822",
     "text/javascript", "application/javascript",
     "application/x-msdownload", "application/x-executable",
     "application/x-msdos-program",
+    # Audit38 data-L4: EMF/WMF metafile parts, refused
+    # like the zip-inner .emf/.wmf extensions.
+    "image/x-emf", "image/x-wmf",
+    "application/x-msmetafile",
+})
+# Audit38 data-L4: non-XML parts that rode unscanned
+# inside OOXML (13/15 stored: media image1.svg/.emf/
+# .wmf, word|xl/x.html, altChunk1.html,
+# customXml/item1.html, docProps/x.html, generic .bin,
+# root x.svg) and extract verbatim from the package,
+# while the same extensions refuse as zip-inner/direct
+# uploads. Refused by part-name segment like the
+# zip-inner set; a renamed SVG/HTML part still meets
+# the XML/content-type scans. A generic .bin part
+# refuses too, except printerSettings -- the one
+# legitimate binary part shape (word/xl
+# printerSettings/printerSettings1.bin, declared
+# printerSettings type or that basename).
+_OOXML_REFUSED_PART_SEGMENTS = frozenset({
+    "svg", "svgz", "emf", "wmf", "html", "htm", "xhtml",
+    "shtml", "hta", "mht", "mhtml",
 })
 # Relationship-type tails (compacted) that mean an active
 # part, whatever the target is named and whether the target
@@ -4777,13 +5075,17 @@ _PDF_AMPLIFYING_FILTERS = frozenset({
 def _pdf_make_stage(name: str, early_change: int = 1):
     stage_class = _PDF_FILTER_STAGES.get(name)
     if stage_class is None:
-        # An unknown filter name in an amplifying chain
-        # passes through as identity rather than
-        # disarming the chain (fail-closed on size).
+        # Unreachable in an amplifying chain since
+        # Audit38 data-L1 (_arm_pipeline refuses an
+        # unknown filter there); identity is the
+        # harmless fallback for any other caller.
         return _IdentityStage()
     if stage_class is _LzwStage:
         return _LzwStage(early_change)
     return stage_class()
+
+
+_PDF_WS_INTS = frozenset(b" \x00\t\n\r\f\v")
 
 
 class _PdfFlateJudge:
@@ -4792,8 +5094,17 @@ class _PdfFlateJudge:
 
     def __init__(self):
         self._buf = bytearray()
-        self._state = "seek"  # seek / stream / skip_end
+        # seek / stream / skip_end / after_length
+        self._state = "seek"
         self._remaining = None
+        # Audit38 data-L1: a dict close followed only by
+        # gap (whitespace / comment lines) scrolled out
+        # of the lookback, so a stream keyword after a
+        # >lookback gap is still recognised and judged
+        # (see _note_dropped / _consume_seek).
+        self._gap_dict_close = False
+        self._gap_in_comment = False
+        self._gap_pending_gt = False
         self._pipeline = None
         # Amplifying filter names seen in a dict region
         # that scrolled out of the lookback, in order;
@@ -4951,7 +5262,11 @@ class _PdfFlateJudge:
         while pos < len(content):
             pos = _pdf_skip_sep_bounded(
                 content, pos, len(content))
-            if pos >= len(content):
+            if pos >= len(content) or content[pos] == 0x5D:
+                # ] closes the array (Audit38 data-L1:
+                # the caller hands over the dict remainder
+                # with no 4096 close-bracket cap, so a
+                # padded array parses whole).
                 break
             if content[pos] == 0x2F:  # /
                 token = _PDF_NAME_TOKEN_RE.match(
@@ -5030,22 +5345,40 @@ class _PdfFlateJudge:
         filters = None
         matches = list(_PDF_FILTER_NAME_RE.finditer(region))
         if matches:
-            i = _pdf_skip_sep_bounded(
-                region, matches[-1].end(), len(region))
-            if i < len(region) and region[i] == 0x5B:  # [
-                close = region.find(b"]", i, i + 4096)
-                filters = self._parse_filter_array(
-                    region[i + 1:close]) \
-                    if close >= 0 else [None]
-            elif i < len(region) and region[i] == 0x2F:
-                token = _PDF_NAME_TOKEN_RE.match(region, i)
-                filters = [_pdf_name_value(
-                    token.group(1))] if token else [None]
-            else:
-                ref = _PDF_REF_TOKEN_RE.match(region, i)
-                filters = [("ref", int(ref.group(1)),
-                            int(ref.group(2)))] \
-                    if ref else [None]
+            # Audit38 data-L1: a padded multi-filter array
+            # ([/FlateDecode/RunLengthDecode + 5000 spaces])
+            # stored because the close-bracket search
+            # capped at 4096 and the filters parsed as
+            # unreadable. Parse the array from the dict
+            # remainder with no close cap (the region is
+            # already lookback-bounded; the parser stops
+            # at ]). Duplicate /Filter declarations are
+            # judged under every declared chain (a
+            # renderer may honour either; the RL-then-
+            # Flate spelling stored on RL data), returned
+            # as ("chains", [chain, ...]) for the
+            # buffered judge.
+            chains = []
+            for match in matches:
+                i = _pdf_skip_sep_bounded(
+                    region, match.end(), len(region))
+                if i < len(region) and region[i] == 0x5B:
+                    chain = self._parse_filter_array(
+                        region[i + 1:])
+                elif i < len(region) and region[i] == 0x2F:
+                    token = _PDF_NAME_TOKEN_RE.match(
+                        region, i)
+                    chain = [_pdf_name_value(
+                        token.group(1))] if token else [None]
+                else:
+                    ref = _PDF_REF_TOKEN_RE.match(region, i)
+                    chain = [("ref", int(ref.group(1)),
+                              int(ref.group(2)))] \
+                        if ref else [None]
+                if chain not in chains:
+                    chains.append(chain)
+            filters = chains[0] if len(chains) == 1 \
+                else ("chains", chains)
         early_raw = []
         matches = list(
             _PDF_DECODE_PARMS_NAME_RE.finditer(region))
@@ -5053,17 +5386,17 @@ class _PdfFlateJudge:
             i = _pdf_skip_sep_bounded(
                 region, matches[-1].end(), len(region))
             if region[i:i + 2] == b"<<":
+                # No 4096 cap (Audit38 data-L1 padding
+                # twin): search the parms dict whole.
+                close = region.find(b">>", i + 2)
                 early = _PDF_EARLY_CHANGE_RE.search(
-                    region[i:i + 4096])
+                    region[i:close] if close >= 0
+                    else region[i:])
                 early_raw = [1 if early is None or
                              int(early.group(1)) else 0]
             elif i < len(region) and region[i] == 0x5B:
-                close = region.find(b"]", i, i + 4096)
-                if close >= 0:
-                    early_raw = self._parse_parms_array(
-                        region[i + 1:close])
-                else:
-                    early_raw = [None]
+                early_raw = self._parse_parms_array(
+                    region[i + 1:])
             else:
                 ref = _PDF_REF_TOKEN_RE.match(region, i)
                 early_raw = [("ref", int(ref.group(1)),
@@ -5101,11 +5434,10 @@ class _PdfFlateJudge:
         while pos < len(content):
             pos = _pdf_skip_sep_bounded(
                 content, pos, len(content))
-            if pos >= len(content):
+            if pos >= len(content) or content[pos] == 0x5D:
                 break
             if content[pos:pos + 2] == b"<<":
-                close = content.find(b">>", pos,
-                                     pos + 4096)
+                close = content.find(b">>", pos)
                 if close < 0:
                     early.append(None)
                     break
@@ -5136,10 +5468,23 @@ class _PdfFlateJudge:
             return None
         if len(filters) > MAX_PDF_FILTER_CHAIN:
             raise _PdfFlateTooLarge()
+        if any(name not in _PDF_FILTER_STAGES
+               for name in filters):
+            # Audit38 data-L1: an unknown filter in an
+            # amplifying chain fails closed instead of
+            # passing through as identity -- the stage
+            # a renderer would apply is one the judge
+            # cannot decode, so its output size is
+            # unjudged. Known identity stages (Crypt,
+            # DCT/CCITT/JBIG2/JPX) stay identity.
+            raise _PdfFlateTooLarge()
         return [_pdf_make_stage(name, early[index])
                 for index, name in enumerate(filters)]
 
     def _start_stream(self, region: bytes) -> None:
+        self._gap_dict_close = False
+        self._gap_in_comment = False
+        self._gap_pending_gt = False
         filters_raw, length, early_raw = \
             self._dict_filters_length(region)
         self._remaining = length
@@ -5157,6 +5502,10 @@ class _PdfFlateJudge:
                 filters = [None]
             else:
                 filters = []
+        elif isinstance(filters_raw, tuple):
+            # Duplicate /Filter chains (Audit38 data-L1):
+            # buffered and judged under every chain.
+            filters = [None]
         else:
             filters = self._resolve_filters(filters_raw)
         self._pending_chain = []
@@ -5208,29 +5557,54 @@ class _PdfFlateJudge:
         pending, self._pending_streams = \
             self._pending_streams, []
         for raw_filters, raw_early, data in pending:
+            if isinstance(raw_filters, tuple):
+                # Duplicate /Filter chains: judge the
+                # buffered data under every declared
+                # chain (placeholder-expanded), counting
+                # the largest reading once.
+                variants = []
+                for chain in raw_filters[1]:
+                    variants.extend(self._filter_variants(
+                        self._resolve_filters(chain)))
+                early = self._resolve_early(
+                    raw_early,
+                    max(len(variant)
+                        for variant in variants))
+                self._judge_pending_one(
+                    variants[0], early, data,
+                    variants=variants)
+                continue
             filters = self._resolve_filters(raw_filters)
             early = self._resolve_early(
                 raw_early, len(filters))
             self._judge_pending_one(filters, early, data)
 
-    def _judge_pending_one(self, filters, early, data):
+    @staticmethod
+    def _filter_variants(filters):
+        """Placeholder-expanded readings of a chain: an
+        unresolved filter is judged under each
+        amplifying hypothesis."""
         placeholders = [index for index, name
                         in enumerate(filters)
                         if name is None]
         hypotheses = ("FlateDecode", "RunLengthDecode",
                       "LZWDecode")
         if not placeholders:
-            variants = [filters]
-        elif len(placeholders) == 1:
-            variants = [
+            return [filters]
+        if len(placeholders) == 1:
+            return [
                 filters[:placeholders[0]] + [name]
                 + filters[placeholders[0] + 1:]
                 for name in hypotheses]
-        else:
-            variants = [
-                [name if item is None else item
-                 for item in filters]
-                for name in hypotheses]
+        return [
+            [name if item is None else item
+             for item in filters]
+            for name in hypotheses]
+
+    def _judge_pending_one(self, filters, early, data,
+                           variants=None):
+        if variants is None:
+            variants = self._filter_variants(filters)
         early_variants = [early]
         if any(name in ("LZWDecode", "LZW")
                and early[index] is None
@@ -5317,12 +5691,19 @@ class _PdfFlateJudge:
                 if not self._consume_skip_end(final):
                     return
                 continue
+            if self._state == "after_length":
+                if not self._consume_after_length(final):
+                    return
+                continue
             if not self._consume_seek(final):
                 return
 
     def _consume_stream(self, final: bool) -> bool:
         """True = state changed, keep processing."""
         if self._remaining is not None:
+            if self._remaining == 0:
+                self._state = "after_length"
+                return True
             if not self._buf:
                 if final and self._remaining:
                     # Truncated stream: judge what was
@@ -5348,9 +5729,13 @@ class _PdfFlateJudge:
                     # skipped exactly.
                     self._pipeline = None
             if self._remaining == 0:
-                self._flush_pipeline()
-                self._finish_collecting()
-                self._state = "seek"
+                # Audit38 data-L1: do not trust the
+                # declared Length yet -- a lying small
+                # Length (or a duplicate Length whose
+                # small value won) stored while the
+                # renderer scanned to endstream. The
+                # after_length state checks what follows.
+                self._state = "after_length"
                 return True
             return False
         # No direct length (missing, or an indirect
@@ -5418,6 +5803,42 @@ class _PdfFlateJudge:
             self._state = "seek"
             return True
         return False
+
+    def _consume_after_length(self, final: bool) -> bool:
+        """Declared Length exhausted (Audit38 data-L1):
+        only whitespace then endstream confirms it. Any
+        other following bytes mean the Length under-ran
+        the real stream, so judging resumes to the
+        terminator/endstream with no declared length."""
+        data = bytes(self._buf)
+        i = 0
+        while i < len(data) and data[i] in _PDF_WS_INTS:
+            i += 1
+        rest = data[i:]
+        if rest.startswith(b"endstream"):
+            del self._buf[:i + len(b"endstream")]
+            self._flush_pipeline()
+            self._finish_collecting()
+            self._state = "seek"
+            return True
+        if not rest or (len(rest) < len(b"endstream")
+                        and b"endstream".startswith(rest)):
+            if final:
+                self._buf.clear()
+                self._flush_pipeline()
+                self._finish_collecting()
+                self._state = "seek"
+                return True
+            # Wait for the rest of a split endstream;
+            # drop the whitespace so padding cannot grow
+            # the buffer without bound.
+            del self._buf[:i]
+            return False
+        self._remaining = None
+        self._state = "stream" if (
+            self._pipeline is not None
+            or self._collecting is not None) else "skip_end"
+        return True
 
     def _consume_boundary(self, final: bool) -> bool:
         """No-length RunLength/LZW/identity-first
@@ -5525,6 +5946,66 @@ class _PdfFlateJudge:
         self._state = "seek"
         return True
 
+    @staticmethod
+    def _dict_gap_before(data, index: int, lo: int = 0,
+                         allow_open_comment: bool = False):
+        """What precedes data[index] (Audit38 data-L1):
+        "close" when a dict close >> is followed only
+        by gap -- whitespace and comment lines, with no
+        4096 cap and comments allowed; "start" when
+        data[lo:index] is gap only (the close may have
+        scrolled out, see _gap_dict_close); else None.
+        Linear backward scan, line by line."""
+        j = index - 1
+        first_line = True
+        while True:
+            while j >= lo and data[j] in _PDF_WS_INTS:
+                j -= 1
+            if j < lo:
+                return "start"
+            if j - 1 >= lo and data[j] == 0x3E \
+                    and data[j - 1] == 0x3E:
+                return "close"
+            line_start = max(
+                data.rfind(b"\n", lo, j + 1),
+                data.rfind(b"\r", lo, j + 1)) + 1
+            if line_start < lo:
+                line_start = lo
+            segment = bytes(data[line_start:j + 1])
+            pct = segment.find(b"%")
+            if pct < 0:
+                return None
+            if first_line and not allow_open_comment \
+                    and not any(
+                        byte in (0x0A, 0x0D)
+                        for byte in data[j + 1:index]):
+                # The keyword sits inside this comment
+                # line (no newline ends it first).
+                return None
+            prefix = segment[:pct].rstrip(
+                b" \x00\t\n\r\f\v")
+            if prefix.endswith(b">>"):
+                return "close"
+            if prefix:
+                return None
+            first_line = False
+            j = line_start - 1
+
+    @staticmethod
+    def _gap_ends_in_comment(data) -> bool:
+        """True when data ends inside a % comment line
+        whose line prefix is gap or a dict close."""
+        if not data:
+            return False
+        line_start = max(data.rfind(b"\n"),
+                         data.rfind(b"\r")) + 1
+        segment = bytes(data[line_start:])
+        pct = segment.find(b"%")
+        if pct < 0:
+            return False
+        prefix = segment[:pct].rstrip(b" \x00\t\n\r\f\v")
+        return not prefix or prefix.endswith(b">>")
+
     def _consume_seek(self, final: bool) -> bool:
         search = 0
         while True:
@@ -5538,14 +6019,28 @@ class _PdfFlateJudge:
                 search = index + 6
                 continue
             # A real stream keyword follows its dict
-            # close (whitespace between is allowed).
-            j = index - 1
-            skipped = 0
-            while j >= 0 and self._buf[j] in \
-                    b" \x00\t\n\r\f\v" and skipped < 4096:
-                j -= 1
-                skipped += 1
-            if j < 1 or bytes(self._buf[j - 1:j + 1]) != b">>":
+            # close, with only gap between -- whitespace
+            # of any length and comment lines (Audit38
+            # data-L1: >4096 whitespace or any comment
+            # in the gap stored unjudged). The close may
+            # have scrolled out of the lookback during a
+            # >64 KiB gap; _gap_dict_close remembers it.
+            gap = self._dict_gap_before(self._buf, index)
+            if gap is None and self._gap_dict_close \
+                    and self._gap_in_comment:
+                # Buffer starts inside the gap comment;
+                # its first line is comment content.
+                newline = min(
+                    (pos for pos in (
+                        self._buf.find(b"\n", 0, index),
+                        self._buf.find(b"\r", 0, index))
+                     if pos >= 0), default=-1)
+                if newline >= 0:
+                    gap = self._dict_gap_before(
+                        self._buf, index, newline + 1)
+            if gap == "start" and not self._gap_dict_close:
+                gap = None
+            if gap is None:
                 search = index + 6
                 continue
             after = index + 6
@@ -5645,6 +6140,60 @@ class _PdfFlateJudge:
                 b"Filter" in tail or b"#" in tail) and \
                 _PDF_FILTER_NAME_RE.search(tail):
             self._pending_unknown = True
+        # Audit38 data-L1: remember a dict close whose
+        # gap (whitespace / comment lines) scrolls out
+        # of the lookback, so the stream keyword after
+        # a >64 KiB gap is still judged. The flag holds
+        # only while every dropped byte since the close
+        # is gap; any other byte clears it.
+        if not dropped:
+            return
+        if self._gap_dict_close:
+            if self._gap_in_comment:
+                newline = min(
+                    (pos for pos in (dropped.find(b"\n"),
+                                     dropped.find(b"\r"))
+                     if pos >= 0), default=-1)
+                if newline < 0:
+                    # Still inside the gap comment.
+                    self._gap_pending_gt = False
+                    return
+                gap = self._dict_gap_before(
+                    dropped, len(dropped), newline + 1,
+                    allow_open_comment=True)
+            else:
+                gap = self._dict_gap_before(
+                    dropped, len(dropped),
+                    allow_open_comment=True)
+            if gap is None:
+                self._gap_dict_close = False
+                self._gap_in_comment = False
+            else:
+                self._gap_in_comment = \
+                    self._gap_ends_in_comment(dropped)
+            self._gap_pending_gt = False
+            return
+        if self._gap_pending_gt and dropped[:1] == b">":
+            # Dict close split across the drop boundary.
+            gap = self._dict_gap_before(
+                dropped, len(dropped), 1,
+                allow_open_comment=True)
+            if gap is not None:
+                self._gap_dict_close = True
+        if not self._gap_dict_close:
+            gap = self._dict_gap_before(
+                dropped, len(dropped),
+                allow_open_comment=True)
+            if gap == "close":
+                self._gap_dict_close = True
+        if self._gap_dict_close:
+            self._gap_in_comment = \
+                self._gap_ends_in_comment(dropped)
+            self._gap_pending_gt = False
+        else:
+            self._gap_in_comment = False
+            self._gap_pending_gt = dropped.endswith(b">") \
+                and not dropped.endswith(b">>")
 
 
 # Audit10 data-M3: XML character/named references in .rels
@@ -6232,13 +6781,21 @@ _PDF_DIGITS_RE = re.compile(rb"\d+")
 # paren depth; a later /URI spelled inside the string
 # is still a candidate key of its own, exactly as the
 # flat scan judged it before.
+# Audit38 data-L3: trie-factored over the grown handler
+# set, as _JS_SCHEME; the prefix set keeps the exact
+# judge's per-character decision O(1).
+_PDF_URI_SCHEME_PREFIXES = frozenset(
+    target[:index]
+    for target in _PDF_URI_SCHEME_TARGETS
+    for index in range(1, len(target) + 1))
 _PDF_SAFE_LITERAL = (
-    rb"\((?![\x00-\x20\x7f]*(?:"
+    rb"\((?![\x00-\x20\x7f]*"
     # Audit33 data-L1: re.escape -- the "+" in
     # image/svg+xml is a literal, not a quantifier.
-    + b"|".join(re.escape(target.encode())
-                for target in _PDF_URI_SCHEME_TARGETS)
-    + rb"))"
+    + _trie_pattern(
+        _PDF_URI_SCHEME_TARGETS,
+        lambda char, depth: re.escape(char.encode()), b"")
+    + rb")"
     rb"(?![\x00-\x20\x7f]*[^()\\\x00]{0,32}"
     rb"[\x00-\x20\x7f\\])")
 # Audit30 data-L1 (Task 627): the hex control pair is
@@ -6282,15 +6839,17 @@ def _pdf_hex_scheme(target: str) -> bytes:
     and uppercase-literal twins refused. Each letter
     byte now alternates its two hex spellings, whitespace
     (NUL included) between every nibble as before."""
-    parts = []
-    for char in target:
-        spellings = {char}
-        if char.isalpha():
-            spellings.add(char.upper())
-        parts.append(rb"(?:" + b"|".join(
-            _pdf_hex_ws(spelling.encode().hex().encode())
-            for spelling in sorted(spellings)) + rb")")
-    return _PDF_HEX_WS.join(parts)
+    return _PDF_HEX_WS.join(
+        _pdf_hex_char(char) for char in target)
+
+
+def _pdf_hex_char(char: str, depth: int = 0) -> bytes:
+    spellings = {char}
+    if char.isalpha():
+        spellings.add(char.upper())
+    return rb"(?:" + b"|".join(
+        _pdf_hex_ws(spelling.encode().hex().encode())
+        for spelling in sorted(spellings)) + rb")"
 
 
 _PDF_HEX_CONTROL_PAIR = (
@@ -6301,8 +6860,8 @@ _PDF_SAFE_HEX = (
     + _PDF_HEX_WS
     + _PDF_HEX_CONTROL_PAIR + rb")*+" + _PDF_HEX_WS
     + rb"(?:"
-    + b"|".join(_pdf_hex_scheme(target)
-                for target in _PDF_URI_SCHEME_TARGETS)
+    + _trie_pattern(_PDF_URI_SCHEME_TARGETS,
+                    _pdf_hex_char, _PDF_HEX_WS)
     + rb"|" + _pdf_hex_ws(b"feff")
     + rb"|" + _pdf_hex_ws(b"fffe") + rb"))"
     # Merge v99 (Task 613): a control pair inside the
@@ -6383,8 +6942,7 @@ def _pdf_string_scheme_dangerous(window: bytes, pos: int):
         if _active_url_scheme(cleaned) \
                 or cleaned.startswith("file:"):
             return True
-        if any(target.startswith(cleaned)
-               for target in _PDF_URI_SCHEME_TARGETS):
+        if cleaned in _PDF_URI_SCHEME_PREFIXES:
             return None
         return False
 
@@ -8747,10 +9305,14 @@ _INERT_DANGER_NO_SVG = (
 # after =/(/, -- title="href=file:x" still slow-judges
 # and refuses like title="href=javascript:x", while
 # title="file: notes" skips in C.
+# Audit38 data-L3: the whole handler set, trie-factored
+# with the long-s spelling for s, as before.
 _INERT_HANDLER_SCHEME = (
-    r"(?:m[sſ]-(?:word|excel|powerpoint|vi[sſ]io"
-    r"|acce[sſ][sſ]|project|publi[sſ]her)"
-    r"|m[sſ]hta|[sſ]earch-m[sſ]|[sſ]hell|file)\s*:")
+    _trie_pattern(
+        _HANDLER_SCHEMES,
+        lambda char, depth: "[sſ]" if char == "s"
+        else re.escape(char), "")
+    + r"\s*:")
 _INERT_DANGER_STRICT = (
     r"(?:" + _INERT_DANGER + r"|" + _INERT_HANDLER_SCHEME
     + r")")
@@ -8951,6 +9513,22 @@ _SCAN_CTRL = (
     r"|#[xX]0*+(?:9|[aAdD])(?![0-9A-Fa-f]);?|"
     + _named_body("tab") + "|" + _named_body("newline")
     + r"))*+")
+# Audit38 data-L3: the same ctrl spellings in compact
+# form for the scheme trie, where _SCAN_CTRL repeated at
+# every trie node made the trigger/md patterns import-
+# time sinks over the grown handler set. Every exact
+# ctrl spelling matches (literal, numeric reference,
+# &tab;/&newline; with letters literal or reference-
+# spelled); a non-ctrl named reference starting t/n
+# between scheme letters also matches, which only
+# defeats the inert proof / refuses fail-closed in
+# scheme position.
+_SCAN_CTRL_COMPACT = (
+    r"(?:[\t\r\n]|&(?:#0*+(?:9|10|13)(?![0-9]);?"
+    r"|#[xX]0*+(?:9|[aAdD])(?![0-9A-Fa-f]);?"
+    r"|(?:[tn]|&#[0-9]+;?|&#[xX][0-9A-Fa-f]+;?)"
+    r"(?:[a-z]|&#[0-9]+;?|&#[xX][0-9A-Fa-f]+;?){2,6};?"
+    r"))*+")
 # A decoded URL-lead character ([\x00-\x20]): literal, a
 # reference to a C0/space code or to <>"'& / a C1 control
 # (all decoded to space), or a space/tab/newline named
@@ -9039,11 +9617,29 @@ def _scheme_token(first: str = "", md: bool = False,
                 parts += [sep, _SCAN_PLUS, sep]
             parts.append(_word_token(piece, md=md))
         mime_alternatives.append("".join(parts))
+    def scheme_char(char, depth):
+        # One scheme character as _word_token spells it:
+        # the first letter literal/entity per ``first``,
+        # a hyphen literal or reference-spelled, any other
+        # character literal or reference-spelled.
+        if depth == 0 and first == "lit":
+            return re.escape(char)
+        if depth == 0 and first == "ent":
+            return "&" + _ref_alternatives(
+                [ord(char)] if md
+                else [ord(char), ord(char.upper())])
+        if char == "-":
+            return _SCAN_DASH
+        return _letter_token(char, md=md)
+
     return (
-        r"(?:(?:" + r"|".join(
-            _word_token(word, first, md)
-            for word in _DANGEROUS_SCHEMES) + r")"
-        + _SCAN_CTRL + _SCAN_SPACE + _SCAN_COLON
+        r"(?:"
+        # Audit38 data-L3: trie-factored, as _JS_SCHEME --
+        # a flat alternation over the grown handler set
+        # made these trigger patterns import-time sinks.
+        + _trie_pattern(_DANGEROUS_SCHEMES, scheme_char,
+                        _SCAN_CTRL_COMPACT)
+        + _SCAN_CTRL_COMPACT + _SCAN_SPACE + _SCAN_COLON
         + r"|" + _word_token("data", first, md) + _SCAN_CTRL
         + _SCAN_COLON + sep
         + r"(?:" + r"|".join(mime_alternatives) + r"))")
@@ -9138,12 +9734,22 @@ _TRIGGER_PASSES = {
 # Reference first letters of the entity-first passes:
 # o p j v d e b m u, both cases; Audit25 data-L3 adds
 # s/f (search-ms/shell/file scheme first letters).
+# Audit38 data-L3: generated from the first letters
+# every entity-first pass can start with (handler/ping/
+# scheme/expression/behavior/moz/url), scheme first
+# letters included.
+_ENTITY_FIRST_LETTERS = "".join(sorted(
+    set("opjvdebmusf") | set(_SCHEME_FIRST_LETTERS)))
 _ENTITY_FIRST_RE = re.compile(
-    r"&#0*+(?:111|79|112|80|106|74|118|86|100|68|101|69"
-    r"|98|66|109|77|117|85|115|83|102|70)(?![0-9])"
-    r"|&#[xX]0*+(?:6[fF]|4[fF]|70|50|6[aA]|4[aA]|76|56"
-    r"|64|44|65|45|62|42|6[dD]|4[dD]|75|55|73|53|66|46)"
-    r"(?![0-9A-Fa-f])")
+    r"&#0*+(?:"
+    + "|".join(str(ord(letter)) for letter in
+               _ENTITY_FIRST_LETTERS
+               + _ENTITY_FIRST_LETTERS.upper())
+    + r")(?![0-9])|&#[xX]0*+(?:"
+    + "|".join(format(ord(letter), "x") for letter in
+               _ENTITY_FIRST_LETTERS
+               + _ENTITY_FIRST_LETTERS.upper())
+    + r")(?![0-9A-Fa-f])", re.IGNORECASE)
 _CSS_DEFEAT_RE = re.compile(
     r"\\|/\*|&" + _ref_alternatives([92])
     + r"|&" + _ref_alternatives([47]) + r"\*"
@@ -9182,17 +9788,13 @@ def _active_trigger_present(window: str) -> bool:
             and passes["ping_lit"].search(window):
         return True
     if colon_possible and (
-            # "java"/"vb" also gate the long-s spellings.
-            # Audit25 data-L3: handler-scheme first letters
-            # m/s/f join the entity/control gates.
-            "java" in window or "vb" in window
-            or "data" in window or "ms-" in window
-            or "mshta" in window or "search-ms" in window
-            or "shell" in window or "file" in window
-            or (has_amp and any(
-                letter in window for letter in "jvdmsf"))
-            or (has_ctrl and any(
-                letter in window for letter in "jvdmsf"))) \
+            # Audit38 data-L3: every dangerous scheme word
+            # trie-searched; an entity/control-split scheme
+            # gates on its first letter instead.
+            _DANGEROUS_WORD_RE.search(window)
+            or "data" in window
+            or ((has_amp or has_ctrl)
+                and _SCHEME_FIRST_RE.search(window))) \
             and passes["scheme_lit"].search(window):
         return True
     if paren_possible and (
@@ -9280,17 +9882,15 @@ def _md_link_possible(window: str) -> bool:
     # Audit25 data-L3: handler schemes gate the same way;
     # the colon is part of the gate word so prose "file"
     # or "shell" without a scheme colon stays cheap.
-    gate_words = ("javascript", "vbscript") \
-        + tuple("data:" + mime
-                for mime in _ACTIVE_DOC_MIMES) \
-        + tuple(word + ":" for word in _HANDLER_SCHEMES)
-    if any(word in window for word in gate_words):
+    # Audit38 data-L3: one trie search over the grown
+    # handler set instead of a substring pass per word.
+    if _MD_SCHEME_GATE_RE.search(window):
         return True
     if "\t" not in window and "\r" not in window \
             and "\n" not in window:
         return False
     stripped = window.translate(_CONTROL_STRIP_TABLE)
-    return any(word in stripped for word in gate_words)
+    return bool(_MD_SCHEME_GATE_RE.search(stripped))
 
 
 # Audit24 data-M1: the entity-decoded markdown-link rule
@@ -9522,10 +10122,11 @@ _COMMENT_CLOSE_TRIGGER = (
     r"(?:<(?:" + _ACTIVE_TAG_PATTERN
     + r"|script|svg|html)(?![a-z0-9-])"
     r"|on[a-z][a-z0-9]*\s*=|ping\s*="
-    r"|java|vbscript|data|&#"
-    r"|ms-(?:word|excel|powerpoint|visio|access|project"
-    r"|publisher)\s*:|search-ms\s*:|shell\s*:|mshta\s*:"
-    r"|file\s*:"
+    r"|java|vbscript|data|&#|"
+    + _trie_pattern(
+        _HANDLER_SCHEMES,
+        lambda char, depth: re.escape(char), "")
+    + r"\s*:"
     r"|(?:url|expression|behavior|-moz-binding)\s*[:(])")
 
 
@@ -9684,13 +10285,12 @@ def _text_has_active(window: str, _depth: int = 0) -> bool:
         has_on = "on" in compact
         has_ping = "ping" in compact
         has_scheme_word = (
-            "javascript" in compact or "vbscript" in compact
-            or "data" in compact or "ſ" in compact
-            # Audit25 data-L3: handler-scheme words (compact
-            # is tab-stripped, so ms-word spells contiguously).
-            or "ms-" in compact or "mshta" in compact
-            or "search-ms" in compact or "shell" in compact
-            or "file" in compact)
+            "data" in compact or "ſ" in compact
+            # Audit25 data-L3 / Audit38 data-L3: handler-
+            # scheme words (compact is tab-stripped, so a
+            # scheme spells contiguously), trie-searched.
+            or _DANGEROUS_WORD_RE.search(compact)
+            is not None)
         if has_on or has_ping or has_scheme_word \
                 or "style" in compact or "srcset" in compact:
             # Audit21 data-M1: each judge is gated on the
@@ -10248,15 +10848,17 @@ def _ooxml_char_ref_not(dec: str, hex_digits: str) -> str:
 # reference additionally excludes the stripped leading
 # controls/space (&#32;javascript: refuses in the
 # walk, so it is no break there).
+# Audit38 data-L3: digits are scheme characters too
+# (tn3270), literal and reference-spelled alike.
 _OOXML_ENT_BREAK = _ooxml_char_ref_not(
-    r"9|10|13|45|58|6[5-9]|7[0-9]|8[0-9]|90|9[7-9]"
-    r"|1[01][0-9]|12[0-2]|383",
-    r"9|a|d|2d|3a|4[1-9a-f]|5[0-9a]|6[1-9a-f]"
+    r"9|10|13|45|4[8-9]|5[0-7]|58|6[5-9]|7[0-9]|8[0-9]|90"
+    r"|9[7-9]|1[01][0-9]|12[0-2]|383",
+    r"9|a|d|2d|3[0-9a]|4[1-9a-f]|5[0-9a]|6[1-9a-f]"
     r"|7[0-9a]|17f")
 _OOXML_ENT_BREAK_FIRST = _ooxml_char_ref_not(
-    r"[0-9]|[12][0-9]|3[0-2]|45|58|6[5-9]|7[0-9]"
-    r"|8[0-9]|90|9[7-9]|1[01][0-9]|12[0-2]|383",
-    r"[0-9a-f]|1[0-9a-f]|20|2d|3a|4[1-9a-f]|5[0-9a]"
+    r"[0-9]|[12][0-9]|3[0-2]|45|4[8-9]|5[0-7]|58|6[5-9]"
+    r"|7[0-9]|8[0-9]|90|9[7-9]|1[01][0-9]|12[0-2]|383",
+    r"[0-9a-f]|1[0-9a-f]|20|2d|3[0-9a]|4[1-9a-f]|5[0-9a]"
     r"|6[1-9a-f]|7[0-9a]|17f")
 _OOXML_ENT_STRIP = _ooxml_char_ref(
     r"[0-9]|[12][0-9]|3[0-2]",
@@ -10275,9 +10877,10 @@ _OOXML_ENT_COLON = _ooxml_char_ref(r"58", r"3a")
 # java&#9;script:) stays non-bulk and refuses in the
 # walk exactly as before.
 _OOXML_ENT_SCHEME = _ooxml_char_ref(
-    r"45|6[5-9]|7[0-9]|8[0-9]|90|9[7-9]|1[01][0-9]"
-    r"|12[0-2]|383",
-    r"2d|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|17f")
+    r"45|4[8-9]|5[0-7]|6[5-9]|7[0-9]|8[0-9]|90|9[7-9]"
+    r"|1[01][0-9]|12[0-2]|383",
+    r"2d|3[0-9]|4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]"
+    r"|17f")
 _OOXML_ENT_LETTER = _ooxml_char_ref(
     r"6[5-9]|7[0-9]|8[0-9]|90|9[7-9]|1[01][0-9]"
     r"|12[0-2]|383",
@@ -10432,14 +11035,14 @@ def _ooxml_bulk_link_content(kind: str,
     # characters), not tab/CR/LF (scheme-transparent),
     # not a literal quote/colon, and not a character
     # reference decoding to any of those.
-    brk = (r"(?:[^A-Za-zſ\-\"':&\t\r\n;]|&(?!#)|"
+    brk = (r"(?:[^A-Za-z0-9ſ\-\"':&\t\r\n;]|&(?!#)|"
            + _OOXML_ENT_BREAK + r")" if animate else
-           r"(?:[^A-Za-zſ\-\"':&\t\r\n]|&(?!#)|"
+           r"(?:[^A-Za-z0-9ſ\-\"':&\t\r\n]|&(?!#)|"
            + _OOXML_ENT_BREAK + r")")
-    brk_ns = (r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20;]"
+    brk_ns = (r"(?:[^A-Za-z0-9ſ\-\"':&\t\r\n\x00-\x20;]"
               r"|&(?!#)|" + _OOXML_ENT_BREAK_FIRST + r")"
               if animate else
-              r"(?:[^A-Za-zſ\-\"':&\t\r\n\x00-\x20]"
+              r"(?:[^A-Za-z0-9ſ\-\"':&\t\r\n\x00-\x20]"
               r"|&(?!#)|" + _OOXML_ENT_BREAK_FIRST + r")")
     # Scheme characters before the first break: the
     # earliest break is the one that breaks the scheme,
@@ -10450,7 +11053,7 @@ def _ooxml_bulk_link_content(kind: str,
     # a stripped-controls lead in either spelling.
     lead = r"(?:[\x00-\x20]|" + _OOXML_ENT_STRIP + r")*"
     colon = r"(?::|" + _OOXML_ENT_COLON + r")"
-    prefix = (r"(?:[A-Za-zſ\-\t\r\n]|" + _OOXML_ENT_SCHEME
+    prefix = (r"(?:[A-Za-z0-9ſ\-\t\r\n]|" + _OOXML_ENT_SCHEME
               + r"|" + _OOXML_ENT_TAB + r")*+")
     first_letter = (r"(?:[A-Za-zſ]|" + _OOXML_ENT_LETTER
                     + r")")
@@ -10494,12 +11097,11 @@ def _ooxml_bulk_link_content(kind: str,
     break_first = (
         lead + brk_ns
         + after_break_before_colon + colon + after_break)
-    dangerous = "|".join(_ooxml_tab_word(word) for word in (
-        "javascript", "vbscript", "ms-word", "ms-excel",
-        "ms-powerpoint", "ms-visio", "ms-access",
-        "ms-project", "ms-publisher", "mshta",
-        "search-ms", "shell", "file", "data", "https",
-        "http"))
+    # Audit38 data-L3: every dangerous scheme, trie-
+    # factored with tab/CR/LF between characters.
+    dangerous = _trie_pattern(
+        _DANGEROUS_SCHEMES + ("data", "https", "http"),
+        lambda char, depth: re.escape(char), r"[\t\r\n]*")
     scheme = (
         lead + r"(?!(?:" + dangerous + r")[\t\r\n]*:)"
         r"[A-Za-z](?:[\t\r\n]*[A-Za-z0-9+.\-])*"
@@ -10762,8 +11364,14 @@ def _scheme_word_regex(word: str) -> str:
     return r"[\t\r\n]*".join(parts)
 
 
-def _scheme_regex_alt(word: str) -> str:
-    return _scheme_word_regex(word) + r"[\t\r\n]*:"
+def _scheme_char_regex(char: str, depth: int = 0) -> str:
+    if char == "-":
+        return "-"
+    if char == "s":
+        return "[sSſ]"
+    if char.isdigit():
+        return char
+    return "[%s%s]" % (char, char.upper())
 
 
 def _data_doc_regex_alt(mimes) -> str:
@@ -10786,10 +11394,13 @@ def _data_doc_regex_alt(mimes) -> str:
 
 
 def _active_scheme_re(mimes):
+    # Audit38 data-L3: trie-factored over the grown
+    # handler set, as _JS_SCHEME.
     return re.compile(
         r"\A[\x00-\x20]*(?:"
-        + r"|".join(_scheme_regex_alt(word)
-                    for word in _DANGEROUS_SCHEMES)
+        + _trie_pattern(_DANGEROUS_SCHEMES,
+                        _scheme_char_regex, r"[\t\r\n]*")
+        + r"[\t\r\n]*:"
         + r"|" + _data_doc_regex_alt(mimes) + r")")
 
 
@@ -15910,6 +16521,27 @@ class UploadJail:
         for entry, types in zip(parts, declared):
             if any(_ooxml_content_type_active(content_type)
                    for content_type in types):
+                raise UnsafeArchiveError(
+                    "document contains embedded objects or "
+                    "external links (active part type): "
+                    f"{entry.filename!r}")
+            # Audit38 data-L4 (above): refused part-name
+            # segments, and generic .bin parts.
+            part_basename = entry.filename.casefold() \
+                .rsplit("/", 1)[-1]
+            segments = part_basename.split(".")[1:]
+            if any(segment in _OOXML_REFUSED_PART_SEGMENTS
+                   for segment in segments):
+                raise UnsafeArchiveError(
+                    "document contains embedded objects or "
+                    "external links (active part type): "
+                    f"{entry.filename!r}")
+            if "bin" in segments and not (
+                    part_basename.startswith(
+                        "printersettings")
+                    or any("printersetting"
+                           in content_type.casefold()
+                           for content_type in types)):
                 raise UnsafeArchiveError(
                     "document contains embedded objects or "
                     "external links (active part type): "

@@ -68,7 +68,7 @@ def make_zip(entries, pad_bytes=0):
         for name, data in entries:
             z.writestr(name, data)
         if pad_bytes:
-            z.writestr("pad.bin",
+            z.writestr("word/printerSettings/printerSettings1.bin",
                        random.Random(1).randbytes(pad_bytes))
     return bio.getvalue()
 

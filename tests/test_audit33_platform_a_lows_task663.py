@@ -288,9 +288,12 @@ class L2SuffixDdnsMetadataTest(unittest.TestCase):
         for label in self.LEGAL:
             _parse_base_url("https://x." + label)
         _parse_base_url("https://example.com")
-        # Deliberate SDK LAN (self-hosting).
+        # Deliberate SDK LAN (self-hosting). Audit38
+        # Task 723 flips metadata.docker/consul to refused.
+        for host in ("metadata.docker", "metadata.consul"):
+            with self.assertRaises(PyValidationError, msg=host):
+                _parse_base_url("https://" + host)
         for host in ("x.duckdns.org.evil.example",
-                     "metadata.docker", "metadata.consul",
                      "169.254.169.254", "100.100.100.200"):
             _parse_base_url("https://" + host)
 

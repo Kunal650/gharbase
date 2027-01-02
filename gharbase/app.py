@@ -30,7 +30,10 @@ HTTP-layer security (the pieces Wave 2 explicitly left owed):
 - CSRF: every authenticated mutation must send ``X-CSRF-Token`` equal to
   HMAC-SHA256(config_secret, "csrf:" + session_token), handed to the client
   in login/setup/me JSON. It rotates with the session and cannot be forged
-  cross-site. A mismatched ``Origin`` header is also refused outright.
+  cross-site. A mismatched ``Origin`` header is also refused outright, and
+  on the session-issuing setup/login/MFA endpoints a cross-site
+  ``Sec-Fetch-Site`` or cross-host ``Referer`` is refused when ``Origin``
+  is absent (Audit38 auth L2).
 - Actor is built ONLY from the authenticated session row. Client-supplied
   user ids / roles / owner fields are never read (table_api also rejects
   owner_id in payloads as mass assignment).
@@ -4277,11 +4280,81 @@ def _make_handler(app: GharBaseApp):
                 raise _err(403, "host_not_allowed",
                            "Host header does not match this server.")
 
-        def _check_origin(self) -> None:
+        def _check_cross_site_signals(self) -> None:
+            """Audit38 auth L2: fetch-metadata / referer
+            cross-site signals, consulted only on the
+            session-issuing setup/login/MFA endpoints and
+            only when Origin is absent (a present Origin
+            is judged by _check_origin alone; cross-Origin
+            already refuses 403 csrf). A browser form POST
+            normally sends Origin, so this closes the
+            narrower login-CSRF / session-overwrite shape
+            from clients that omit it. Either signal
+            refuses: Sec-Fetch-Site cross-site (any
+            duplicate instance, comma-joined token, case
+            or surrounding spacing) or a Referer whose
+            host is not the Host host (scheme-relative
+            and userinfo spellings included; a non-http(s)
+            absolute Referer is not a dashboard page).
+            Same-origin/same-site/none/bogus Sec-Fetch-Site
+            and same-host (any port), relative or absent
+            Referer pass, so the dashboard (same-origin
+            fetch, no-referrer policy) and non-browser
+            clients sending neither signal keep working.
+            Same 403 csrf shape as the Origin refusal."""
+            for value in self.headers.get_all(
+                    "Sec-Fetch-Site") or []:
+                tokens = [token.strip().lower()
+                          for token in value.split(",")]
+                if "cross-site" in tokens:
+                    raise _err(403, "csrf",
+                               "Cross-site request refused.")
+            host_name, _host_port = split_host_port(
+                self.headers.get("Host") or "")
+            for value in self.headers.get_all(
+                    "Referer") or []:
+                referer = value.strip()
+                if not referer:
+                    continue
+                try:
+                    split = urlsplit(referer)
+                except ValueError:
+                    # e.g. an unterminated IPv6 literal:
+                    # a malformed Referer is refused, never
+                    # a 500.
+                    raise _err(403, "csrf",
+                               "Cross-site request refused.")
+                if split.scheme in ("http", "https") or (
+                        not split.scheme and split.netloc):
+                    ref_host, _ref_port = split_host_port(
+                        split.netloc)
+                    if ref_host is None or \
+                            ref_host != host_name:
+                        raise _err(
+                            403, "csrf",
+                            "Cross-site request refused.")
+                elif split.scheme or "://" in referer:
+                    raise _err(403, "csrf",
+                               "Cross-site request refused.")
+                # A relative Referer names this host by
+                # construction; it passes.
+
+        def _check_origin(self, *,
+                          cross_site_signals: bool = False
+                          ) -> None:
             origin = self.headers.get("Origin")
             if not origin:
+                if cross_site_signals:
+                    self._check_cross_site_signals()
                 return
-            split = urlsplit(origin)
+            try:
+                split = urlsplit(origin)
+            except ValueError:
+                # Unterminated IPv6 literal etc.: refuse
+                # typed, never a 500 (same shape as the
+                # Referer guard above).
+                raise _err(403, "csrf",
+                           "Cross-origin request refused.")
             origin_host, origin_port = split_host_port(split.netloc)
             host_name, host_port = split_host_port(
                 self.headers.get("Host") or "")
@@ -4307,7 +4380,9 @@ def _make_handler(app: GharBaseApp):
                     raise _err(403, "csrf",
                                "HTTPS origin required behind the proxy.")
 
-        def _check_origin_rated(self, action: str) -> None:
+        def _check_origin_rated(
+                self, action: str, *,
+                cross_site_signals: bool = False) -> None:
             """Audit13 L3: a cross-origin refusal is rated + audited.
             Unauthenticated refusals (login/setup/MFA, or a dead
             session on a GET export/download) used to be an unrated,
@@ -4316,20 +4391,34 @@ def _make_handler(app: GharBaseApp):
             auth_failure bucket (charged only on failure, Audit6 L2);
             past its cap the answer is 429. An authenticated session
             spends authz_failure instead (Audit12 M3 pattern), so the
-            refusal is attributed to the session owner."""
+            refusal is attributed to the session owner. Audit38
+            auth L2 cross-site-signal refusals on the
+            session-issuing endpoints share this path, audited
+            with reason cross_site; they spend neither the
+            login/signup/MFA budget nor the challenge/code,
+            because the check runs before any of those."""
             try:
-                self._check_origin()
+                self._check_origin(
+                    cross_site_signals=cross_site_signals)
             except ApiError:
+                _cross_site = cross_site_signals and not \
+                    self.headers.get("Origin")
                 token = self._session_token()
                 user = app.auth.validate_session(token) if token \
                     else None
                 if user is not None:
-                    self._charge_authz_failure(user, action, "origin")
+                    self._charge_authz_failure(
+                        user, action,
+                        "cross_site" if _cross_site
+                        else "origin")
                 else:
                     self._audit_denied_capped(
                         "anonymous", action, "denied",
-                        details={"reason": "cross_origin",
-                                 "method": self.command})
+                        details={
+                            "reason": "cross_site"
+                            if _cross_site
+                            else "cross_origin",
+                            "method": self.command})
                     app.rate_check("auth_failure",
                                    ip=self._client_ip())
                 raise
@@ -4712,7 +4801,8 @@ def _make_handler(app: GharBaseApp):
                 # ignoring these headers). The refused set
                 # is fuzz48+49+50+51+52 plus the
                 # Audit36/37 auth-L1 identity set
-                # (Task 711): normal browser
+                # (Task 711) and the Audit38 auth-L1 set
+                # (Task 723): normal browser
                 # headers (Accept/-Encoding/-Language,
                 # If-None-Match revalidation, SSE
                 # Last-Event-ID) are not in it and keep
@@ -5029,6 +5119,109 @@ def _make_handler(app: GharBaseApp):
                         raise _err(
                             400, "bad_request",
                             f"{_name} header nahi chalta.")
+                # Audit38 auth L1 (Task 723): the
+                # next-next-next identity-assertion
+                # headers were silently ignored too --
+                # Kong/Tyk/Apigee/Gravitee/Zuplo
+                # consumer identity, Tailscale/NetBird/
+                # ZeroTier, Shibboleth/SAML/CAS/OIDC,
+                # Clerk/Auth0/Firebase/Supabase/WorkOS/
+                # Stytch/Cognito, Vault/Consul/Nomad/
+                # k8s/service-mesh, the bare token
+                # carriers (Authentication, Auth, Token,
+                # Bearer, Access-Token, X-Password,
+                # X-Totp-Code, X-Passkey class) and the
+                # generic X-User-Name / X-Employee-Id /
+                # X-Role-Id / X-Permission /
+                # X-Authorities / X-Claims /
+                # X-Forwarded-Username/Roles/Subject /
+                # X-Admin-Token / X-Master-Key /
+                # X-Service-Account spellings asserted a
+                # user, role or token this server never
+                # checked (admin-me and admin /health
+                # answered 200; no bypass -- anon stayed
+                # 401, member 403). X-Device-Id already
+                # refuses in the fuzz52 tuple below and
+                # is repeated here so the Audit38 set
+                # stays whole. The dashboard sends
+                # X-CSRF-Token, never the bare
+                # Csrf-Token; Accept, X-Request-Id,
+                # Traceparent, X-Forwarded-For and the
+                # advisory/tracing/client-hints/SSE
+                # held classes stay passing.
+                for _name in ("X-Consumer-Id", "X-Consumer-Username",
+                              "X-Consumer-Custom-Id",
+                              "X-Credential-Identifier",
+                              "X-Authenticated-Scope", "X-Tyk-Api-Key",
+                              "X-Apigee-User", "X-Gravitee-User",
+                              "X-Zuplo-User", "Tailscale-User-Login",
+                              "Tailscale-User-Name",
+                              "Tailscale-User-Profile-Pic",
+                              "X-Tailscale-User", "X-Netbird-User",
+                              "X-Zerotier-Identity",
+                              "Shib-Identity-Provider",
+                              "Shib-Session-Id", "X-Shib-Identity",
+                              "Eppn", "Persistent-Id",
+                              "X-Saml-Assertion", "X-Saml-Subject",
+                              "X-Cas-User", "X-Oidc-Claim-Sub",
+                              "X-Oidc-Claim-Email", "Oidc-Claim-Sub",
+                              "X-Clerk-User-Id", "X-Clerk-Session-Id",
+                              "X-Auth0-User", "X-Firebase-Uid",
+                              "X-Supabase-User", "X-Workos-User",
+                              "X-Stytch-User", "X-Cognito-Identity-Id",
+                              "X-Amz-Security-Token",
+                              "X-Amz-Identity-Id", "X-Vault-Token",
+                              "X-Vault-Namespace", "X-Consul-Token",
+                              "X-Nomad-Token",
+                              "X-Kubernetes-Service-Account",
+                              "L5d-Client-Id", "X-Envoy-Peer-Metadata",
+                              "X-Istio-Identity", "X-Spiffe-Svid",
+                              "X-Svid", "Authentication",
+                              "Authorisation", "Auth", "Token",
+                              "Bearer", "Access-Token", "Id-Token",
+                              "Refresh-Token", "Session-Token",
+                              "Csrf-Token", "X-Basic-Auth",
+                              "X-Password", "X-Pin", "X-Passcode",
+                              "X-One-Time-Code", "X-Verification-Code",
+                              "X-Recovery-Code", "X-Backup-Code",
+                              "X-Totp", "X-Totp-Code", "X-Webauthn",
+                              "X-Passkey", "X-Biometric", "X-User-Name",
+                              "X-Display-Name", "X-Full-Name",
+                              "X-First-Name", "X-Last-Name", "X-Phone",
+                              "X-Mobile", "X-Employee-Id", "X-Staff-Id",
+                              "X-Member-Id", "X-Member", "X-Customer",
+                              "X-Tenant-Email", "X-Role-Id",
+                              "X-Role-Name", "X-Permission",
+                              "X-Authorities", "X-Claims",
+                              "X-Claim-Sub", "X-Claim-Email",
+                              "X-Department", "X-Branch-Id", "X-Shop",
+                              "X-Store", "X-Business-Id", "X-Seller-Id",
+                              "X-Vendor-Id", "X-Device-Id",
+                              "X-Fingerprint", "X-Trusted-User",
+                              "X-Verified-User", "X-Logged-In",
+                              "X-Is-Authenticated", "X-Auth-Type",
+                              "X-Auth-Method", "X-Login-Email",
+                              "X-Login-Id", "X-Account",
+                              "X-Account-Email", "X-Profile-Id",
+                              "X-Person-Id", "X-Contact-Id",
+                              "X-External-Id", "X-Remote-Email-Address",
+                              "X-Authenticated-Email",
+                              "X-Forwarded-Preferred-User",
+                              "X-Forwarded-Username",
+                              "X-Forwarded-Roles",
+                              "X-Forwarded-Subject",
+                              "X-Proxy-Remote-User",
+                              "X-Original-Remote-User", "X-Behalf",
+                              "X-Delegation", "X-Grant", "X-Consent",
+                              "X-Admin-Token", "X-Root", "X-Is-Root",
+                              "X-Owner-Token", "X-Master-Key",
+                              "X-Service-Account", "X-Service-Identity",
+                              "X-Workload-Identity", "X-Machine-Id",
+                              "X-Host-Id"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
                 # Fuzz round 52 (Task 712): visibility-
                 # share / money-payment / geo-device /
                 # import-export / tags-labels / notify-
@@ -5077,6 +5270,53 @@ def _make_handler(app: GharBaseApp):
                               "X-Utm-Campaign",
                               "X-Attribution",
                               "X-Tracking"):
+                    if self.headers.get_all(_name):
+                        raise _err(
+                            400, "bad_request",
+                            f"{_name} header nahi chalta.")
+                # Fuzz round 53 (Task 724): translation /
+                # print-render / clone-merge / pin-
+                # favourite / reaction-rating / relation-
+                # link / order-position headers were
+                # silently ignored too -- X-Language /
+                # X-Translate translated nothing,
+                # X-Print / X-Pdf printed and rendered
+                # nothing, X-Clone / X-Merge duplicated
+                # and merged nothing, X-Pin / X-Favorite
+                # pinned and favourited nothing,
+                # X-Reaction / X-Rating reacted and
+                # rated nothing, X-Parent / X-Link
+                # linked nothing, and X-Order /
+                # X-Position reordered nothing. Refuse
+                # the shapes instead of ignoring them.
+                for _name in ("X-Language", "X-Translate",
+                              "X-Translation",
+                              "X-Target-Language",
+                              "X-Source-Language",
+                              "X-Language-Code", "X-Dialect",
+                              "X-Print", "X-Print-Format",
+                              "X-Pdf", "X-Render",
+                              "X-Render-Mode", "X-Template",
+                              "X-Layout",
+                              "X-Duplicate", "X-Clone",
+                              "X-Copy-From", "X-Merge",
+                              "X-Merge-With", "X-Split",
+                              "X-Move-To",
+                              "X-Pin", "X-Pinned", "X-Star",
+                              "X-Starred", "X-Favorite",
+                              "X-Favourite", "X-Bookmark",
+                              "X-Reaction", "X-Like",
+                              "X-Vote", "X-Rating",
+                              "X-Review", "X-Feedback",
+                              "X-Reply",
+                              "X-Parent", "X-Parent-Id",
+                              "X-Related", "X-Related-To",
+                              "X-Link", "X-Linked-To",
+                              "X-Reference",
+                              "X-Order", "X-Position",
+                              "X-Sequence", "X-Rank",
+                              "X-Sort-Order",
+                              "X-Display-Order", "X-Index"):
                     if self.headers.get_all(_name):
                         raise _err(
                             400, "bad_request",
@@ -5227,7 +5467,9 @@ def _make_handler(app: GharBaseApp):
 
                 # ---- setup / auth (no session yet: Origin check only) ----
                 if rest == ["setup"] and method == "POST":
-                    self._check_origin_rated("user.create")  # Audit13 L3
+                    self._check_origin_rated(
+                        "user.create",
+                        cross_site_signals=True)  # Audit38 L2
                     body = self._read_json()
                     # Audit2 Low 5: junk setup POSTs must not burn the
                     # signup budget and lock the owner out for an hour.
@@ -5297,7 +5539,9 @@ def _make_handler(app: GharBaseApp):
                     return self._login_response(started, user, token, ttl,
                                                 status=201)
                 if rest == ["auth", "login"] and method == "POST":
-                    self._check_origin_rated("auth.login")  # Audit13 L3
+                    self._check_origin_rated(
+                        "auth.login",
+                        cross_site_signals=True)  # Audit38 L2
                     body = self._read_json()
                     # Fuzz round 41: {"remember_me": true} was
                     # discarded -- no such session exists.
@@ -5400,7 +5644,9 @@ def _make_handler(app: GharBaseApp):
                     # per-IP "mfa_junk" probing bucket, so a NAT-mate
                     # cannot lock a victim out of MFA completion with
                     # unauthenticated junk.
-                    self._check_origin_rated("auth.mfa")  # Audit13 L3
+                    self._check_origin_rated(
+                        "auth.mfa",
+                        cross_site_signals=True)  # Audit38 L2
                     body = self._read_json()
                     _refuse_unknown_keys(
                         body, {"challenge_token", "code"}, "Login")

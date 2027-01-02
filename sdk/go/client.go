@@ -113,7 +113,57 @@ var audit37FinalLabels = map[string]bool{
 	"hisilicon": true, "rockchip": true, "allwinner": true, "amlogic":
 	true, "unisoc": true, "spreadtrum": true, "exynos": true, "kirin":
 	true, "tensor": true, "snapdragon": true, "dimensity": true,
-	"helio": true,}
+	"helio": true,
+	// Audit38 L2 next fake-TLD final labels.
+	"dji": true, "autel": true, "skydio": true, "parrot": true, "ehang": true,
+	"joby": true, "archer": true, "lilium": true, "volocopter": true,
+	"eviation": true, "pipistrel": true, "diamond": true, "cirrus": true,
+	"cessna": true, "piper": true, "beechcraft": true, "mooney": true,
+	"robinson": true, "bell": true, "sikorsky": true, "leonardo": true,
+	"airbus": true, "boeing": true, "lockheed": true, "northrop": true,
+	"raytheon": true, "bae": true, "thales": true, "safran": true,
+	"rollsroyce": true, "collins": true, "parker": true, "eaton": true,
+	"legrand": true, "vertiv": true, "apc": true, "cyberpower": true,
+	"tripplite": true, "belkin": true, "linksys": true, "netgear": true,
+	"dlink": true, "asus": true, "acer": true, "biostar": true,
+	"foxconn": true, "pegatron": true, "quanta": true, "compal": true,
+	"wistron": true, "inventec": true, "flex": true, "jabil": true,
+	"sanmina": true, "celestica": true, "benchmark": true, "plexus": true,
+	"kimball": true, "scanfil": true, "kitron": true, "prevas": true,
+	"semcon": true, "afry": true, "sweco": true, "wsp": true, "aecom": true,
+	"jacobs": true, "fluor": true, "bechtel": true, "kbr": true, "wood": true,
+	"worley": true, "technip": true, "saipem": true, "subsea7": true,
+	"bakerhughes": true, "halliburton": true, "schlumberger": true,
+	"weatherford": true, "nov": true, "aker": true, "equinor": true,
+	"shell": true, "exxon": true, "chevron": true, "total": true, "eni": true,
+	"repsol": true, "conoco": true, "eog": true, "pioneer": true,
+	"devon": true, "diamondback": true, "coterra": true, "ovintiv": true,
+	"suncor": true, "cenovus": true, "imperial": true, "husky": true,
+	"baytex": true, "whitecap": true, "vermilion": true, "tourmaline": true,
+	"arc": true, "peyto": true, "birchcliff": true, "nuvista": true,
+	"paramount": true, "advantage": true, "kelt": true, "spartan": true,
+	"surge": true, "tamarack": true, "headwater": true, "gear": true,
+	"yangarra": true, "inplay": true, "petrus": true, "pinecliff": true,
+	"journey": true, "pieridae": true, "tidewater": true, "keyera": true,
+	"pembina": true, "altagas": true, "gibson": true, "enbridge": true,
+	"tcenergy": true, "kindermorgan": true, "williams": true, "oneok": true,
+	"targa": true, "mplx": true, "energytransfer": true, "enterprise": true,
+	"magellan": true, "plains": true, "buckeye": true, "nustar": true,
+	"holly": true, "marathon": true, "valero": true, "pbf": true, "cvr": true,
+	"delek": true, "ugi": true, "suburban": true, "amerigas": true,
+	"ferrellgas": true, "spire": true, "atmos": true, "onegas": true,
+	"southwestgas": true, "avista": true, "blackhills": true,
+	"northwestern": true, "ottertail": true, "mdu": true, "allete": true,
+	"alliant": true, "ameren": true, "cms": true, "dte": true, "duke": true,
+	"edison": true, "eversource": true, "exelon": true, "firstenergy": true,
+	"idacorp": true, "nextera": true, "nisource": true, "nrg": true,
+	"oge": true, "pge": true, "pinnaclewest": true, "pnm": true,
+	"portlandgeneral": true, "sempra": true, "southern": true, "unitil": true,
+	"wect": true, "xcel": true, "aes": true, "algonquin": true, "atco": true,
+	"brookfield": true, "capitalpower": true, "emera": true, "fortis": true,
+	"hydroone": true, "innergex": true, "northland": true, "transalta": true,
+	"boralex": true, "pattern": true, "clearway": true,
+}
 var audit37DDNSLabels = map[string]bool{
 	"no-ip": true, "ddns": true, "dyndns": true, "feste-ip": true,
 	"spdns": true, "goip": true, "selfhost": true, "twodns": true,
@@ -130,7 +180,23 @@ var audit37DDNSLabels = map[string]bool{
 	"moxa": true, "advantech": true, "siemens": true, "rockwell": true,
 	"schneider": true, "abb": true, "noip": true, "dynu": true,
 	"changeip": true, "pinggy": true, "zrok": true, "serveo": true,
-	"telebit": true, "tunnelmole": true,}
+	"telebit": true, "tunnelmole": true,
+	// Audit38 L2 next DDNS/tunnel labels.
+	"afraid": true, "freedns": true, "dynu": true, "changeip": true,
+	"dnsdynamic": true, "entrydns": true, "sitelutions": true,
+	"zoneedit": true, "easydns": true, "dnsexit": true, "pinggy": true,
+	"zrok": true, "bore": true, "localhostrun": true, "serveo": true,
+	"tunnelmole": true, "localxpose": true, "openziti": true, "ziti": true,
+	"xray": true, "trojan": true, "hysteria": true, "tuic": true,
+	"naiveproxy": true, "brook": true, "gost": true, "wireguard": true,
+	"openvpn": true, "pritunl": true, "outline": true, "shadowsocks": true,
+	"v2ray": true, "netmaker": true, "nebula": true, "defined": true,
+	"firezone": true, "twingate": true, "perimeter81": true,
+	"catonetworks": true, "aryaka": true, "cradlepoint": true,
+	"peplink": true, "teltonika": true, "digi": true, "lantronix": true,
+	"moxa": true, "advantech": true, "siemens": true, "rockwell": true,
+	"schneider": true, "abb": true,
+}
 var audit37MetadataClouds = map[string]bool{
 	"hostinger": true, "bluehost": true, "godaddy": true, "namecheap":
 	true, "dreamhost": true, "siteground": true, "a2hosting": true,
@@ -148,14 +214,45 @@ var audit37MetadataClouds = map[string]bool{
 	"memorystore": true, "valkey": true, "dragonfly": true, "keydb":
 	true, "garnet": true, "memcached": true, "hazelcast": true,
 	"ignite": true, "gridgain": true, "coherence": true, "infinispan":
-	true,}
+	true,
+	// Audit38 L2 metadata.<cloud> labels.
+	"google": true, "azure": true, "aws": true, "ec2": true, "oci": true,
+	"gcp": true, "openstack": true, "alibaba": true, "tencent": true,
+	"baidu": true, "huawei": true, "digitalocean": true, "linode": true,
+	"vultr": true, "hetzner": true, "ovh": true, "scaleway": true,
+	"upcloud": true, "exoscale": true, "kamatera": true, "contabo": true,
+	"netcup": true, "ionos": true, "cloudscale": true, "civo": true,
+	"latitude": true, "cloudstack": true, "vsphere": true, "proxmox": true,
+	"xen": true, "kvm": true, "hyperv": true, "vmware": true, "nutanix": true,
+	"oracle": true, "ibm": true, "akamai": true,
+}
 var audit37MetadataPrefixes = map[string]bool{
 	"metadata-server": true, "metadata-api": true, "instance-identity":
 	true, "identity-credentials": true, "credentials": true, "token":
 	true, "oauth-token": true, "access-token": true, "iam": true,
 	"security-credentials": true, "meta-data": true, "userdata": true,
 	"user-data": true, "cloud-init": true, "configdrive": true,
-	"latest-metadata": true, "instance-token": true,}
+	"latest-metadata": true, "instance-token": true,
+	// Audit38 L2 metadata-prefix labels.
+	"imds": true, "ec2-metadata": true, "gce-metadata": true,
+	"azure-metadata": true, "oci-metadata": true, "alibaba-metadata": true,
+	"tencent-metadata": true, "baidu-metadata": true, "huawei-metadata": true,
+	"openstack-metadata": true, "cloudstack-metadata": true,
+	"vsphere-metadata": true, "proxmox-metadata": true, "xen-metadata": true,
+	"kvm-metadata": true, "hyperv-metadata": true, "vmware-metadata": true,
+	"nutanix-metadata": true, "digitalocean-metadata": true,
+	"linode-metadata": true, "vultr-metadata": true, "hetzner-metadata": true,
+	"ovh-metadata": true, "scaleway-metadata": true, "upcloud-metadata": true,
+	"exoscale-metadata": true, "kamatera-metadata": true,
+	"contabo-metadata": true, "netcup-metadata": true, "ionos-metadata": true,
+	"cloudscale-metadata": true, "civo-metadata": true,
+	"latitude-metadata": true, "metadata": true, "metadata-server": true,
+	"instance-identity": true, "security-credentials": true,
+	"meta-data": true, "userdata": true, "cloud-init": true,
+	"configdrive": true, "instance-data": true, "compute-metadata": true,
+	"instance-metadata": true, "cloud-metadata": true,
+	"metadata-service": true,
+}
 var audit37SecondLevel = map[string]bool{
 	"co": true, "com": true, "org": true, "net": true,
 	"ac": true, "gov": true, "edu": true}
@@ -167,7 +264,9 @@ func audit37HostBlocked(host string) bool {
 		return true
 	}
 	if len(labels) == 1 {
-		return audit37DDNSLabels[labels[0]]
+		// Audit38 L2: bare metadata names too.
+		return audit37DDNSLabels[labels[0]] ||
+			audit37MetadataPrefixes[labels[0]]
 	}
 	idx := len(labels) - 2
 	if len(labels) >= 3 && len(labels[len(labels)-1]) == 2 &&
@@ -175,7 +274,9 @@ func audit37HostBlocked(host string) bool {
 		idx = len(labels) - 3
 	}
 	if audit37DDNSLabels[labels[idx]] ||
-		audit37MetadataPrefixes[labels[idx]] {
+		audit37MetadataPrefixes[labels[idx]] ||
+		strings.HasSuffix(labels[idx], "-metadata") {
+		// Audit38 L2: <cloud>-metadata by shape.
 		return true
 	}
 	for i := 0; i+2 < len(labels); i++ {

@@ -504,14 +504,17 @@ class BinaryPartMarkersM1(JailCase):
                       ("bin", CT + "wordprocessingml."
                               "printerSettings"),
                       ("odttf", CT + "obfuscatedFont"))))
-        # Benign SVG image part (declared +xml, XML-scanned)
-        # and a benign customXml part stay accepted.
+        # A benign customXml part stays accepted. A benign
+        # SVG image part refuses since Audit38 data-L4
+        # (.svg parts refused like the zip-inner set;
+        # stronger than the old XML-scanned acceptance).
         self.store("ok2.docx", realistic_docx(
+            {"customXml/item1.xml":
+                 "<root><chai>kadak</chai></root>"}))
+        self.assertRefused("svg.docx", realistic_docx(
             {"word/media/image1.svg":
                  '<svg xmlns="http://www.w3.org/2000/svg">'
-                 '<rect width="10" height="10"/></svg>',
-             "customXml/item1.xml":
-                 "<root><chai>kadak</chai></root>"},
+                 '<rect width="10" height="10"/></svg>'},
             defaults=(("svg", "image/svg+xml"),)))
         # Script-bearing SVG refuses.
         self.assertRefused("bad.docx", realistic_docx(

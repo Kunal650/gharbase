@@ -275,7 +275,9 @@ class TestBulkPathsDoNotBypass(unittest.TestCase):
 
 
 class TestEndToEnd(JailCase):
-    def test_docx_svg_duplicate_refused_legit_stores(self):
+    def test_docx_svg_duplicate_and_legit_refused(self):
+        # Audit38 data-L4: even the benign .svg part now
+        # refuses by segment (stronger behaviour).
         bad_svg = ('<svg xmlns="http://www.w3.org/2000/svg">'
                    f'<a href="{JS}" href="page.html">x</a></svg>')
         with self.assertRaises(UnsafeArchiveError):
@@ -289,10 +291,10 @@ class TestEndToEnd(JailCase):
                      "<text>x</text></a>"
                      '<image href="data:image/png;base64,AAAA"/>'
                      "</svg>")
-        stored = self.jail.store(
-            "1", "ok.docx",
-            docx(MAIN, {"word/media/i.svg": legit_svg}))
-        self.assertEqual(stored.original_name, "ok.docx")
+        with self.assertRaises(UnsafeArchiveError):
+            self.jail.store(
+                "1", "ok.docx",
+                docx(MAIN, {"word/media/i.svg": legit_svg}))
 
     def test_docx_rels_duplicate_refused(self):
         rels = ('<Relationships xmlns="http://schemas.'

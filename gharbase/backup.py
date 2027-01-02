@@ -1202,6 +1202,312 @@ def _audit37_secret_excludes() -> tuple:
 
 _AUDIT37_SECRET_EXCLUDES = _audit37_secret_excludes()
 
+# Audit38 platform L1: next-next secret files. One
+# shared shape table drives the create-side excludes
+# (generated mirror below, appended to
+# DEFAULT_SECRET_EXCLUDES) and is_secret_restore_path,
+# so the two cannot drift (the .json/.copy/.Json
+# restore-parity disagreements were exactly that
+# drift: fold-colliding spellings held from backup
+# while the restore check called them ordinary).
+# Shapes: next app data.json parents (any root),
+# health/legal/finance doc stems (-report.pdf +
+# .json/.csv/.xlsx/.docx, plus copy-of / dated /
+# "(1)" / dotfile / .json.txt / .txt.json spellings),
+# bare credential stems in next extensions (editor
+# .bak/.old/.orig/.save/.swp/.tmp/.copy and key
+# .key/.pem/.crt/.cer/.der/.p8/.pkcs12/.asc/.gpg/
+# .pgp/.sig/.minisig/.age/.rage/.agekey/.sshkey
+# class), .bz/.bz3 archive twins, browser/OS/cloud
+# next files and numbered secret-tree twins
+# (.ssh2, .gnupg2 and numbered password-store trees). Deliberate
+# remainders ship: notes.txt and generic data
+# exports (users/customers/payroll .csv/.xlsx/.json,
+# other/data.json, other/account.json,
+# other/wallet2.db, other/profile.json, token.json,
+# id_rsa.pub, client.crt, bare composer.json,
+# .vscode/settings.json).
+_AUDIT38_APP_DATA_PARENTS = frozenset({
+    "adata", "adt", "aqara", "arista", "arlo", "aruba", "asrock",
+    "asustor", "auralic", "avigilon", "axis", "barracuda", "blink",
+    "bluesound", "bosch", "bose", "brocade", "carrier", "checkpoint",
+    "control4", "corsair", "crestron", "crucial", "dahua", "daikin",
+    "ddwrt", "dell", "denon", "devialet", "ecobee", "elan", "emerson",
+    "eufy", "evga", "ewelink", "exacq", "frigate", "fujitsu", "genetec",
+    "gigabyte", "govee", "gree", "gskill", "haier", "harman", "hisense",
+    "hitachi", "honeywell", "hpe", "hubitat", "jbl", "juniper", "kingston",
+    "knx", "lennox", "lenovo", "lexar", "lg", "lifx", "linn", "loxone",
+    "lumin", "marantz", "meraki", "midea", "mikrotik", "milestone",
+    "mitsubishi", "mobotix", "msi", "mycloud", "naim", "nanoleaf", "nest",
+    "onkyo", "openwrt", "opnsense", "paloalto", "panasonic", "pelco",
+    "pfsense", "pioneer", "pny", "powercolor", "reolink", "resideo",
+    "ring", "roku", "rti", "ruckus", "samsung", "sapphire", "savant",
+    "sengled", "shelly", "simplisafe", "sonicwall", "sonoff", "sonos",
+    "sony", "sophos", "supermicro", "synology", "tcl", "teamgroup",
+    "toshiba", "tplink", "trane", "tuya", "ubiquiti", "uniview",
+    "untangle", "urc", "vivint", "vivotek", "vizio", "watchguard", "wiim",
+    "wisenet", "wiz", "wyze", "xfx", "yamaha", "yeelight", "zotac",
+})
+_AUDIT38_DOC_STEMS = frozenset({
+    "adhd-screen", "alcohol-use", "amnioscopy", "ankle-brachial",
+    "annuity", "antenatal", "anxiety-screen", "apaar", "apache",
+    "autofill", "barthel", "borewell", "browsing-history",
+    "captcha-answer", "carotid-duplex", "childhood-nickname",
+    "cholangioscopy", "confocal-microscopy", "copeptin",
+    "coronary-calcium", "cpgrams", "depression-screen",
+    "developmental-screen", "digilocker", "drm-device",
+    "electroencephalogram", "electromyography", "electroretinogram",
+    "eshram", "exif-gps", "face-template", "factory-licence",
+    "favourite-book", "fertilizer-subsidy", "fingerprint-card",
+    "first-school", "fractional-flow", "gad7", "gait-template",
+    "gambling-disorder", "gdf15", "grandmother", "growth-chart",
+    "healthkit", "heart-rate", "hysterosalpingography",
+    "impedance-phmetry", "incognito", "iris-scan", "joint-holder",
+    "keystroke-template", "lakhpati", "lymphangiography", "magic-link",
+    "magnetoencephalography", "mediclaim", "menopause", "methylation",
+    "mews", "mgnrega", "moca", "netflix-esn", "newborn-screen", "news2",
+    "nfsa", "nihss", "nominee", "onorc", "palm-print", "pews", "phq9",
+    "pm-kisan", "postnatal", "presepsin", "pulse-wave", "qsofa", "rankin",
+    "resistome", "retina-scan", "rna-sequencing", "saps", "sleep-record",
+    "specimen-signature", "supar", "sweat-chloride", "thumb-impression",
+    "transcranial-doppler", "trusted-device", "umang", "urea-breath",
+    "vein-template", "virome", "vishwakarma", "voice-print", "whole-exome",
+    "widevine",
+})
+_AUDIT38_BARE_SECRET_STEMS = frozenset({
+    "amnioscopy", "apaar", "autofill", "barthel", "browsing-history",
+    "captcha-answer", "childhood-nickname", "cholangioscopy", "copeptin",
+    "digilocker", "electromyography", "electroretinogram", "eshram",
+    "exif-gps", "face-template", "fingerprint-card", "gad7",
+    "gait-template", "healthkit", "incognito", "lakhpati", "magic-link",
+    "mgnrega", "moca", "news2", "nfsa", "nihss", "nominee", "phq9",
+    "pm-kisan", "qsofa", "rankin", "specimen-signature", "supar",
+    "thumb-impression", "trusted-device", "vishwakarma", "widevine",
+})
+_AUDIT38_BARE_SECRET_EXTS = frozenset({
+    "age", "agekey", "agilekeychain", "asc", "bak", "boto", "cer",
+    "checkpoint", "copy", "credentials", "crt", "db-shm", "db-wal", "der",
+    "dockercfg", "dump", "envrc", "fifo", "gpg", "jks", "kdbx", "key",
+    "keystore", "kubeconfig", "lock", "luks", "minisig", "netrc", "npmrc",
+    "old", "opvault", "orig", "p12", "p8", "pem", "pfx", "pgp", "pid",
+    "pkcs12", "rage", "s3cfg", "safe", "save", "secrets", "sig", "snap",
+    "snapshot", "sock", "sql", "sqlite-wal", "sshkey", "state", "swp",
+    "talosconfig", "tfstate", "tfvars", "tmp", "truststore", "vault",
+})
+_AUDIT38_ARCHIVE_EXTS = ("bz", "bz3", "tar.bz3")
+_AUDIT38_ARCHIVE_EXTS_ALL = frozenset(
+    _AUDIT37_ARCHIVE_EXTS_ALL) | frozenset(
+    _AUDIT38_ARCHIVE_EXTS)
+_AUDIT38_SECRET_BASENAMES = frozenset({
+    "aws-credentials", "azure-credentials",
+    "gcp-credentials", "gcp-key.json",
+    "google-credentials.json", "vault.hcl",
+    "consul.hcl", "nomad.hcl", ".clearml.conf",
+    "clearml.conf", "firebase-adminsdk.json",
+    "service-account.json",
+})
+_AUDIT38_NUMBERED_BASENAME_RE = re.compile(
+    r"(?:credentials\.json[0-9]+"
+    r"|terraform\.tfstate[0-9]+"
+    r"|private-key\.pem[0-9]+"
+    r"|id_rsa[0-9]+|id_ed25519_[0-9]+"
+    r"|id_ecdsa[0-9]+|id_dsa[0-9]+"
+    r"|authorized_keys[0-9]+|known_hosts[0-9]+"
+    r"|\.terraformrc[0-9]+|\.dockercfg[0-9]+"
+    r"|\.boto[0-9]+|\.s3cfg[0-9]+"
+    r"|\.envrc[0-9]+|\.netrc[0-9]+"
+    r"|\.npmrc[0-9]+)\Z")
+_AUDIT38_DATED_JSON_RE = re.compile(
+    r"(.+?)(?: \([0-9]+\)"
+    r"|-[0-9]{4}-[0-9]{2}-[0-9]{2})\.json\Z")
+# Path-shaped stores: ancestor dir is part of the
+# shape, so the same basename elsewhere stays
+# ordinary. Basenames are digit-normalised
+# (trailing digits of the stem stripped) both sides.
+_AUDIT38_PATH_STORES = (
+    (frozenset({"firefox", ".mozilla", "thunderbird",
+                ".thunderbird"}),
+     frozenset({"profiles.ini"})),
+    (frozenset({"ultralytics", ".ultralytics"}),
+     frozenset({"settings.json"})),
+    (frozenset({"snyk", ".snyk"}),
+     frozenset({"config"})),
+    (frozenset({"circleci", ".circleci"}),
+     frozenset({"cli.yml", "cli.yaml"})),
+    (frozenset({"rancher", ".rancher"}),
+     frozenset({"cli.json"})),
+    (frozenset({"stripe", ".stripe"}),
+     frozenset({"config.toml"})),
+    (frozenset({"huggingface", ".huggingface",
+                "kaggle", ".kaggle"}),
+     frozenset({"token", "kaggle.json"})),
+    (frozenset({"chromium", "google-chrome", "chrome",
+                "brave", "brave-browser", "microsoft-edge",
+                "edge", "opera", "vivaldi", "arc"}),
+     frozenset({"login_data", "cookies", "web_data",
+                "top_sites", "shortcuts", "favicons",
+                "media_history",
+                "network_action_predictor",
+                "quotamanager", "local_state",
+                "secure_preferences",
+                "extension_state", "sync_data",
+                "autofill_states"})),
+    (frozenset({"gh", ".gh"}),
+     frozenset({"hosts.yml", "hosts.yaml"})),
+    (frozenset({"composer", ".composer"}),
+     frozenset({"auth.json"})),
+)
+_AUDIT38_SECRET_TREES = frozenset({
+    ".ssh", ".gnupg", ".password-store",
+})
+
+
+def _audit38_core_secret(core: str) -> bool:
+    """Audit38 L1 basename shapes (see table above)."""
+    if core in _AUDIT38_SECRET_BASENAMES:
+        return True
+    if _AUDIT38_NUMBERED_BASENAME_RE.match(core):
+        return True
+    if core in _AUDIT38_BARE_SECRET_STEMS:
+        return True
+    stem, dot, ext = core.rpartition(".")
+    if dot and stem in _AUDIT38_BARE_SECRET_STEMS \
+            and ext in _AUDIT38_BARE_SECRET_EXTS:
+        return True
+    if core.endswith("-report.pdf") \
+            and core[:-len("-report.pdf")] \
+            in _AUDIT38_DOC_STEMS:
+        return True
+    if dot and stem in _AUDIT38_DOC_STEMS and ext in (
+            "json", "csv", "xlsx", "docx"):
+        return True
+    # Copy spellings of a doc-stem JSON: "copy of
+    # stem.json", ".stem.json", "stem.json.txt",
+    # "stem.txt.json", "stem (1).json" and dated
+    # "stem-2026-01-01.json" carry the same bytes.
+    name = core
+    if name.startswith("copy of "):
+        name = name[len("copy of "):]
+    if name.startswith("."):
+        name = name[1:]
+    if name.endswith(".json.txt"):
+        name = name[:-len(".txt")]
+    elif name.endswith(".txt.json"):
+        name = name[:-len(".txt.json")] + ".json"
+    dated = _AUDIT38_DATED_JSON_RE.match(name)
+    if dated and dated.group(1) in _AUDIT38_DOC_STEMS:
+        return True
+    if name.endswith(".json") \
+            and name[:-len(".json")] \
+            in _AUDIT38_DOC_STEMS:
+        return True
+    # Archive twins (backup3.bz3): base with trailing
+    # digits stripped, extension exact or with one
+    # trailing digit stripped (bz3 -> bz).
+    base, dot, rest = core.partition(".")
+    if dot and base.rstrip("0123456789") \
+            in _AUDIT34_ARCHIVE_BASES and (
+                rest in _AUDIT38_ARCHIVE_EXTS_ALL
+                or (rest[-1:].isdigit()
+                    and rest[:-1]
+                    in _AUDIT38_ARCHIVE_EXTS_ALL)):
+        return True
+    return False
+
+
+def _audit38_path_secret(part_cores, cores) -> bool:
+    """Audit38 L1 path-shaped stores (see table)."""
+    ancestors = {c for pc in part_cores[:-1] for c in pc}
+    if "data.json" in cores and ancestors & \
+            _AUDIT38_APP_DATA_PARENTS:
+        return True
+    # Numbered secret-tree twins (.ssh2/id_rsa,
+    # .gnupg2/secring.gpg, numbered password-store entry):
+    # the tree is secret under any numbered spelling.
+    if any(c.rstrip("0123456789")
+           in _AUDIT38_SECRET_TREES for c in ancestors):
+        return True
+    normed = {_audit37_digit_norm(c) for c in cores}
+    for anc_set, names in _AUDIT38_PATH_STORES:
+        if ancestors & anc_set and normed & names:
+            return True
+    return False
+
+
+def _audit38_secret_excludes() -> tuple:
+    """fnmatch mirror of the Audit38 shapes above."""
+    patterns = []
+    for app in sorted(_AUDIT38_APP_DATA_PARENTS):
+        patterns += [f"{app}/data.json",
+                     f"*/{app}/data.json"]
+    for stem in sorted(_AUDIT38_DOC_STEMS):
+        for name in (f"{stem}-report.pdf",
+                     f"{stem}.json", f"{stem}.csv",
+                     f"{stem}.xlsx", f"{stem}.docx",
+                     f"{stem}.json.bak",
+                     f"{stem}.json.old",
+                     f"{stem}.json~",
+                     f"{stem} ([0-9]*).json",
+                     f"copy of {stem}.json",
+                     f"{stem}-[0-9]*-[0-9]*-[0-9]*.json",
+                     f".{stem}.json",
+                     f"{stem}.json.txt",
+                     f"{stem}.txt.json"):
+            patterns += [name, f"*/{name}"]
+    for stem in sorted(_AUDIT38_BARE_SECRET_STEMS):
+        patterns += [stem, f"*/{stem}"]
+        for ext in sorted(_AUDIT38_BARE_SECRET_EXTS):
+            patterns += [f"{stem}.{ext}",
+                         f"*/{stem}.{ext}"]
+    for base in sorted(_AUDIT34_ARCHIVE_BASES):
+        for ext in sorted(_AUDIT38_ARCHIVE_EXTS):
+            patterns += [f"{base}[0-9]*.{ext}",
+                         f"*/{base}[0-9]*.{ext}"]
+    for anc_set, names in _AUDIT38_PATH_STORES:
+        for anc in sorted(anc_set):
+            for name in sorted(names):
+                stem, dot, rest = name.partition(".")
+                numbered = stem + "[0-9]*" + (
+                    dot + rest if dot else "")
+                for pat_name in (name, numbered):
+                    patterns += [
+                        f"{anc}/*/{pat_name}",
+                        f"*/{anc}/*/{pat_name}",
+                        f"{anc}/{pat_name}",
+                        f"*/{anc}/{pat_name}"]
+    for tree in sorted(_AUDIT38_SECRET_TREES):
+        patterns += [f"{tree}[0-9]*",
+                     f"{tree}[0-9]*/*",
+                     f"*/{tree}[0-9]*",
+                     f"*/{tree}[0-9]*/*"]
+    for name in sorted(_AUDIT38_SECRET_BASENAMES):
+        patterns += [name, f"*/{name}"]
+    patterns += [
+        "credentials.json[0-9]*",
+        "*/credentials.json[0-9]*",
+        "terraform.tfstate[0-9]*",
+        "*/terraform.tfstate[0-9]*",
+        "private-key.pem[0-9]*",
+        "*/private-key.pem[0-9]*",
+        "id_rsa[0-9]*", "*/id_rsa[0-9]*",
+        "id_ed25519_[0-9]*", "*/id_ed25519_[0-9]*",
+        "authorized_keys[0-9]*",
+        "*/authorized_keys[0-9]*",
+        ".terraformrc[0-9]*", "*/.terraformrc[0-9]*",
+        ".dockercfg[0-9]*", "*/.dockercfg[0-9]*",
+        ".boto[0-9]*", "*/.boto[0-9]*",
+        ".s3cfg[0-9]*", "*/.s3cfg[0-9]*",
+    ]
+    prior = set(_AUDIT34_SECRET_EXCLUDES) | \
+        set(_AUDIT35_SECRET_EXCLUDES) | \
+        set(_AUDIT36_SECRET_EXCLUDES) | \
+        set(_AUDIT37_SECRET_EXCLUDES)
+    return tuple(p for p in dict.fromkeys(patterns)
+                 if p not in prior)
+
+
+_AUDIT38_SECRET_EXCLUDES = _audit38_secret_excludes()
+
 
 # Task 24 audit H1: secrets are excluded BY DEFAULT, whoever calls us.
 # config.json holds the generated server secret; WAL/SHM sidecars can hold
@@ -2362,7 +2668,8 @@ DEFAULT_SECRET_EXCLUDES = (
 ) + _AUDIT34_SECRET_EXCLUDES \
     + _AUDIT35_SECRET_EXCLUDES \
     + _AUDIT36_SECRET_EXCLUDES \
-    + _AUDIT37_SECRET_EXCLUDES
+    + _AUDIT37_SECRET_EXCLUDES \
+    + _AUDIT38_SECRET_EXCLUDES
 # Task 68 (rehearsal G3): process state is not data, whoever calls us --
 # the CLI path must exclude exactly what the app path excludes
 # (app.BACKUP_EXCLUDES). rate.db holds hashed rate-limit buckets whose
@@ -3049,7 +3356,8 @@ def is_secret_restore_path(restore_rel: str) -> bool:
             or _audit34_core_secret(core) \
             or _audit35_core_secret(core) \
             or _audit36_core_secret(core) \
-            or _audit37_core_secret(core)
+            or _audit37_core_secret(core) \
+            or _audit38_core_secret(core)
 
     # Audit30 platform L1: SQLite sidecars classify
     # secret too, so restore parity agrees with the
@@ -3471,6 +3779,12 @@ def is_secret_restore_path(restore_rel: str) -> bool:
     # parity; other/data.json, other/wallet2.db and
     # notes.txt ship).
     if _audit37_path_secret(part_cores, cores):
+        return True
+    # Audit38 platform L1 path-shaped stores (next
+    # app data.json parents, browser/OS/cloud next
+    # files, numbered secret-tree twins; other/
+    # data.json, other/wallet2.db and notes.txt ship).
+    if _audit38_path_secret(part_cores, cores):
         return True
     if _under({".passage", "passage"}, {"identities"}):
         return True

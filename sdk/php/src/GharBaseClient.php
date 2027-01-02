@@ -263,7 +263,43 @@ class GharBaseClient
         'realtek', 'atheros', 'ralink', 'intel', 'amd', 'nvidia', 'arm',
         'riscv', 'sifive', 'ambarella', 'novatek', 'hisilicon',
         'rockchip', 'allwinner', 'amlogic', 'unisoc', 'spreadtrum',
-        'exynos', 'kirin', 'tensor', 'snapdragon', 'dimensity', 'helio',];
+        'exynos', 'kirin', 'tensor', 'snapdragon', 'dimensity', 'helio',
+        // Audit38 L2 next fake-TLD final labels.
+        'dji', 'autel', 'skydio', 'parrot', 'ehang', 'joby', 'archer',
+        'lilium', 'volocopter', 'eviation', 'pipistrel', 'diamond',
+        'cirrus', 'cessna', 'piper', 'beechcraft', 'mooney', 'robinson',
+        'bell', 'sikorsky', 'leonardo', 'airbus', 'boeing', 'lockheed',
+        'northrop', 'raytheon', 'bae', 'thales', 'safran', 'rollsroyce',
+        'collins', 'parker', 'eaton', 'legrand', 'vertiv', 'apc',
+        'cyberpower', 'tripplite', 'belkin', 'linksys', 'netgear', 'dlink',
+        'asus', 'acer', 'biostar', 'foxconn', 'pegatron', 'quanta',
+        'compal', 'wistron', 'inventec', 'flex', 'jabil', 'sanmina',
+        'celestica', 'benchmark', 'plexus', 'kimball', 'scanfil', 'kitron',
+        'prevas', 'semcon', 'afry', 'sweco', 'wsp', 'aecom', 'jacobs',
+        'fluor', 'bechtel', 'kbr', 'wood', 'worley', 'technip', 'saipem',
+        'subsea7', 'bakerhughes', 'halliburton', 'schlumberger',
+        'weatherford', 'nov', 'aker', 'equinor', 'shell', 'exxon',
+        'chevron', 'total', 'eni', 'repsol', 'conoco', 'eog', 'pioneer',
+        'devon', 'diamondback', 'coterra', 'ovintiv', 'suncor', 'cenovus',
+        'imperial', 'husky', 'baytex', 'whitecap', 'vermilion',
+        'tourmaline', 'arc', 'peyto', 'birchcliff', 'nuvista', 'paramount',
+        'advantage', 'kelt', 'spartan', 'surge', 'tamarack', 'headwater',
+        'gear', 'yangarra', 'inplay', 'petrus', 'pinecliff', 'journey',
+        'pieridae', 'tidewater', 'keyera', 'pembina', 'altagas', 'gibson',
+        'enbridge', 'tcenergy', 'kindermorgan', 'williams', 'oneok',
+        'targa', 'mplx', 'energytransfer', 'enterprise', 'magellan',
+        'plains', 'buckeye', 'nustar', 'holly', 'marathon', 'valero',
+        'pbf', 'cvr', 'delek', 'ugi', 'suburban', 'amerigas', 'ferrellgas',
+        'spire', 'atmos', 'onegas', 'southwestgas', 'avista', 'blackhills',
+        'northwestern', 'ottertail', 'mdu', 'allete', 'alliant', 'ameren',
+        'cms', 'dte', 'duke', 'edison', 'eversource', 'exelon',
+        'firstenergy', 'idacorp', 'nextera', 'nisource', 'nrg', 'oge',
+        'pge', 'pinnaclewest', 'pnm', 'portlandgeneral', 'sempra',
+        'southern', 'unitil', 'wect', 'xcel', 'aes', 'algonquin', 'atco',
+        'brookfield', 'capitalpower', 'emera', 'fortis', 'hydroone',
+        'innergex', 'northland', 'transalta', 'boralex', 'pattern',
+        'clearway',
+];
         $ddns = [
         'no-ip', 'ddns', 'dyndns', 'feste-ip', 'spdns', 'goip',
         'selfhost', 'twodns', 'myfritz', 'duckdns', 'localtunnel',
@@ -275,7 +311,18 @@ class GharBaseClient
         'catonetworks', 'aryaka', 'cradlepoint', 'peplink', 'teltonika',
         'digi', 'lantronix', 'moxa', 'advantech', 'siemens', 'rockwell',
         'schneider', 'abb', 'noip', 'dynu', 'changeip', 'pinggy', 'zrok',
-        'serveo', 'telebit', 'tunnelmole',];
+        'serveo', 'telebit', 'tunnelmole',
+        // Audit38 L2 next DDNS/tunnel labels.
+        'afraid', 'freedns', 'dynu', 'changeip', 'dnsdynamic', 'entrydns',
+        'sitelutions', 'zoneedit', 'easydns', 'dnsexit', 'pinggy', 'zrok',
+        'bore', 'localhostrun', 'serveo', 'tunnelmole', 'localxpose',
+        'openziti', 'ziti', 'xray', 'trojan', 'hysteria', 'tuic',
+        'naiveproxy', 'brook', 'gost', 'wireguard', 'openvpn', 'pritunl',
+        'outline', 'shadowsocks', 'v2ray', 'netmaker', 'nebula', 'defined',
+        'firezone', 'twingate', 'perimeter81', 'catonetworks', 'aryaka',
+        'cradlepoint', 'peplink', 'teltonika', 'digi', 'lantronix', 'moxa',
+        'advantech', 'siemens', 'rockwell', 'schneider', 'abb',
+];
         $clouds = [
         'hostinger', 'bluehost', 'godaddy', 'namecheap', 'dreamhost',
         'siteground', 'a2hosting', 'inmotion', 'greengeeks', 'hostgator',
@@ -288,18 +335,45 @@ class GharBaseClient
         'dynamodb', 'firestore', 'spanner', 'bigtable', 'aurora', 'rds',
         'elasticache', 'memorystore', 'valkey', 'dragonfly', 'keydb',
         'garnet', 'memcached', 'hazelcast', 'ignite', 'gridgain',
-        'coherence', 'infinispan',];
+        'coherence', 'infinispan',
+        // Audit38 L2 metadata.<cloud> labels.
+        'google', 'azure', 'aws', 'ec2', 'oci', 'gcp', 'openstack',
+        'alibaba', 'tencent', 'baidu', 'huawei', 'digitalocean', 'linode',
+        'vultr', 'hetzner', 'ovh', 'scaleway', 'upcloud', 'exoscale',
+        'kamatera', 'contabo', 'netcup', 'ionos', 'cloudscale', 'civo',
+        'latitude', 'cloudstack', 'vsphere', 'proxmox', 'xen', 'kvm',
+        'hyperv', 'vmware', 'nutanix', 'oracle', 'ibm', 'akamai',
+];
         $prefixes = [
         'metadata-server', 'metadata-api', 'instance-identity',
         'identity-credentials', 'credentials', 'token', 'oauth-token',
         'access-token', 'iam', 'security-credentials', 'meta-data',
         'userdata', 'user-data', 'cloud-init', 'configdrive',
-        'latest-metadata', 'instance-token',];
+        'latest-metadata', 'instance-token',
+        // Audit38 L2 metadata-prefix labels.
+        'imds', 'ec2-metadata', 'gce-metadata', 'azure-metadata',
+        'oci-metadata', 'alibaba-metadata', 'tencent-metadata',
+        'baidu-metadata', 'huawei-metadata', 'openstack-metadata',
+        'cloudstack-metadata', 'vsphere-metadata', 'proxmox-metadata',
+        'xen-metadata', 'kvm-metadata', 'hyperv-metadata',
+        'vmware-metadata', 'nutanix-metadata', 'digitalocean-metadata',
+        'linode-metadata', 'vultr-metadata', 'hetzner-metadata',
+        'ovh-metadata', 'scaleway-metadata', 'upcloud-metadata',
+        'exoscale-metadata', 'kamatera-metadata', 'contabo-metadata',
+        'netcup-metadata', 'ionos-metadata', 'cloudscale-metadata',
+        'civo-metadata', 'latitude-metadata', 'metadata',
+        'metadata-server', 'instance-identity', 'security-credentials',
+        'meta-data', 'userdata', 'cloud-init', 'configdrive',
+        'instance-data', 'compute-metadata', 'instance-metadata',
+        'cloud-metadata', 'metadata-service',
+];
         if (in_array(end($labels), $final, true)) {
             return true;
         }
         if (count($labels) === 1) {
-            return in_array($labels[0], $ddns, true);
+            // Audit38 L2: bare metadata names too.
+            return in_array($labels[0], $ddns, true)
+                || in_array($labels[0], $prefixes, true);
         }
         $idx = count($labels) - 2;
         if (count($labels) >= 3
@@ -310,7 +384,9 @@ class GharBaseClient
             $idx = count($labels) - 3;
         }
         if (in_array($labels[$idx], $ddns, true)
-            || in_array($labels[$idx], $prefixes, true)) {
+            || in_array($labels[$idx], $prefixes, true)
+            || str_ends_with($labels[$idx], '-metadata')) {
+            // Audit38 L2: <cloud>-metadata by shape.
             return true;
         }
         for ($i = 0; $i + 2 < count($labels); $i++) {
