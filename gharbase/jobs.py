@@ -1018,6 +1018,24 @@ _AUDIT27_I18N_KEYS = frozenset(('contrasena', 'contraseña', 'gupt_shabd', 'gupt
 # webhooks, AWS, GitHub, GitLab, npm, PyPI,
 # NuGet, Buildkite, Harness, Brevo), next
 # i18n hint/answer/access labels.
+# Audit38 (Task 719): amnioscopy/cholangioscopy/
+# electro-next, qSOFA/NEWS2/Rankin-class scores,
+# suPAR/copeptin-class labs, APAAR/eShram/PM-KISAN/
+# MGNREGA/DigiLocker, browsing/incognito/autofill/
+# EXIF/healthkit, magic-link/trusted-device/
+# captcha-answer, security-answer favourites,
+# nominee/biometric-template names, Coptic/Grantha/
+# Newa/Zanabazar-class combining and currency/
+# Latin-1 symbol separators, tap-to-reveal/
+# captcha-answer phrasings, amnioscopy/qSOFA-class
+# paths, next commands (helm/oras/pulumi/oc/auth0/
+# stripe-login class), distinct provider prefixes
+# (SendGrid short tail, Resend, PubNub, Grafana,
+# HubSpot, Slack-config, GitLab-CI, WakaTime,
+# WooCommerce short tail), next i18n secret-answer/
+# access labels. Bare sk<token>, reCAPTCHA 6L and
+# Turnstile 0x4AAAA shapes stay unflagged (generic
+# / public site-key shapes).
 # tails for every i18n name. Deliberate benign
 # exclusions (Audit34): router_id / modem_id /
 # set_top_box / dth_id (home device labels),
@@ -1920,6 +1938,109 @@ _AUDIT28_NAMES = (
     'pin_number', 'otp_number', 'pass_number', 'key_number',
     'password_hint', 'security_answer', 'mother_maiden_name', 'birth_city',
     'favourite_colour', 'favorite_color',
+    # Audit38 platform M1 names.
+    'amnioscopy_report', 'cholangioscopy_report',
+    'confocal_microscopy_report', 'optical_coherence_tomography',
+    'electroretinogram_report', 'brainstem_auditory_response',
+    'electromyography_report', 'electroencephalogram_report',
+    'magnetoencephalography_report', 'transcranial_doppler_report',
+    'carotid_duplex_report', 'ankle_brachial_index', 'toe_brachial_index',
+    'pulse_wave_velocity', 'flow_mediated_dilation',
+    'coronary_calcium_score', 'fractional_flow_reserve',
+    'intravascular_ultrasound_report', 'lymphangiography_report',
+    'hysterosalpingography_report', 'impedance_phmetry_report',
+    'urea_breath_test', 'hydrogen_breath_test', 'lactose_intolerance_test',
+    'sweat_chloride_level', 'newborn_screen_result',
+    'tandem_mass_spectrometry', 'fish_panel_result', 'whole_exome_report',
+    'rna_sequencing_report', 'methylation_profile', 'resistome_report',
+    'virome_report', 'antenatal_record', 'postnatal_record',
+    'menopause_status', 'andropause_status', 'puberty_stage',
+    'growth_chart_record', 'developmental_screen_result',
+    'adhd_screen_result', 'depression_screen_result',
+    'anxiety_screen_result', 'alcohol_use_history',
+    'gambling_disorder_status', 'mews_score', 'pews_score', 'saps_score',
+    'rankin_score', 'supar_level', 'gdf15_level', 'copeptin_level',
+    'presepsin_level', 'mr_proadm_level', 'strem1_level',
+    'factory_licence_number', 'annuity_policy_number',
+    'mediclaim_policy_number', 'fertilizer_subsidy_id',
+    'irrigation_connection_id', 'borewell_registration_id',
+    'electricity_connection_id', 'lpg_connection_id', 'awas_yojana_id',
+    'samriddhi_account_id', 'posh_case_id', 'child_visitation_order',
+    'inheritance_record', 'eshram_number', 'vishwakarma_id', 'lakhpati_id',
+    'mgnrega_job_card', 'nfsa_ration_id', 'onorc_transaction_id',
+    'cpgrams_grievance_id', 'digilocker_document_id', 'umang_service_id',
+    'abc_credit_id', 'college_admission_id', 'entrance_exam_roll',
+    'ncc_certificate_id', 'nss_certificate_id', 'muster_roll_id',
+    'duty_roster_id', 'bank_account_statement', 'passbook_entry',
+    'bhim_upi_id', 'kisan_loan_id', 'standup_india_id', 'esim_profile_id',
+    'battery_health_status', 'autofill_history', 'saved_payment_method',
+    'exif_gps_location', 'healthkit_record', 'fitness_record',
+    'sleep_record', 'heart_rate_record', 'step_count_record',
+    'workout_record', 'menstrual_record', 'cycle_tracking_record',
+    'widevine_device_id', 'drm_device_id', 'netflix_esn_id',
+    'tpm_endorsement_key', 'secure_enclave_id', 'key_attestation_record',
+    'safetynet_verdict', 'magic_link_token', 'email_login_link',
+    'sms_login_code', 'voice_login_code', 'whatsapp_login_code',
+    'trusted_device_id', 'remembered_device_id', 'recovery_email_id',
+    'recovery_phone_id', 'captcha_answer', 'challenge_answer',
+    'recovery_answer', 'secret_question_answer', 'childhood_nickname',
+    'first_school_name', 'first_teacher_name', 'favourite_book_title',
+    'favourite_movie_title', 'favourite_song_title', 'favourite_food_name',
+    'favourite_pet_name', 'favourite_teacher_name',
+    'childhood_street_name', 'birth_hospital_name', 'grandmother_name',
+    'grandfather_name', 'school_friend_name', 'college_friend_name',
+    'best_friend_name', 'nickname_value', 'pet_name_value',
+    'street_grew_up', 'city_born_name', 'town_born_name',
+    'village_born_name', 'district_born_name', 'state_born_name',
+    'country_born_name', 'hospital_born_name', 'mother_birth_name',
+    'father_birth_name', 'sibling_name_value', 'spouse_birth_name',
+    'wedding_city_name', 'wedding_date_value', 'anniversary_date_value',
+    'engagement_date_value', 'first_job_company', 'first_salary_amount',
+    'first_boss_name', 'first_colleague_name', 'dream_job_title',
+    'childhood_dream_value', 'favourite_subject_name',
+    'favourite_sport_name', 'favourite_team_name', 'favourite_player_name',
+    'favourite_actor_name', 'favourite_singer_name',
+    'favourite_author_name', 'favourite_poet_name', 'favourite_game_name',
+    'favourite_cartoon_name', 'favourite_toy_name',
+    'favourite_holiday_place', 'honeymoon_destination_value',
+    'travel_dream_place', 'bucket_list_item', 'life_goal_value',
+    'personal_motto_value', 'lucky_charm_value', 'superstition_value',
+    'phobia_value', 'allergy_record', 'organ_donation_pledge',
+    'eye_donation_pledge', 'body_donation_pledge', 'living_will_record',
+    'advance_directive_record', 'do_not_resuscitate_order',
+    'power_of_attorney_health', 'healthcare_proxy_id',
+    'nominee_name_value', 'nominee_relation_value',
+    'nominee_share_percent', 'authorized_signatory_name',
+    'specimen_signature_record', 'thumb_impression_record',
+    'left_thumb_impression', 'right_thumb_impression',
+    'fingerprint_card_id', 'palm_print_card_id', 'iris_scan_card_id',
+    'retina_scan_card_id', 'voice_print_card_id',
+    'face_recognition_template', 'gait_recognition_template',
+    'vein_recognition_template', 'ear_shape_template',
+    'lip_movement_template', 'keystroke_dynamics_template',
+    'mouse_movement_template', 'touch_dynamics_template',
+    'signature_dynamics_template', 'amnioscopy', 'cholangioscopy',
+    'confocal_microscopy', 'electroretinogram', 'electromyography',
+    'electroencephalogram', 'magnetoencephalography',
+    'transcranial_doppler', 'carotid_duplex', 'ankle_brachial',
+    'pulse_wave', 'coronary_calcium', 'fractional_flow',
+    'lymphangiography', 'hysterosalpingography', 'impedance_phmetry',
+    'urea_breath', 'sweat_chloride', 'newborn_screen', 'whole_exome',
+    'rna_sequencing', 'methylation', 'resistome', 'virome', 'antenatal',
+    'postnatal', 'menopause', 'growth_chart', 'developmental_screen',
+    'adhd_screen', 'depression_screen', 'anxiety_screen', 'alcohol_use',
+    'gambling_disorder', 'qsofa', 'news2', 'mews', 'pews', 'apache',
+    'saps', 'nihss', 'rankin', 'barthel', 'moca', 'phq9', 'gad7', 'supar',
+    'gdf15', 'copeptin', 'presepsin', 'factory_licence', 'annuity',
+    'mediclaim', 'fertilizer_subsidy', 'borewell', 'eshram', 'pm_kisan',
+    'vishwakarma', 'lakhpati', 'mgnrega', 'nfsa', 'onorc', 'cpgrams',
+    'digilocker', 'umang', 'incognito', 'autofill', 'exif_gps',
+    'healthkit', 'widevine', 'drm_device', 'netflix_esn', 'trusted_device',
+    'first_school', 'favourite_book', 'grandmother', 'favourite_movie',
+    'favourite_song', 'favourite_food', 'favourite_pet',
+    'favourite_teacher', 'first_teacher', 'grandfather', 'secret_question',
+    'city_born', 'hospital_born', 'temporary_code', 'authentication_code',
+    'entry_pin', 'captcha',
 )
 _AUDIT28_I18N = (
     'कूटशब्द', 'गुप्त कोड', 'خفیہ کوڈ', 'كلمة السر', 'رمز عبور', 'پټنوم',
@@ -2144,6 +2265,34 @@ _AUDIT28_I18N = (
     '秘密答案', '访问号码', '機密答案', '存取號碼', 'jibu la siri', 'nambari ya ufikiaji',
     'impendulo eyimfihlo', 'inombolo yokufinyelela', 'azịza nzuzo',
     'nọmba nnweta', 'amsar sirri', 'idahun aṣiri', 'nọmba iwọle',
+    # Audit38 platform M1 i18n names.
+    'गोप्य उत्तर', 'पहुँच नम्बर', 'රහස් පිළිතුර', 'ප්\u200dරවේශ අංකය',
+    'ចម្លើយសម្ងាត់', 'លេខចូល', 'ຄຳຕອບລັບ', 'ໝາຍເລກເຂົ້າ', 'လျှို့ဝှက်အဖြေ',
+    'ဝင်ရောက်နံပါတ်', 'ሚስጥራዊ መልስ', 'የመዳረሻ ቁጥር', 'jawaab sir ah',
+    'lambarka gelitaanka', 'mhinduro yakavanzika', 'nhamba yekupinda',
+    'valiny miafina', 'laharana fidirana', 'whakautu huna', 'tau uru',
+    'ateb cyfrinachol', 'rhif mynediad', 'freagra rúnda',
+    'uimhir rochtana', 'erantzun sekretua', 'sarbide zenbakia',
+    'resposta secreta catalana', "número d'accés català",
+    'tweġiba sigrieta', "numru ta' aċċess", 'leynilegt svar',
+    'aðgangsnúmer', 'hemmelig svar', 'tilgangsnummer', 'përgjigje sekrete',
+    'numri i hyrjes', 'таен одговор македонски',
+    'број за пристап македонски', 'գաղտնի պատասխան', 'մուտքի համար',
+    'საიდუმლო პასუხი', 'წვდომის ნომერი', 'gizli cavab', 'giriş nömrəsi',
+    'құпия жауап', 'кіру нөмірі', 'maxfiy javob', 'kirish raqami',
+    'жашыруун жооп', 'кирүү номери', 'ҷавоби махфӣ', 'рақами дастрасӣ',
+    'нууц хариулт', 'нэвтрэх дугаар', 'پټ ځواب', 'د ننوتلو شمېره',
+    'bersiva veşartî', 'hejmara gihîştinê', 'ڳجهو جواب', 'رسائي نمبر',
+    'goponiya uttor', 'rahasyamaya samadhana', 'gupt jawaab bhojpuri',
+    'pravesh number bhojpuri', 'gupt jawaab rajasthani',
+    'pravesh number rajasthani', 'gupt jawaab garhwali',
+    'pravesh number garhwali', 'awgrym cyfrinair', 'leid focal faire',
+    'pasahitzaren iradokizuna', 'pista de contrasenya',
+    'ħjiel tal-password', 'vísbending lykilorðs', 'passordhint',
+    'këshillë fjalëkalimi', 'գաղտնաբառի հուշում', 'პაროლის მინიშნება',
+    'parol ipucu azeri', 'құпия сөз кеңесі', "maxfiy so'z maslahati",
+    'сырсөз кеңеши', 'ишораи рамз', 'нууц үгийн зөвлөгөө', 'د پټنوم نښه',
+    'şîfreya veşartî',
 )
 def _audit28_i18n_variant(name):
     # Scanner/board normalisation strips combining
@@ -2480,6 +2629,9 @@ _AUDIT28_SEP = (
     # Tibetan/Indic combining, format and
     # tag separators.
     r"|[ \t]*[\u0250-\u02ff\u0483-\u048f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670-\u0677\u06d6-\u06df\u0711\u0730-\u074a\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e3-\u08ff\u0900-\u0902\u093a-\u093c\u0941-\u0948\u09c1-\u09c4\u0a51\u0ac1-\u0ac5\u0b01-\u0b03\u0bc0-\u0bc2\u0c3e-\u0c44\u0c81-\u0c83\u0d01-\u0d03\u0dca\u0e31-\u0e3a\u0eb1-\u0eb8\u0f71-\u0f84\u1039-\u103a\u17c6-\u17d3\u1ab0-\u1abf\u1dc0-\u1dff\ufe00-\ufe0f\ufe20-\ufe2f\ufff0-\ufff8\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u034f\u061c\u180e\U0001bca0-\U0001bca3\U0001d173-\U0001d182\U000e0020-\U000e007f]+[ \t]*"
+    # Audit38: Coptic/Grantha/Newa/Zanabazar-class
+    # combining, currency and Latin-1 symbols.
+    r"|[ \t]*[\u20d0-\u20ff\u2cef-\u2cff\u2d7f\ua66f\ua67c\ua69e-\ua69f\ua6f0-\ua6f1\ua8e0-\ua8f1\ua926-\ua92d\ua947-\ua951\ua9e5\uaa29-\uaa2e\uaab0\uaaec-\uaaed\ufb1e\ufff9-\ufffb\U000101fd\U000102e0\U00010376-\U0001037a\U00010a01-\U00010a0c\U00010a38-\U00010a3a\U00010ae5-\U00010ae6\U00010d24-\U00010d27\U00010eab\U00010f46-\U00010f50\U00011001\U00011038-\U00011045\U00011070-\U00011074\U000110b3-\U000110b6\U000110b9-\U000110ba\U00011100-\U00011102\U00011127-\U0001112b\U00011173\U00011180-\U00011181\U000111b6-\U000111be\U000111c2-\U000111c5\U0001122f-\U00011231\U00011234-\U00011236\U000112df\U000112e3-\U000112e9\U00011300-\U00011303\U0001133c\U00011366-\U0001136c\U00011370-\U00011374\U00011438-\U0001143e\U00011442-\U00011444\U00011446\U0001145e\U000114b3-\U000114b8\U000114c2-\U000114c3\U000115b2-\U000115b5\U000115dc-\U000115dd\U00011633-\U0001163a\U0001163d\U000116ab\U000116ad\U000116b5\U0001171d\U00011722-\U00011725\U0001182f-\U00011836\U00011839-\U0001183a\U0001193b-\U0001193c\U00011943\U000119d4-\U000119d7\U000119e0\U00011a01-\U00011a0a\U00011a33-\U00011a38\U00011a47\U00011a51-\U00011a59\U00011a8a-\U00011a96\U00011a98-\U00011a99\U00011c30-\U00011c36\U00011c38-\U00011c3d\U00011c3f\U00011c92-\U00011ca7\U00011caa-\U00011cb0\U00011d31-\U00011d36\U00011d3a-\U00011d3c\U00011d3f-\U00011d45\U00011d47\U00011d90-\U00011d91\U00011d95\U00011ef3-\U00011ef4\U00016af0-\U00016af4\U00016b30-\U00016b36\U00016f8f-\U00016f92\U00016fe4\U0001bc9d-\U0001bc9e\U0001d167-\U0001d169\U0001d242-\U0001d244\U0001da00-\U0001da36\U0001e000-\U0001e006\U000e0100-\U000e01ef\u00a2-\u00bf\u20a0-\u20bf]+[ \t]*"
     r"|[ \t]+)")
 
 
@@ -2535,7 +2687,9 @@ _AUDIT28_I18N_RE = re.compile(
     r"\U000e0100-\U000e01ef\u2190-\u2bff]+[ \t]*"
     # Audit37: combining/format tails for every
     # i18n name (same class as the separator).
-    r"|[ \t]*[\u0250-\u02ff\u0483-\u048f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670-\u0677\u06d6-\u06df\u0711\u0730-\u074a\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e3-\u08ff\u0900-\u0902\u093a-\u093c\u0941-\u0948\u09c1-\u09c4\u0a51\u0ac1-\u0ac5\u0b01-\u0b03\u0bc0-\u0bc2\u0c3e-\u0c44\u0c81-\u0c83\u0d01-\u0d03\u0dca\u0e31-\u0e3a\u0eb1-\u0eb8\u0f71-\u0f84\u1039-\u103a\u17c6-\u17d3\u1ab0-\u1abf\u1dc0-\u1dff\ufe00-\ufe0f\ufe20-\ufe2f\ufff0-\ufff8\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u034f\u061c\u180e\U0001bca0-\U0001bca3\U0001d173-\U0001d182\U000e0020-\U000e007f]+[ \t]*)"
+    r"|[ \t]*[\u0250-\u02ff\u0483-\u048f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670-\u0677\u06d6-\u06df\u0711\u0730-\u074a\u07a6-\u07b1\u07eb-\u07f3\u0816-\u0828\u0859-\u085b\u08e3-\u08ff\u0900-\u0902\u093a-\u093c\u0941-\u0948\u09c1-\u09c4\u0a51\u0ac1-\u0ac5\u0b01-\u0b03\u0bc0-\u0bc2\u0c3e-\u0c44\u0c81-\u0c83\u0d01-\u0d03\u0dca\u0e31-\u0e3a\u0eb1-\u0eb8\u0f71-\u0f84\u1039-\u103a\u17c6-\u17d3\u1ab0-\u1abf\u1dc0-\u1dff\ufe00-\ufe0f\ufe20-\ufe2f\ufff0-\ufff8\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u00ad\u034f\u061c\u180e\U0001bca0-\U0001bca3\U0001d173-\U0001d182\U000e0020-\U000e007f]+[ \t]*"
+    # Audit38: combining/symbol tails (same class).
+    r"|[ \t]*[\u20d0-\u20ff\u2cef-\u2cff\u2d7f\ua66f\ua67c\ua69e-\ua69f\ua6f0-\ua6f1\ua8e0-\ua8f1\ua926-\ua92d\ua947-\ua951\ua9e5\uaa29-\uaa2e\uaab0\uaaec-\uaaed\ufb1e\ufff9-\ufffb\U000101fd\U000102e0\U00010376-\U0001037a\U00010a01-\U00010a0c\U00010a38-\U00010a3a\U00010ae5-\U00010ae6\U00010d24-\U00010d27\U00010eab\U00010f46-\U00010f50\U00011001\U00011038-\U00011045\U00011070-\U00011074\U000110b3-\U000110b6\U000110b9-\U000110ba\U00011100-\U00011102\U00011127-\U0001112b\U00011173\U00011180-\U00011181\U000111b6-\U000111be\U000111c2-\U000111c5\U0001122f-\U00011231\U00011234-\U00011236\U000112df\U000112e3-\U000112e9\U00011300-\U00011303\U0001133c\U00011366-\U0001136c\U00011370-\U00011374\U00011438-\U0001143e\U00011442-\U00011444\U00011446\U0001145e\U000114b3-\U000114b8\U000114c2-\U000114c3\U000115b2-\U000115b5\U000115dc-\U000115dd\U00011633-\U0001163a\U0001163d\U000116ab\U000116ad\U000116b5\U0001171d\U00011722-\U00011725\U0001182f-\U00011836\U00011839-\U0001183a\U0001193b-\U0001193c\U00011943\U000119d4-\U000119d7\U000119e0\U00011a01-\U00011a0a\U00011a33-\U00011a38\U00011a47\U00011a51-\U00011a59\U00011a8a-\U00011a96\U00011a98-\U00011a99\U00011c30-\U00011c36\U00011c38-\U00011c3d\U00011c3f\U00011c92-\U00011ca7\U00011caa-\U00011cb0\U00011d31-\U00011d36\U00011d3a-\U00011d3c\U00011d3f-\U00011d45\U00011d47\U00011d90-\U00011d91\U00011d95\U00011ef3-\U00011ef4\U00016af0-\U00016af4\U00016b30-\U00016b36\U00016f8f-\U00016f92\U00016fe4\U0001bc9d-\U0001bc9e\U0001d167-\U0001d169\U0001d242-\U0001d244\U0001da00-\U0001da36\U0001e000-\U0001e006\U000e0100-\U000e01ef\u00a2-\u00bf\u20a0-\u20bf]+[ \t]*)"
     r"(?P<value>" + _AUDIT28_VALUE + r")",
     re.IGNORECASE)
 _AUDIT28_PROVIDER_RE = re.compile(
@@ -2706,6 +2860,16 @@ _AUDIT28_PROVIDER_RE = re.compile(
     r"|(?<![A-Za-z0-9_])https://discord\.com/api"
     r"/webhooks/\d{1,32}/"
     r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
+    # Audit38 distinct provider prefixes, short
+    # tail: SendGrid (main SG. arm tail one char
+    # too long), Resend, PubNub, Grafana, HubSpot,
+    # Slack config, GitLab CI/CD, WakaTime and
+    # WooCommerce (long-tail arm too long).
+    r"|(?<![A-Za-z0-9_])(?:(?-i:SG)\.|re_|pub-c-"
+    r"|sub-c-|glsa_|pat-|xoxe-|glcbt-|waka_|ck_|cs_|ghu_)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
+    r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
+    r"[A-Za-z0-9][A-Za-z0-9_.\-]{7,127}"
     r"|(?<![A-Za-z0-9_])pat\."
     r"(?=[A-Za-z0-9_.\-]{0,96}?\d)"
     r"(?=[A-Za-z0-9_.\-]{0,96}?[A-Za-z])"
@@ -2862,7 +3026,13 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"hardware-token-report|yubikey-report|duress-code|"
         r"duress-code-report|decoy-password|decoy-password-report|"
         r"mac-address-report|android-id|android-id-report|"
-        r"advertising-id-report|device-serial|device-serial-report)"
+        r"advertising-id-report|device-serial|device-serial-report|"
+        # Audit38 /amnioscopy/-class path words.
+        r"amnioscopy|amnioscopy-report|cholangioscopy|cholangioscopy-report|confocal-microscopy|confocal-microscopy-report|electroretinogram|electroretinogram-report|electromyography|electromyography-report|electroencephalogram|electroencephalogram-report|magnetoencephalography|magnetoencephalography-report|transcranial-doppler|transcranial-doppler-report|carotid-duplex|carotid-duplex-report|ankle-brachial|ankle-brachial-report|pulse-wave|pulse-wave-report|coronary-calcium|coronary-calcium-report|fractional-flow|fractional-flow-report|lymphangiography|lymphangiography-report|hysterosalpingography|hysterosalpingography-report|impedance-phmetry|impedance-phmetry-report|urea-breath|urea-breath-report|sweat-chloride|sweat-chloride-report|newborn-screen|newborn-screen-report|whole-exome|whole-exome-report|rna-sequencing|rna-sequencing-report|methylation|methylation-report|resistome|resistome-report|virome|virome-report|antenatal|antenatal-report|postnatal|postnatal-report|menopause|menopause-report|growth-chart|growth-chart-report|developmental-screen|developmental-screen-report|adhd-screen|adhd-screen-report|depression-screen|depression-screen-report|anxiety-screen|anxiety-screen-report|alcohol-use|alcohol-use-report|gambling-disorder|gambling-disorder-report|qsofa|qsofa-report|news"
+        r"2|news2-report|mews|mews-report|pews|pews-report|apache|apache-report|saps|saps-report|nihss|nihss-report|rankin|rankin-report|barthel|barthel-report|moca|moca-report|phq"
+        r"9|phq9-report|gad"
+        r"7|gad7-report|supar|supar-report|gdf1"
+        r"5|gdf15-report|copeptin|copeptin-report|presepsin|presepsin-report|factory-licence|factory-licence-report|annuity|annuity-report|mediclaim|mediclaim-report|fertilizer-subsidy|fertilizer-subsidy-report|borewell|borewell-report|apaar|apaar-report|eshram|eshram-report|pm-kisan|pm-kisan-report|vishwakarma|vishwakarma-report|lakhpati|lakhpati-report|mgnrega|mgnrega-report|nfsa|nfsa-report|onorc|onorc-report|cpgrams|cpgrams-report|digilocker|digilocker-report|umang|umang-report|browsing-history|browsing-history-report|incognito|incognito-report|autofill|autofill-report|exif-gps|exif-gps-report|healthkit|healthkit-report|sleep-record|sleep-record-report|heart-rate|heart-rate-report|widevine|widevine-report|drm-device|drm-device-report|netflix-esn|netflix-esn-report|magic-link|magic-link-report|trusted-device|trusted-device-report|captcha-answer|captcha-answer-report|childhood-nickname|childhood-nickname-report|first-school|first-school-report|favourite-book|favourite-book-report|grandmother|grandmother-report)"
         r"/(?P<value>"
         + _AUDIT28_VALUE + r")",
         r"\[\s*[\"'](?P<name>[A-Za-z][A-Za-z0-9_.\-]{0,63})"
@@ -3311,6 +3481,81 @@ _AUDIT28_STRUCTURED_RES = tuple(re.compile(pattern, re.IGNORECASE)
         r"\bdoctl[ \t]+auth[ \t]+init\b"
         r"[^\r\n]{0,64}?[ \t]"
         r"(?P<value>" + _AUDIT28_VALUE + r")",
+        # Audit38 phrasing forms.
+        r"\b(?:tap[ \t]+to[ \t]+reveal|copy[ \t]+this[ \t]+code"
+        r"|valid[ \t]+for[ \t]+ten[ \t]+minutes"
+        r"|expires[ \t]+in[ \t]+ten[ \t]+minutes|never[ \t]+share[ \t]+this"
+        r"|your[ \t]+verification[ \t]+is|enter[ \t]+the[ \t]+digits"
+        r"|six[ \t]+digit[ \t]+code|four[ \t]+digit[ \t]+pin[ \t]+is"
+        r"|temporary[ \t]+password[ \t]+is"
+        r"|one[ \t]+time[ \t]+password[ \t]+is|login[ \t]+with[ \t]+code"
+        r"|confirm[ \t]+with[ \t]+code|authenticate[ \t]+with"
+        r"|prove[ \t]+it[ \t]+is[ \t]+you|security[ \t]+check[ \t]+code"
+        r"|captcha[ \t]+answer|challenge[ \t]+answer|recovery[ \t]+answer"
+        r"|secret[ \t]+question[ \t]+answer|childhood[ \t]+nickname"
+        r"|first[ \t]+school[ \t]+name|first[ \t]+teacher[ \t]+name"
+        r"|favourite[ \t]+book|favourite[ \t]+movie|favourite[ \t]+song"
+        r"|favourite[ \t]+food|favourite[ \t]+pet"
+        r"|street[ \t]+you[ \t]+grew[ \t]+up"
+        r"|city[ \t]+you[ \t]+were[ \t]+born"
+        r"|hospital[ \t]+you[ \t]+were[ \t]+born|grandmother[ \t]+name"
+        r"|your[ \t]+temporary[ \t]+code|your[ \t]+login[ \t]+code"
+        r"|your[ \t]+verification[ \t]+code|your[ \t]+confirmation[ \t]+code"
+        r"|your[ \t]+authentication[ \t]+code|your[ \t]+security[ \t]+code"
+        r"|your[ \t]+access[ \t]+code|your[ \t]+entry[ \t]+pin"
+        r"|your[ \t]+gate[ \t]+pin|your[ \t]+door[ \t]+pin"
+        r"|your[ \t]+alarm[ \t]+pin|your[ \t]+safe[ \t]+pin"
+        r"|your[ \t]+locker[ \t]+pin|your[ \t]+vault[ \t]+pin"
+        r"|code[ \t]+for[ \t]+login|code[ \t]+for[ \t]+entry"
+        r"|code[ \t]+for[ \t]+access|pin[ \t]+for[ \t]+login"
+        r"|pin[ \t]+for[ \t]+access|otp[ \t]+for[ \t]+login"
+        r"|otp[ \t]+for[ \t]+access|otp[ \t]+for[ \t]+entry"
+        r"|enter[ \t]+pin[ \t]+to[ \t]+continue"
+        r"|type[ \t]+pin[ \t]+to[ \t]+continue"
+        r"|key[ \t]+pin[ \t]+to[ \t]+continue"
+        r")\b[^\r\n]{0,32}?[ \t]"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        r"\buse[ \t]+code[ \t]+"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
+        # Audit38 command forms.
+        r"\b(?:age\-keygen|sops[ \t]+decrypt|helm[ \t]+registry[ \t]+login"
+        r"|oras[ \t]+login|cosign[ \t]+sign|notation[ \t]+login"
+        r"|cargo[ \t]+login|poetry[ \t]+config[ \t]+pypi\-token\.pypi"
+        r"|uv[ \t]+publish[ \t]+\-\-token|twine[ \t]+upload[ \t]+\-p"
+        r"|flit[ \t]+publish|hatch[ \t]+publish|pdm[ \t]+publish"
+        r"|conda[ \t]+upload[ \t]+\-\-token"
+        r"|deno[ \t]+publish[ \t]+\-\-token|jsr[ \t]+publish[ \t]+\-\-token"
+        r"|bun[ \t]+publish[ \t]+\-\-token|pnpm[ \t]+publish"
+        r"|yarn[ \t]+npm[ \t]+login|goreleaser[ \t]+release|ko[ \t]+login"
+        r"|pack[ \t]+build|scw[ \t]+init|upctl[ \t]+account[ \t]+login"
+        r"|exo[ \t]+config|sf[ \t]+org[ \t]+login[ \t]+web|hs[ \t]+auth"
+        r"|shopify[ \t]+auth[ \t]+login|stripe[ \t]+login"
+        r"|dbxcli[ \t]+account|rclone[ \t]+config[ \t]+create"
+        r"|restic[ \t]+\-r[ \t]+repo[ \t]+snapshots|borg[ \t]+list"
+        r"|kopia[ \t]+repository[ \t]+connect|b2[ \t]+authorize\-account"
+        r"|mc[ \t]+alias[ \t]+set|s3cmd[ \t]+\-\-configure"
+        r"|pulumi[ \t]+login|sls[ \t]+login|amplify[ \t]+configure"
+        r"|oc[ \t]+login|rancher[ \t]+login|talosctl[ \t]+config[ \t]+merge"
+        r"|eksctl[ \t]+create[ \t]+cluster|auth0[ \t]+login|okta[ \t]+login"
+        r"|dcli[ \t]+sync|keeper[ \t]+shell|passbolt[ \t]+login"
+        r"|appwrite[ \t]+login|sanity[ \t]+login|contentful[ \t]+login"
+        r"|prisma[ \t]+login|turso[ \t]+auth[ \t]+login"
+        r"|pscale[ \t]+auth[ \t]+login|neonctl[ \t]+auth"
+        r"|atlas[ \t]+auth[ \t]+login|convex[ \t]+login|fastlane[ \t]+match"
+        r"|xcrun[ \t]+notarytool[ \t]+store\-credentials"
+        r"|eas[ \t]+credentials"
+        r"|flux[ \t]+bootstrap[ \t]+gitlab[ \t]+\-\-token|skaffold[ \t]+run"
+        r"|tilt[ \t]+up|garden[ \t]+login|devspace[ \t]+login"
+        r"|okteto[ \t]+login|telepresence[ \t]+connect|mirrord[ \t]+exec"
+        r"|loft[ \t]+login|vcluster[ \t]+connect"
+        r"|kind[ \t]+create[ \t]+cluster|k3d[ \t]+cluster[ \t]+create"
+        r"|minikube[ \t]+start|microk8s[ \t]+config"
+        r"|git[ \t]+credential[ \t]+fill|ssh\-add[ \t]+\-l"
+        r"|gpg[ \t]+\-\-import|minisign[ \t]+\-S|signify[ \t]+\-S"
+        r"|keytool[ \t]+\-importkeystore|jarsigner[ \t]+\-keystore"
+        r"|codesign[ \t]+\-\-sign|rad[ \t]+auth|gh[ \t]+secret[ \t]+set"
+        r")\b[^\r\n]{0,64}?[ \t]"
+        r"(?P<value>" + _AUDIT28_VALUE + r")",
     ))
 # Redis AUTH is uppercase-only above via the AUTH arm being
 # case-insensitive in the tuple; narrow it in the judge:
@@ -3379,7 +3624,10 @@ _AUDIT28_PROVIDER_TRIGGERS = (
     "aizasy", "ya29.", "hooks.slack.com",
     "discord.com/api/webhooks", "akia", "asia",
     "gho_", "ghs_", "ghr_", "npm_", "pypi-",
-    "oy2", "bkua_")
+    "oy2", "bkua_",
+    # Audit38 provider triggers.
+    "re_", "pub-c-", "sub-c-", "glsa_", "pat-",
+    "xoxe-", "glcbt-", "waka_", "ck_", "cs_")
 # Audit29: bare "pat" is too common a substring (path) to
 # trigger the provider arm; require the token shape after it.
 _AUDIT28_PAT_TRIGGER_RE = re.compile(
@@ -3638,7 +3886,64 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
      '/security-key-report/', '/hardware-token-report/', '/yubikey-report/', '/duress-code/',
      '/duress-code-report/', '/decoy-password/', '/decoy-password-report/', '/mac-address-report/',
      '/android-id/', '/android-id-report/', '/advertising-id-report/', '/device-serial/',
-     '/device-serial-report/'),
+     '/device-serial-report/',
+     # Audit38 /amnioscopy/-class path triggers.
+     '/amnioscopy/', '/amnioscopy-report/', '/cholangioscopy/',
+     '/cholangioscopy-report/', '/confocal-microscopy/',
+     '/confocal-microscopy-report/', '/electroretinogram/',
+     '/electroretinogram-report/', '/electromyography/',
+     '/electromyography-report/', '/electroencephalogram/',
+     '/electroencephalogram-report/', '/magnetoencephalography/',
+     '/magnetoencephalography-report/', '/transcranial-doppler/',
+     '/transcranial-doppler-report/', '/carotid-duplex/',
+     '/carotid-duplex-report/', '/ankle-brachial/',
+     '/ankle-brachial-report/', '/pulse-wave/', '/pulse-wave-report/',
+     '/coronary-calcium/', '/coronary-calcium-report/',
+     '/fractional-flow/', '/fractional-flow-report/', '/lymphangiography/',
+     '/lymphangiography-report/', '/hysterosalpingography/',
+     '/hysterosalpingography-report/', '/impedance-phmetry/',
+     '/impedance-phmetry-report/', '/urea-breath/', '/urea-breath-report/',
+     '/sweat-chloride/', '/sweat-chloride-report/', '/newborn-screen/',
+     '/newborn-screen-report/', '/whole-exome/', '/whole-exome-report/',
+     '/rna-sequencing/', '/rna-sequencing-report/', '/methylation/',
+     '/methylation-report/', '/resistome/', '/resistome-report/',
+     '/virome/', '/virome-report/', '/antenatal/', '/antenatal-report/',
+     '/postnatal/', '/postnatal-report/', '/menopause/',
+     '/menopause-report/', '/growth-chart/', '/growth-chart-report/',
+     '/developmental-screen/', '/developmental-screen-report/',
+     '/adhd-screen/', '/adhd-screen-report/', '/depression-screen/',
+     '/depression-screen-report/', '/anxiety-screen/',
+     '/anxiety-screen-report/', '/alcohol-use/', '/alcohol-use-report/',
+     '/gambling-disorder/', '/gambling-disorder-report/', '/qsofa/',
+     '/qsofa-report/', '/news2/', '/news2-report/', '/mews/',
+     '/mews-report/', '/pews/', '/pews-report/', '/apache/',
+     '/apache-report/', '/saps/', '/saps-report/', '/nihss/',
+     '/nihss-report/', '/rankin/', '/rankin-report/', '/barthel/',
+     '/barthel-report/', '/moca/', '/moca-report/', '/phq9/',
+     '/phq9-report/', '/gad7/', '/gad7-report/', '/supar/',
+     '/supar-report/', '/gdf15/', '/gdf15-report/', '/copeptin/',
+     '/copeptin-report/', '/presepsin/', '/presepsin-report/',
+     '/factory-licence/', '/factory-licence-report/', '/annuity/',
+     '/annuity-report/', '/mediclaim/', '/mediclaim-report/',
+     '/fertilizer-subsidy/', '/fertilizer-subsidy-report/', '/borewell/',
+     '/borewell-report/', '/apaar/', '/apaar-report/', '/eshram/',
+     '/eshram-report/', '/pm-kisan/', '/pm-kisan-report/', '/vishwakarma/',
+     '/vishwakarma-report/', '/lakhpati/', '/lakhpati-report/',
+     '/mgnrega/', '/mgnrega-report/', '/nfsa/', '/nfsa-report/', '/onorc/',
+     '/onorc-report/', '/cpgrams/', '/cpgrams-report/', '/digilocker/',
+     '/digilocker-report/', '/umang/', '/umang-report/',
+     '/browsing-history/', '/browsing-history-report/', '/incognito/',
+     '/incognito-report/', '/autofill/', '/autofill-report/', '/exif-gps/',
+     '/exif-gps-report/', '/healthkit/', '/healthkit-report/',
+     '/sleep-record/', '/sleep-record-report/', '/heart-rate/',
+     '/heart-rate-report/', '/widevine/', '/widevine-report/',
+     '/drm-device/', '/drm-device-report/', '/netflix-esn/',
+     '/netflix-esn-report/', '/magic-link/', '/magic-link-report/',
+     '/trusted-device/', '/trusted-device-report/', '/captcha-answer/',
+     '/captcha-answer-report/', '/childhood-nickname/',
+     '/childhood-nickname-report/', '/first-school/',
+     '/first-school-report/', '/favourite-book/',
+     '/favourite-book-report/', '/grandmother/', '/grandmother-report/'),
     ("[",), ("name",), ("set", "password"), ("AUTH",),
     ("secrets.",), ("authorization",),
     ("ssh-keygen", "zip", "unzip"), ("openssl",),
@@ -3783,7 +4088,22 @@ _AUDIT28_STRUCTURED_TRIGGERS = (
     ("codecov upload",), ("circleci setup",),
     ("packer build",), ("vagrant cloud",),
     ("aws sso login",), ("az login",),
-    ("doctl auth init",))
+    ("doctl auth init",),
+    # Audit38 phrasing/command triggers (necessary keywords).
+    ("code", "pin", "answer", "favourite", "nickname", "school",
+     "teacher", "street", "born", "grandmother", "reveal",
+     "minutes", "share", "verification", "digits", "login",
+     "confirm", "prove", "security", "temporary",
+     "authentication", "entry", "access", "continue",
+     "password", "authenticate"),
+    ("use code",),
+    ("login", "publish", "auth", "config", "connect", "cluster",
+     "secret", "import", "sign", "shell", "match", "run", "up",
+     "exec", "start", "create", "merge", "init", "account",
+     "authorize", "configure", "credentials", "keystore",
+     "release", "build", "snapshots", "repository", "keygen",
+     "decrypt", "list", "alias", "sync", "bootstrap",
+     "credential", "ssh-add"))
 
 
 # Audit29 platform L6: every Audit28 arm carries an
@@ -6469,7 +6789,9 @@ _PROVIDER7_GATE_RE = re.compile(
     r"secret_|xapp-|discord|pypi-|pa-|rnd_|pcsk_|exa_|bsa|"
     # Audit37 provider prefixes (gate only).
     r"prod:|sk|aizasy|ya29\.|hooks\.slack\.com|akia|asia|"
-    r"gho_|ghs_|ghr_|glrt-|glsoat-|oy2|bkua_|xkeysib-|pat\.)"
+    r"gho_|ghs_|ghr_|glrt-|glsoat-|oy2|bkua_|xkeysib-|pat\.|"
+    # Audit38 provider prefixes (gate only).
+    r"pub-c-|sub-c-|glsa_|pat-|xoxe-|waka_|ck_|cs_|ghu_)"
     r"[a-z0-9_\-+/=.]{12,}")
 # Merge v106: colon included so the prod: provider arm
 # can occur inside a token (it never could before).

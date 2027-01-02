@@ -423,7 +423,8 @@ class L6ScannerBoardShapesTest(unittest.TestCase):
             # Audit26 (Task 575) superseded the Audit13
             # unspaced env/kwarg trade-off: those two shapes
             # moved to positives (merge v90 regression test).
-            rev("_er") + "short123",
+            # Audit38 (Task 719): the Resend prefix shape
+            # moved to positives (merge v126 regression test).
             "the patient. " + "a1" * 32,
         ]
         for text in negatives:

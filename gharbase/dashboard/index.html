@@ -70,6 +70,7 @@
   <a href="#/jobs-queue-overview" data-nav="jobs-queue-overview" data-i18n="nav_jqov" hidden>कतार की सेहत</a>
   <a href="#/storage-health-overview" data-nav="storage-health-overview" data-i18n="nav_sthov" hidden>जगह की सेहत</a>
   <a href="#/backup-readiness-overview" data-nav="backup-readiness-overview" data-i18n="nav_brov" hidden>वापसी की तैयारी</a>
+  <a href="#/webhook-delivery-overview" data-nav="webhook-delivery-overview" data-i18n="nav_whdov" hidden>सूचना पहुँच</a>
   <a href="#/webhooks" data-nav="webhooks" data-i18n="nav_webhooks" hidden>Webhook</a>
   <a href="#/account" data-nav="account" data-i18n="nav_account" hidden>सुरक्षा (Account)</a>
   <a href="#/login" data-nav="login" data-i18n="nav_login">लॉगिन</a>
@@ -1420,6 +1421,31 @@
       </div>
     </div>
   </section>
+  <!-- Task 720: webhook delivery-reach overview (admin,
+       counts/rates/times only) over the webhook aggregate,
+       table list, latest-50 audit webhook events and health
+       disk state: table coverage, event mix, field scope,
+       per-enabled delivery load, outbox/thread headroom.
+       Webhook names, addresses, hosts, table/field names and
+       secrets are never stored in state or rendered (names
+       counted transiently at load, then discarded). Distinct
+       from Task 588 #/webhooks-overview (totals) and Task 656
+       #/webhook-health-overview (success rate). Non-admins:
+       honest note, no fetch. -->
+  <section id="view-webhook-delivery-overview" class="view" aria-labelledby="whdov-title" hidden>
+    <h2 id="whdov-title" tabindex="-1" data-i18n="whdov_title">सूचना पहुँच (सिर्फ़ admin)</h2>
+    <p class="note" data-i18n="whdov_note">Webhook सूचना कितनी दूर तक पहुँचती है: कितनी तालिकाएँ घेरे में हैं, कौन-सी घटनाएँ देखी जा रही हैं, कितने fields बाहर जाते हैं और पहुँच का बोझ कितना है। सिर्फ़ गिनती, दर और समय दिखता है — किसी webhook का नाम, पता या secret नहीं। जो जानकारी नहीं मिली, वहाँ 'पता नहीं चला' लिखा है।</p>
+    <p class="note" id="whdov-gate" aria-live="polite" hidden></p>
+    <div class="card" id="whdov-main" hidden>
+      <p class="note" id="whdov-verdict" aria-live="polite"></p>
+      <ul id="whdov-list" class="file-list" aria-live="polite"></ul>
+      <div class="row-actions">
+        <a class="btn ghost" href="#/webhooks" data-i18n="whdov_open_webhooks">Webhook page खोलो</a>
+        <button type="button" id="whdov-refresh-btn" class="btn ghost" data-i18n="whdov_refresh">ताज़ा हालत देखो</button>
+      </div>
+    </div>
+  </section>
+
 
   <!-- Webhooks (Task 149, admin): Task 117 routes in the dashboard.
        The signing secret exists only in the create/rotate response and

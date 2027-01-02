@@ -23,6 +23,55 @@ Honesty notes that apply to every entry below:
   in `docs/RELEASE-NOTES-v0.3.0-DRAFT.md` still gates any release.
 
 
+## Wave 129 — Webhook delivery-reach overview (Task 720, 2027-01-02)
+
+### Added
+
+- Hindi "सूचना पहुँच" (`#/webhook-delivery-overview`,
+  admin-only) from existing aggregates only — webhook
+  aggregate, table list, latest-50 audit webhook events and
+  admin health disk state. Counts/rates/times only: table
+  coverage and uncovered tables, all-tables vs scoped hooks,
+  distinct/average/max fields, event-mix shares, deliveries
+  and dead share, pending/delivered per enabled webhook,
+  outbox per pending and headroom, thread headroom/trouble,
+  enabled dead streaks, hook age shape, audit webhook
+  ok/failed kinds and last-event age, disk state. Webhook
+  names, addresses, hosts, table/field names and secrets are
+  never stored in state or rendered (names counted
+  transiently at load, then discarded); non-admins get an
+  honest note and no fetch; logout/session-death clears
+  state and DOM. Trilingual, textContent-only. Distinct from
+  Task 588 totals and Task 656 health pages. Zero backend
+  changes.
+
+## Wave 129 — Audit38 platform Medium (Task 719, 2027-01-02)
+
+### Security
+
+- Audit38 Platform Medium M1 fixed: next-next leak
+  shapes (amnioscopy/electro-next, qSOFA/NEWS2/
+  Rankin scores, suPAR/copeptin labs, APAAR/eShram/
+  PM-KISAN/MGNREGA/DigiLocker, browsing/incognito/
+  autofill/EXIF/healthkit, magic-link/trusted-device/
+  captcha-answer, security-answer favourites,
+  nominee/biometric-template names; Coptic/Grantha/
+  Newa/Zanabazar-class combining and currency/
+  Latin-1 symbol separators; tap-to-reveal/
+  captcha-answer phrasings; amnioscopy/qSOFA-class
+  paths/query/headers/CLI; helm/oras/pulumi/oc/
+  auth0/stripe-login-class commands; SendGrid/
+  Resend/PubNub/Grafana/HubSpot/Slack-config/
+  GitLab-CI/WakaTime/WooCommerce/GitHub-user
+  provider prefixes; next i18n secret-answer/access
+  labels) now refused/screened on audit, scanner,
+  board and jobs surfaces (probe sections to 0;
+  providers 52: 15 imperfect / 14 all-leak -> 3/3
+  deliberate generic/public site-key remainder).
+  Live jobs 60/92 accepted, 59 stored verbatim ->
+  91/92 refused at enqueue, innocent accepted and
+  result screened.
+
 ## Wave 128 — Backup restore-readiness overview (Task 716, 2027-01-02)
 
 ### Added

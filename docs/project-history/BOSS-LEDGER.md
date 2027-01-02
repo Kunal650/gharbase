@@ -1,6 +1,6 @@
 # Public Ledger
 
-Honest board — **460 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
+Honest board — **462 / 10,000 tasks passed · 0 users · Revenue ₹0 · Cost ₹0**
 Updated: 2026-12-27
 
 Rules: a task counts only after boss verification. REWORK and REJECT stay
@@ -735,7 +735,11 @@ Tasks 309, 340, 358, 383, 328 DE-COUNTED (snapshot re-audits / docs-only refresh
 | 718 | QA engineer | Clean-clone v125 (UNCOUNTED) | wave129/task718-clean-clone/ | DONE-UNCOUNTED (v124, board cold-fold 30.3s, stranger flow failed at board) | 2027-01-02 |
 | 719 | Security engineer | Audit38 Medium fix | wave129/task719-fix/ | Passed (Audit38 Medium 1/1) | 2027-01-02 |
 | 720 | Product engineer | User milestone: webhooks overview 2 | wave129/task720-webhooks2/ | Passed (webhook delivery overview) | 2027-01-02 |
-| 721 | Merge engineer | Merge v126 (UNCOUNTED) | wave130/task721-merge-v126/ | RUNNING | 2027-01-02 |
-| 722 | QA engineer | Clean-clone v126 (UNCOUNTED) | wave130/task722-clean-clone/ | RUNNING | 2027-01-02 |
-| 723 | Security engineer | Audit38 Lows fix | wave130/task723-lows/ | RUNNING | 2027-01-02 |
-| 724 | Security engineer | Fuzzing round 53 | wave130/task724-fuzz53/ | RUNNING | 2027-01-02 |
+| 721 | Merge engineer | Merge v126 (UNCOUNTED) | wave130/task721-merge-v126/ | DONE-UNCOUNTED (canonical v126 board 460) | 2027-01-02 |
+| 722 | QA engineer | Clean-clone v126 (UNCOUNTED) | wave130/task722-clean-clone/ | DONE-UNCOUNTED (v125, board cold-fold 15.374s) | 2027-01-02 |
+| 723 | Security engineer | Audit38 Lows fix | wave130/task723-lows/ | Passed (Audit38 Lows 11/11) | 2027-01-02 |
+| 724 | Security engineer | Fuzzing round 53 | wave130/task724-fuzz53/ | Passed (fuzz53) | 2027-01-02 |
+| 725 | Merge engineer | Merge v127 (UNCOUNTED) | wave131/task725-merge-v127/ | RUNNING | 2027-01-02 |
+| 726 | QA engineer | Clean-clone v127 (UNCOUNTED) | wave131/task726-clean-clone/ | RUNNING | 2027-01-02 |
+| 727 | Security engineer | Security audit 39 | wave131/task727-audit39/ | RUNNING | 2027-01-02 |
+| 728 | Product engineer | User milestone: reports overview 2 | wave131/task728-reports2/ | RUNNING | 2027-01-02 |

@@ -142,7 +142,7 @@ Medium fixed Task 695, Platform Lows fixed Task 699, Auth+Data Lows fixed Task 7
 Medium fixed Task 707, Lows fixed Task 711 —
 `docs/audits/AUDIT37.md`), and Wave 128 Task 715 Audit38
 (12 findings: 0 Critical, 0 High, 1 Medium, 11 Low;
-findings open, fixes follow —
+Medium fixed Task 719, Lows open —
 `docs/audits/AUDIT38.md`).
 None is an external
 audit, and no real
